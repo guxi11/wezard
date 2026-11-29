@@ -468,7 +468,11 @@ export const ConfigSchema = z.object({
       perScan: z.number().int().min(1).max(200).default(20).describe("每轮扫描最多归档几个 room (逐个异步, 不堵事件循环)"),
       scanMin: z.number().int().min(1).default(10).describe("归档扫描的最小间隔 (分钟); 搭看门狗的节拍跑, boot 后第一轮也要等满这么久"),
     }).default({}).describe("冷 room 归档 (每次扫描现读)"),
-  }).default({}).describe("room 账本相关 (磁盘护栏 / 看门狗 / 归档)")),
+    zombiePanes: z.object({
+      idleMin: z.number().int().min(0).default(360).describe("僵尸 pane 回收 (daemon/zombie-panes.ts): 主 tmux session 里带 @wezard_managed、前台是 shell 且没有任何子进程、窗口独占、没人 attach、没有任何绑定认领 (pane id / shell pid / CLI pid)、窗口已空闲这么多分钟的裸 bash 壳 (earlyoom 杀掉 claude 后的遗留), 连续两拍都满足才 kill-pane; 回收前先追加 <stateDir>/reclaimed-panes.jsonl。0 = 关"),
+      perScan: z.number().int().min(1).max(100).default(10).describe("每拍 (看门狗节拍) 最多回收几块"),
+    }).default({}).describe("僵尸 pane 回收 (每拍现读)"),
+  }).default({}).describe("room 账本相关 (磁盘护栏 / 看门狗 / 归档 / 僵尸 pane)")),
   daemon: Daemon.default({}).describe("守护进程: 监听、日志、详情页"),
   wrc: Wrc.default({}).describe("远程驱动: 授权名单、CLI 后端、工作区、镜像"),
   approval: knob(Approval.default({}).describe("工具调用审批: 粒度、规则、危险名单、窗口"), { gate: "card", apply: "hot" }),

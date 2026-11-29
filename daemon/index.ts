@@ -78,6 +78,7 @@ import { CLASS_NAME_MAX, loadClassMerges, loadClassStore, migrateClasses, parseI
 import { addressed, footerTarget, responseFormatPolicy, roomBubble, withBubbleFooter } from "./message-format.js";
 import { procSnapshot as procSnapshotRaw, scanClaudeSessions as scanClaudeSessionsRaw } from "./session-scan.js";
 import { createLegacyPaneReaper, parsePanePids } from "./legacy-panes.js";
+import { appendReclaimed, createZombiePaneReaper, PANE_FORMAT, parsePaneRows, procStartedAtMs, type BindingRef } from "./zombie-panes.js";
 import { removeLegacyMcpFiles } from "../shared/session-mcp.js";
 import {
   startScheduler,
@@ -2824,6 +2825,43 @@ const main = async (): Promise<void> => {
     });
     const legacyTimer = setInterval(() => void bg.track("legacy-panes", () => legacyReaper.scan()).catch((e) => log.warn({ err: (e as Error).message }, "legacy-panes scan failed")), (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     legacyTimer.unref?.();
+    // 僵尸 pane: earlyoom 杀掉 claude 后留下的、没有任何绑定认领的裸 bash 壳 —— 同节拍, 判据与「宁漏勿错杀」的理由见
+    // daemon/zombie-panes.ts。回收前先追加 <stateDir>/reclaimed-panes.jsonl (可找回索引); 绑定 / 身份 / mirror-bridge 一概不碰。
+    const reclaimedFile = join(expandHome(cfg.daemon.stateDir), "reclaimed-panes.jsonl");
+    const zombieReaper = createZombiePaneReaper({
+      log: log.child({ mod: "zombie-panes" }),
+      mainSession: () => cfg.wrc.tmuxPrefix,
+      idleMs: () => (cfg.rooms?.zombiePanes?.idleMin ?? 360) * 60_000,
+      perScan: () => cfg.rooms?.zombiePanes?.perScan ?? 10,
+      listPanes: async () => {
+        const r = await runTmux(["list-panes", "-a", "-F", PANE_FORMAT]);
+        return r.ok ? { ok: true, panes: parsePaneRows(r.stdout) } : { ok: false, error: r.stderr.slice(0, 200) };
+      },
+      probe: async (pane) => {
+        const r = await runTmux(["display-message", "-p", "-t", pane, PANE_FORMAT]);
+        return r.ok ? parsePaneRows(r.stdout)[0] : undefined;
+      },
+      procs: async () => new Map([...(await procSnapshot())].map(([pid, e]) => [pid, { ppid: e.ppid, cmd: e.cmd }] as const)),
+      // 宁多勿少: 持久绑定 (含内部 key) ∪ 活 attach 此刻的 pane。
+      bindings: () => {
+        const persisted: BindingRef[] = Object.entries(mirrorStore.all()).map(([target, a]) => ({
+          target, sessionId: a.sessionId, pane: a.tmuxPane, window: a.tmuxWindow, pid: a.tmuxPid, cliPid: a.cliPid,
+        }));
+        const live: BindingRef[] = m.chatRoster("").flatMap((c) => c.targets).flatMap((target) => {
+          const info = m.sessionInfo(target);
+          return info?.tmuxPane ? [{ target, sessionId: info.sessionId, pane: info.tmuxPane }] : [];
+        });
+        return [...persisted, ...live];
+      },
+      startedAt: procStartedAtMs,
+      record: (r) => appendReclaimed(reclaimedFile, r),
+      killPane: async (pane) => {
+        const r = await runTmux(["kill-pane", "-t", pane]);
+        return r.ok ? { ok: true } : { ok: false, reason: (r.stderr || String(r.code)).slice(0, 200) };
+      },
+    });
+    const zombieTimer = setInterval(() => void bg.track("zombie-panes", () => zombieReaper.scan()).catch((e) => log.warn({ err: (e as Error).message }, "zombie-panes scan failed")), (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
+    zombieTimer.unref?.();
     // duty 逾期两级提醒: 与看门狗同节拍, 阈值每轮现读 (hot)。处理人忙 (跑着这一轮 / 停在审批框上)
     // 就这一轮不催; 下游还有未关 duty 时只催下游 (递归式, 见 shared/room-overdue)。
     const overdue = createOverdueScan({
