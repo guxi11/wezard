@@ -190,6 +190,29 @@ ensure_up() {
 # ensure_up 里的 systemctl restart / launchctl kickstart -k 换掉 (那一次不 drain,
 # 挂着的审批 hook 会等新 daemon 回来重新推卡)。
 graceful_stop() { [[ -S "$SOCK" ]] || return 0; http_post /shutdown >/dev/null 2>&1 || true; wait_down; }
+# 当前 daemon 的 pid (取不到 = 空)。/status 不带 pid, 一律问 service manager:
+# launchd `print` 的 pid 行 / systemd MainPID / nohup 的 pidfile。reload 靠它证明进程真的换了。
+daemon_pid() {
+  local p=""
+  case "$OS" in
+    Darwin) p="$(launchctl print "gui/$(id -u)/${LABEL}" 2>/dev/null | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\).*/\1/p' | head -1)" ;;
+    Linux)
+      if have_systemd_user; then p="$(systemctl --user show wezard.service -p MainPID --value 2>/dev/null)"
+      else p="$(cat "$PIDFILE" 2>/dev/null)"; fi ;;
+  esac
+  [[ "$p" =~ ^[1-9][0-9]*$ ]] && echo "$p"
+  return 0
+}
+# 等到 pid 不是 $1 且 /status 应答 (上限 90s, 与 wait_up 同); $1 空 = 没旧 pid 可比, 只等 /status。
+wait_new_pid() {
+  local old="$1" end=$((SECONDS + 90)) cur
+  while (( SECONDS < end )); do
+    cur="$(daemon_pid)"
+    if [[ -z "$old" || ( -n "$cur" && "$cur" != "$old" ) ]] && probe; then NEW_PID="$cur"; return 0; fi
+    sleep 0.3
+  done
+  return 1
+}
 # Remove the job from the domain (so RunAtLoad won't respawn it). Process is
 # already dead from graceful_stop, so bootout is instant — nothing to kill.
 svc_unregister() {
@@ -232,8 +255,25 @@ case "$cmd" in
     # KeepAlive.SuccessfulExit=false, so /shutdown alone won't respawn. Graceful
     # stop WAITS for the control socket to go away (else the respawn finds a live
     # listener and exits 1 into ThrottleInterval), then converge via the shared primitive.
-    graceful_stop >/dev/null 2>&1 || true
-    ensure_up && echo "daemon: reloaded" || { echo "daemon: reload issued but /status not responding — 'wezard logs'" >&2; exit 1; }
+    # 成功的判据是「pid 换了 + /status 应答」: 事件循环被堵时 /shutdown 会撞 5s 超时, 旧进程
+    # 仍活着, 光看 /status 通会把没重启当成 reloaded。
+    old_pid="$(daemon_pid)"
+    if [[ -S "$SOCK" ]] && ! http_post /shutdown >/dev/null 2>&1; then
+      echo "[wezard] /shutdown failed (timeout? daemon event loop may be blocked) — falling back to the service manager restart" >&2
+    fi
+    wait_down >/dev/null 2>&1 || true
+    ensure_up >/dev/null 2>&1 || true
+    NEW_PID=""
+    if wait_new_pid "$old_pid"; then
+      echo "daemon: reloaded (pid ${old_pid:-?} → ${NEW_PID:-?})"
+    else
+      if probe; then
+        echo "daemon: reload FAILED — pid still ${old_pid} (old process did not exit); /shutdown and service restart did not replace it. Try 'wezard logs', then 'wezard stop' && 'wezard start'." >&2
+      else
+        echo "daemon: reload issued but /status not responding (old pid ${old_pid:-?}) — 'wezard logs'" >&2
+      fi
+      exit 1
+    fi
     ;;
   send)
     chat="${1:-}"; shift || true
