@@ -35,6 +35,8 @@ interface Ctx {
   onView?: (port: number | null) => void;
   /** 事件循环延迟 (daemon/loop-lag.ts); /status 展开成 eventLoopLagMs。缺省 = 不报。 */
   loopLag?: { snapshot: () => { p99: number; max: number; maxSinceBoot: number; maxAt: number; sampledAt: number } };
+  /** store 规模 / 进程资源 / 后台任务耗时 (daemon/store-metrics.ts, bg-tasks.ts), /status 展开它。全是缓存读数, 不在请求里做重活。 */
+  statusExtra?: { get: () => Record<string, unknown> };
 }
 
 /** 外部调用方的能力判据 (/status): 按名字查有没有, 别靠盘上目录之类的副作用猜。 */
@@ -80,6 +82,7 @@ export const statusBody = (
   sourcePath: string,
   roomStatus?: { get: () => Record<string, unknown> },
   loopLag?: Ctx["loopLag"],
+  statusExtra?: Ctx["statusExtra"],
 ): Record<string, unknown> => {
   return {
     ok: true,
@@ -100,6 +103,7 @@ export const statusBody = (
     ...(roomStatus ? roomStatus.get() : {}),
     // 事件循环延迟 (ms): p99 / max 是最近一个采样窗口, maxSinceBoot 是开机以来最大的单发停顿。
     ...(loopLag ? { eventLoopLagMs: loopLag.snapshot() } : {}),
+    ...(statusExtra ? statusExtra.get() : {}),
   };
 };
 
@@ -107,8 +111,8 @@ const routes: Record<string, Handler> = {
   "GET /healthz": (_req, res, _url, { ws }) => {
     json(res, 200, { ok: true, wsConnected: ws.client.isConnected });
   },
-  "GET /status": (_req, res, _url, { cfg, ws, sourcePath, roomStatus, loopLag }) => {
-    json(res, 200, statusBody(cfg, ws, sourcePath, roomStatus, loopLag));
+  "GET /status": (_req, res, _url, { cfg, ws, sourcePath, roomStatus, loopLag, statusExtra }) => {
+    json(res, 200, statusBody(cfg, ws, sourcePath, roomStatus, loopLag, statusExtra));
   },
   "GET /pending": (_req, res) => {
     json(res, 200, { pending: listPending() });

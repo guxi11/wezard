@@ -24,6 +24,9 @@ import { aibotSendMedia, uploadMediaId } from "./aibot-media.js";
 import { startNetWatch } from "./net-watch.js";
 import { startHttp, json, readBody, inflightRoutes, type Handler } from "./http.js";
 import { startLoopLagMonitor } from "./loop-lag.js";
+import { bg } from "./bg-tasks.js";
+import { createPaneCensus, fdCount, memo, rssMb, startMetricsSampler, storeSizes } from "./store-metrics.js";
+import { toolLatency } from "./tool-latency.js";
 import { registerMcpHttp } from "./mcp-http.js";
 import { parsePath } from "../shared/config-meta.js";
 import { pickTier, tierOfModel, type TierProbe } from "../shared/model-tiers.js";
@@ -73,7 +76,7 @@ import {
 } from "../shared/room.js";
 import { CLASS_NAME_MAX, loadClassMerges, loadClassStore, migrateClasses, parseInstanceName, planClasses, renderClassReport, validClassName, type ClassMigration } from "./classes.js";
 import { addressed, footerTarget, responseFormatPolicy, roomBubble, withBubbleFooter } from "./message-format.js";
-import { procSnapshot, scanClaudeSessions } from "./session-scan.js";
+import { procSnapshot as procSnapshotRaw, scanClaudeSessions as scanClaudeSessionsRaw } from "./session-scan.js";
 import { createLegacyPaneReaper, parsePanePids } from "./legacy-panes.js";
 import { removeLegacyMcpFiles } from "../shared/session-mcp.js";
 import {
@@ -168,6 +171,10 @@ const unsupportedPeerAddressField = (body: unknown): string | undefined => {
   if (Object.prototype.hasOwnProperty.call(body, "tags")) return "tags is unsupported; use names";
   return undefined;
 };
+
+// 周期 / 后台调用的计时包装 (bg-tasks.ts): session-scan 与 procSnapshot 是 pgrep/lsof/ps 一类的重活。
+const scanClaudeSessions: typeof scanClaudeSessionsRaw = bg.wrap("session-scan", scanClaudeSessionsRaw);
+const procSnapshot: typeof procSnapshotRaw = bg.wrap("proc-snapshot", procSnapshotRaw);
 
 // pino's file transport is async; without flush, log.fatal before process.exit
 // vanishes. Mirror anything fatal to stderr too so launchd's stderr.log captures it.
@@ -478,8 +485,12 @@ const main = async (): Promise<void> => {
     if (linksDead(cfg.daemon.detailPublicBase)) log.warn({ port: cfg.daemon.port }, "no view listener and no detailPublicBase/detailRemoteBase: chat messages go out without rolepage / detail links");
   };
   // 主线程被同步重活堵住的证据: 超线 warn (带此刻在跑的路由) + /status.eventLoopLagMs。
-  const loopLag = startLoopLagMonitor({ log, inflight: inflightRoutes });
-  const http = startHttp({ cfg, ws, log, sourcePath, roomStatus: roomStatusRef, onView, loopLag });
+  // background = 最近跑过的后台周期任务 (bg-tasks.ts): 11-28 之后的卡顿多半不在路由里, 要能指认到任务。
+  bg.setLog(log);
+  const loopLag = startLoopLagMonitor({ log, inflight: inflightRoutes, background: (ms) => ({ recent: bg.recent(ms).slice(0, 8), running: bg.running() }) });
+  // /status 的 store 规模 / 进程资源 / 后台任务: room 块就绪后换成带账本的完整版 (见那里)。
+  const statusExtraRef = { get: (): Record<string, unknown> => ({ process: { rssMb: rssMb(), fd: fdCount() ?? null }, backgroundTasks: bg.recent(300_000).slice(0, 10) }) };
+  const http = startHttp({ cfg, ws, log, sourcePath, roomStatus: roomStatusRef, onView, loopLag, statusExtra: statusExtraRef });
   // 控制面 socket 绑不上 (活 daemon 在听 / 目录不是自己的 / 路径超长) = 起不来: 报原因后 exit 1,
   // systemd / launchd 重试, 对方退出后自然接手。视图 TCP 监听失败不走这里 (只告警)。
   await http.ready.catch((e: Error) => fatalExit(`control socket: ${e.message}`));
@@ -1615,7 +1626,7 @@ const main = async (): Promise<void> => {
       });
     }));
     // 投递失败 / 目标正忙的行没有推游标: 泵自身无定时器, 定期重踢直到贴进去。
-    const roomKickTimer = setInterval(() => void hub.kick(), 30_000);
+    const roomKickTimer = setInterval(() => void bg.track("room-kick", () => hub.kick()), 30_000);
     roomKickTimer.unref?.();
     // 契约 §7 切换约束: 宪章与 MCP schema 都变了, 活会话必须 /new —— 一次性标记文件,
     // boot 存在即把每个绑定标为待 /new。m.chatRoster("") 的 targets 就是全部绑定 (live +
@@ -1659,7 +1670,7 @@ const main = async (): Promise<void> => {
     if (needsNew.size) {
       roomLog.info({ panes: needsNew.size }, "room: 切换标记在, 首次唤醒前先 /new (契约 §7)");
       void newSweep();
-      const newRetryTimer = setInterval(() => void newSweep(), 30_000);
+      const newRetryTimer = setInterval(() => void bg.track("room-new-sweep", newSweep), 30_000);
       newRetryTimer.unref?.();
     }
     // ── /room/* 的公共件 ─────────────────────────────────────────────────
@@ -2436,7 +2447,7 @@ const main = async (): Promise<void> => {
       } catch { /* 目录还没有 = 0 字节 */ }
     };
     roomsGuard();
-    const roomsGuardTimer = setInterval(roomsGuard, 24 * 3600_000);
+    const roomsGuardTimer = setInterval(bg.wrap("rooms-guard", roomsGuard), 24 * 3600_000);
     roomsGuardTimer.unref?.();
     // ── B: 接入 (人话 / trigger / 轮界 / 卡片) ────────────────────────────
     /** 绑定 room 不存在时开出来 (契约 §4): 本聊天的管家作 founder; 解析不出管家
@@ -2705,8 +2716,36 @@ const main = async (): Promise<void> => {
       }, 0),
       watchdog: roomWatchdog.status(),
     });
+    // /status 的 store 规模 + 进程资源 + 后台任务耗时, 与每 5 分钟一行的趋势 (<stateDir>/metrics.jsonl) 同一份读数。
+    // 账本 / 文件大小只在 10s 缓存里重算; tmux pane 数由后台任务每分钟异步取一次 —— /status 里绝不同步 spawn tmux。
+    const stateDirAbs = expandHome(cfg.daemon.stateDir);
+    const paneCensus = createPaneCensus(() => runTmux(["list-panes", "-a", "-F", "#{pane_current_command}"]));
+    const sizesNow = memo(10_000, () => storeSizes({
+      roomsDir,
+      archived: () => roomStore.archived().values(),
+      wizards: () => new Set(wizards.all().map((w) => w.identity || w.target)).size,
+      files: {
+        "details.jsonl": join(stateDirAbs, "details.jsonl"),
+        "mirror-attachments.json": expandHome(cfg.wrc.mirror.attachmentsFile),
+        "wizards.json": expandHome(cfg.wrc.mirror.wizardsFile),
+        "daemon.log": expandHome(cfg.daemon.logFile),
+      },
+    }));
+    statusExtraRef.get = () => ({
+      process: { rssMb: rssMb(), fd: fdCount() ?? null, pid: process.pid },
+      store: sizesNow(),
+      panes: paneCensus.get() ?? null,
+      backgroundTasks: bg.recent(300_000).slice(0, 10),
+    });
+    const paneCensusTimer = setInterval(() => void bg.track("pane-census", () => paneCensus.refresh()), 60_000);
+    paneCensusTimer.unref?.();
+    startMetricsSampler({
+      file: join(stateDirAbs, "metrics.jsonl"),
+      loopLag, sizes: sizesNow, census: paneCensus, latency: toolLatency, bg,
+      warn: (f, msg) => log.warn(f, msg),
+    });
     // pump 的注入也算「最后一次事件」: 正在投递的 wizard 不进 stale 名单 (paste 端口的 touch 见 hub ports)。
-    const watchdogTimer = setInterval(() => void roomWatchdog.scan(), (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
+    const watchdogTimer = setInterval(() => void bg.track("room-watchdog", () => roomWatchdog.scan()), (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     watchdogTimer.unref?.();
     // ── 冷 room 归档 (契约 §1a): 搭看门狗节拍, 每 scanMin 分钟至多一轮, 每轮 ≤ perScan 个, 逐个 await ──
     // 判定 (同步、只读内存 + stat) 很便宜; 读 / 压 / 写 gz 都是异步的, 一个 room 一个 room 来, 不堵事件循环。
@@ -2739,7 +2778,7 @@ const main = async (): Promise<void> => {
     const archiveTimer = setInterval(() => {
       if (archiveRunning || Date.now() - archiveLastAt < (cfg.rooms?.archive?.scanMin ?? 10) * 60_000) return;
       archiveLastAt = Date.now();
-      void archiveRun().catch((e) => archiveLog.warn({ err: errText(e) }, "room-archive: 扫描失败 (下轮再试)"));
+      void bg.track("room-archive", archiveRun).catch((e) => archiveLog.warn({ err: errText(e) }, "room-archive: 扫描失败 (下轮再试)"));
     }, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     archiveTimer.unref?.();
     // 管理入口 (要 daemon 口令; CLI: wezard rooms archive|restore|list)。archive 缺省 dryRun —— 只列不动。
@@ -2782,7 +2821,7 @@ const main = async (): Promise<void> => {
       isBusy: (target) => m.isBusy(target),
       sleepPane: (target) => m.sleepPane(target),
     });
-    const legacyTimer = setInterval(() => void legacyReaper.scan().catch((e) => log.warn({ err: (e as Error).message }, "legacy-panes scan failed")), (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
+    const legacyTimer = setInterval(() => void bg.track("legacy-panes", () => legacyReaper.scan()).catch((e) => log.warn({ err: (e as Error).message }, "legacy-panes scan failed")), (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     legacyTimer.unref?.();
     // duty 逾期两级提醒: 与看门狗同节拍, 阈值每轮现读 (hot)。处理人忙 (跑着这一轮 / 停在审批框上)
     // 就这一轮不催; 下游还有未关 duty 时只催下游 (递归式, 见 shared/room-overdue)。
@@ -2802,7 +2841,7 @@ const main = async (): Promise<void> => {
       },
     });
     const overdueScan = (): void => {
-      overdue.scan().catch((e) => roomLog.warn({ err: (e as Error).message }, "overdue: 扫描失败"));
+      bg.track("room-overdue", () => overdue.scan()).catch((e) => roomLog.warn({ err: (e as Error).message }, "overdue: 扫描失败"));
     };
     const overdueTimer = setInterval(overdueScan, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     overdueTimer.unref?.();
@@ -3476,7 +3515,7 @@ const main = async (): Promise<void> => {
 
     // 宪章记录是后来才有的: 已经在跑的 wizard 拿 spawn 落盘的那份 (state/charters/<sid>.md) 补上,
     // 否则要等它下次重生, rolepage 的「宪章」入口才出现。与自动命名同一个延迟: 等附着表恢复完。
-    setTimeout(() => {
+    setTimeout(bg.wrap("charter-backfill", () => {
       const dir = join(expandHome(cfg.daemon.stateDir), "charters");
       wizards.all().forEach((w) => {
         const sid = m.sessionInfo(w.target)?.sessionId;
@@ -3496,7 +3535,7 @@ const main = async (): Promise<void> => {
           }
         } catch { /* 补不上就等它重生 */ }
       });
-    }, 15_000).unref();
+    }), 15_000).unref();
 
     // 家谱只列与观察者同机器人的 (跨机器人的分身生不出来, 这是给老数据 / 手改注册表兜的底)。
     const kinOf = (self: string, all: readonly WizardRecord[], target: string) => ({
@@ -4954,7 +4993,7 @@ const main = async (): Promise<void> => {
   // 两种清扫串行: 并发时同一个 pane 会被两边各收一次 (第二次 kill-pane 失败、日志重复)。
   let reapChain: Promise<void> = Promise.resolve();
   const serialReap = (what: string, job: () => Promise<void>): void => {
-    reapChain = reapChain.then(job).catch((e) => log.warn({ err: (e as Error).message }, `${what} failed`));
+    reapChain = reapChain.then(() => bg.track(what, job)).catch((e) => log.warn({ err: (e as Error).message }, `${what} failed`));
   };
 
   // pane 上限 — 每新建一个 wizard 数一次: 活着的会话 pane 超过 wrc.mirror.maxPanes

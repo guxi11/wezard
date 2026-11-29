@@ -18,6 +18,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { Logger } from "pino";
 import { DAEMON_TOKEN_FILE, DAEMON_TOKEN_HEADER } from "../shared/daemon-token.js";
 import { createWezardServer, mcpIdentity } from "../mcp/tools.js";
+import { toolLatency } from "./tool-latency.js";
 import { json, readBody, type Handler, type HttpServer } from "./http.js";
 
 const PANE_HEADER = "x-wezard-pane";
@@ -71,6 +72,7 @@ const handlePost = (log: Logger, tokenOk: (req: IncomingMessage) => boolean): Ha
     const fields = { pane: ident.tmuxPane, session: ident.sessionId, ms: Date.now() - started, status: res.statusCode };
     for (const rpc of rpcs) {
       const tool = rpc.params && typeof rpc.params.name === "string" ? rpc.params.name : undefined;
+      if (tool && rpc.method === "tools/call") toolLatency.record(tool, fields.ms);
       if (rpc.method === "initialize" || rpc.method === "tools/call") log.info({ method: rpc.method, ...(tool ? { tool } : {}), ...fields }, "mcp http");
       else log.debug({ method: rpc.method, ...fields }, "mcp http");
     }
