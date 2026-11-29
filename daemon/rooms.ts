@@ -2,7 +2,7 @@
 // journal 纪律沿用 router 那套: 撕裂的尾行 (进程死在写一半) 丢弃; 中段坏行 = 这个 room 拒绝
 // 读写 (fail closed, 503), 不猜、不跳过 —— 账本是完成与发言的唯一事实, 宁停不错。
 // 状态是 shared/room.ts 的 fold, 在内存里随 append 增量推进; registry 不落盘, 由目录现扫。
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { applyOp, emptyRoom, parseMsgId, roomHash, type Binding, type BindOp, type OpenOp, type RoomOp, type RoomState, type UnbindOp } from "../shared/room.js";
 
@@ -97,6 +97,8 @@ export const openRoomStore = (dir: string): RoomStore => {
   // ② 每个账本自己 fold 出的 bindings (容器 = 文件名)。差一笔 = 内存态 ≠ 盘上重放
   // (行写错了 room / 同一源绑进两个 room / 账本读不出来) → fail-closed: 拒绝后续 bind/unbind
   // 写, 路由与读侧回落恒等, 主流程照常。
+  // 折出来的状态直接进 cache (以前算完就扔, 第一次 get 再 parse 一遍 —— boot 白花一倍)。
+  // 读不出的不记 broken: 留给 load 照旧重试一次再判 (与改前同一条路)。
   const buildBindingIndex = (): { index: Map<string, SourceBinding>; gate: BindingGate } => {
     const index = new Map<string, SourceBinding>();
     const problems: string[] = [];
@@ -118,6 +120,7 @@ export const openRoomStore = (dir: string): RoomStore => {
         index.set(op.source, { room: id, at: op.at, by: op.by, ...(op.why ? { why: op.why } : {}) });
       }
       const st = ops.reduce(applyOp, emptyRoom(id));
+      cache.set(id, st);
       folded += st.bindings.size;
       for (const source of st.bindings.keys()) {
         const hit = index.get(source);
@@ -156,13 +159,17 @@ export const openRoomStore = (dir: string): RoomStore => {
   const write = (id: string, ops: readonly RoomOp[]): void => {
     const f = fileOf(id);
     // 上一次写死在半行: 补一个换行, 让撕裂行留在自己那一行 (读时丢), 新行不被它污染。
-    let prefix = "";
-    if (existsSync(f)) {
-      const raw = readFileSync(f, "utf8");
-      if (raw.length && !raw.endsWith("\n")) prefix = "\n";
-    }
-    const fd = openSync(f, "a");
+    // 只读末字节判断 (以前整份读回, O(该 room 历史)): UTF-8 里 0x0a 不会出现在多字节序列中,
+    // 「末字节是 \n」与「整份解码后以 \n 结尾」等价。
+    const fd = openSync(f, "a+");
     try {
+      const size = fstatSync(fd).size;
+      let prefix = "";
+      if (size > 0) {
+        const last = Buffer.alloc(1);
+        readSync(fd, last, 0, 1, size - 1);
+        if (last[0] !== 0x0a) prefix = "\n";
+      }
       writeSync(fd, prefix + ops.map((o) => JSON.stringify(o)).join("\n") + "\n");
       fsyncSync(fd);
     } finally {

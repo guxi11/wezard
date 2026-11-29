@@ -15,7 +15,7 @@
 import type { Logger } from "pino";
 import {
   DAEMON, afterIsFake, afterTriggerText, afterWakeDue, dutyAnswered, hasMonitor, holderOf, isBoundRoom, judge, mirrors, coversBubble, openDuties,
-  renderMsgLine, replyHintDue, sameWho, unreadFor, whoKey, type Draft, type JudgeCtx, type MsgRow, type RoomOp, type RoomState, type Verdict, type Who,
+  renderMsgLine, replyHintDue, sameWho, unreadFor, whoKey, type Draft, type Duty, type JudgeCtx, type MsgRow, type RoomOp, type RoomState, type Verdict, type Who,
   isDirectParent, msgIdOf, roomHash, roomMark,
 } from "../shared/room.js";
 import type { WakeTail } from "./notices.js";
@@ -227,13 +227,16 @@ export const createRoomHub = (p: HubPorts) => {
       let s: RoomState | undefined;
       try { s = state(room); } catch { continue; }
       if (!s) continue;
+      // 开着的 assign duty 按 msg 分组, 每个 room 只算一次 (以前每个成员 × 每一行都现算一遍 openDuties)。
+      const assigned = new Map<string, Duty[]>();
+      for (const x of openDuties(s)) if (x.via === "assign") assigned.set(x.msg, [...(assigned.get(x.msg) ?? []), x]);
       for (const m of s.members.values()) {
         if (m.who.kind !== "wizard") continue;
         // 触发行: 原 wake 列表 (游标之后); 或 monitor 判决 assign 在这条人话上开的账 —— 没有 trigger 行,
         // 行本身在未读里就该投; 已经读过的行 (别的唤醒把游标推过去了) 只有「判决晚于它最近一次唤醒批次」时才补投。
         const rows = s.msgs.filter((r) => {
           if (r.seq > m.seen && r.wake.includes(m.who.id)) return true;
-          const d = openDuties(s).find((x) => x.msg === r.id && x.via === "assign" && sameWho(holderOf(s, x), m.who));
+          const d = assigned.get(r.id)?.find((x) => sameWho(holderOf(s!, x), m.who));
           return !!d && (r.seq > m.seen || d.at > (m.batches[m.batches.length - 1] ?? 0));
         });
         if (!rows.length) continue;
