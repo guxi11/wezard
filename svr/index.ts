@@ -17,15 +17,15 @@
 // 存储直接复用 daemon 的 createDetailStore (append-only JSONL + LRU + 24h TTL)。
 // 信任模型: token 相同 = 可写; 读端不签名 (拿到 id 即可读)。id 是 uuid, 不可枚举。
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import pino from "pino";
 import { expandHome } from "../shared/paths.js";
 import { loadOrCreateSvrToken } from "../shared/svr-token.js";
 import { createDetailStore, type DetailRecord } from "../shared/detail-store.js";
 import { renderDetailPage, renderNotFound } from "../shared/detail-render.js";
-import { createChatRoutes, chatRouteTable, HORIZON_MS, type RoomReader } from "../shared/chat-http.js";
-import { applyOp, emptyRoom, type RoomOp, type RoomState } from "../shared/room.js";
+import { createChatRoutes, chatRouteTable, HORIZON_MS } from "../shared/chat-http.js";
+import { createLedgerReader } from "./room-reader.js";
 import { openSeenLog } from "../shared/seen-log.js";
 import { EMPTY_FACTS, type WorldFacts } from "../shared/world.js";
 import { resolvePublicHost } from "../shared/lan-ip.js";
@@ -174,30 +174,6 @@ const isDetailRecord = (v: unknown): v is DetailRecord => {
   return true;
 };
 
-/** 只读的 room 账本读者: 每次现读文件, 不吃缓存 —— daemon 那边一直在追加, 缓存会看到旧快照。
- *  serves: 多 daemon 共 svr 时这份账本只属于其中一个, 别的 daemon 的票据只看它们推来的 rooms 快照。 */
-const roomReaderAt = (dir: string, serves?: RoomReader["serves"]): RoomReader => ({
-  ...(serves ? { serves } : {}),
-  ids: () => {
-    try {
-      return readdirSync(dir).filter((f) => f.endsWith(".jsonl"))
-        .map((f) => decodeURIComponent(f.slice(0, -6)));
-    } catch { return []; }
-  },
-  get: (id: string): RoomState | undefined => {
-    let raw: string;
-    try { raw = readFileSync(join(dir, encodeURIComponent(id) + ".jsonl"), "utf8"); }
-    catch { return undefined; }
-    // 撕裂的尾行 (daemon 写一半) 丢掉; 中段坏行也不该让整张图消失 (这是只读视图)。
-    let st = emptyRoom(id);
-    for (const ln of raw.split("\n")) {
-      if (!ln.trim()) continue;
-      try { st = applyOp(st, JSON.parse(ln) as RoomOp); } catch { /* 坏行跳过 */ }
-    }
-    return st;
-  },
-});
-
 const main = async (): Promise<void> => {
   const args = parseArgs(process.argv.slice(2));
   const log = pino({ level: args.logLevel, name: "wezard-svr" });
@@ -228,7 +204,7 @@ const main = async (): Promise<void> => {
     const owners = [...factsBySource].filter(([, v]) => v.roomsDir).map(([k, v]) => [k, v.roomsDir === ledgerHome] as const);
     return !src || !owners.length || owners.some(([k, mine]) => k === src && mine);
   };
-  const chat = chatRouteTable(createChatRoutes(store, currentFacts, openSeenLog(join(stateDir, "seen.json"), HORIZON_MS), roomReaderAt(roomsDir, ledgerServes)));
+  const chat = chatRouteTable(createChatRoutes(store, currentFacts, openSeenLog(join(stateDir, "seen.json"), HORIZON_MS), createLedgerReader(roomsDir, ledgerServes)));
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
