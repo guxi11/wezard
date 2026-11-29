@@ -51,6 +51,8 @@ export interface RoomReader {
   ready?: () => boolean;
   /** 这份账本属于哪个来源的票据 (多 daemon 共 svr): 不给 = 谁的票据都用它 (daemon 自己 / 单 daemon 的 svr)。 */
   serves?: (src: string | undefined) => boolean;
+  /** 已归档 room 的轻状态 (只够列表用; 契约 §1a)。get(id) 会先恢复它。svr 没有 = 列表里不出现归档的 room。 */
+  archived?: () => RoomState[];
 }
 
 export interface ChatRoutes {
@@ -286,7 +288,9 @@ export const createChatRoutes = (store: DetailStore, facts?: WorldFactsProvider,
     const rs = liveRooms(t);
     if (!rs) return f;
     const states = rs.ids().flatMap((id) => { try { const s = rs.get(id); return s ? [s] : []; } catch { return []; } });
-    return states.length ? { ...f, rooms: buildRoomFacts(states, namesOf(f), chFrom(f)) } : f;
+    const live = new Set(states.map((s) => s.id));
+    const archived = (rs.archived?.() ?? []).filter((s) => !live.has(s.id));
+    return states.length ? { ...f, rooms: buildRoomFacts(states, namesOf(f), chFrom(f), archived) } : f;
   };
   const getFacts = (t: Ticket): Promise<WorldFacts> =>
     Promise.resolve(facts ? facts(t.src) : EMPTY_FACTS)

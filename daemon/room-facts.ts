@@ -48,5 +48,6 @@ export const roomFacts = (store: RoomStore, wizards: readonly WizardLike[], opts
       return [];
     }
   });
-  return buildRoomFacts(states, n, opts.channelOf);
+  const live = new Set(states.map((s) => s.id));
+  return buildRoomFacts(states, n, opts.channelOf, store.archivedStates().filter((s) => !live.has(s.id)));
 };

@@ -62,6 +62,10 @@ wezard <subcommand>
   mirror-status        show current mirror attachment
   send <chat> <text>   proactive markdown message
   pending              list outstanding approval req_ids
+  rooms list           archived (cold) rooms from <stateDir>/rooms-archive/index.json
+  rooms archive [--run] [--limit N] [--idle-days D] [id…]
+                       cold-room archive: dry-run by default (lists what would move); --run really archives
+  rooms restore <id…>  restore archived rooms now (any by-id access restores them anyway)
   svr [args...]        run standalone detail relay (deploy on a host chat + cli both reach)
   logs [-f]            tail daemon log
   config-path            show resolved config path
@@ -285,6 +289,32 @@ case "$cmd" in
     http_post /message "$body"
     ;;
   pending) http_get /pending | jq . 2>/dev/null || http_get /pending ;;
+  rooms)
+    # 归档管理走控制 socket 的口令路由 (POST /rooms/*), 口令现读 ~/.wezard/daemon-token。
+    tok="$(cat "$HOME_DIR/.wezard/daemon-token" 2>/dev/null || true)"
+    rooms_req() { curl -sS --noproxy '*' --unix-socket "$SOCK" --max-time 300 -H "x-wezard-token: $tok" -H 'content-type: application/json' "$@"; }
+    sub="${1:-list}"; shift || true
+    case "$sub" in
+      list) rooms_req "http://wezard/rooms/archive" | (jq . 2>/dev/null || cat) ;;
+      archive)
+        run=false; limit=null; idle=null; ids=()
+        while [[ $# -gt 0 ]]; do
+          case "$1" in
+            --run) run=true ;;
+            --limit) limit="${2:?--limit N}"; shift ;;
+            --idle-days) idle="${2:?--idle-days D}"; shift ;;
+            *) ids+=("$1") ;;
+          esac; shift
+        done
+        body=$(jq -nc --argjson run "$run" --argjson limit "$limit" --argjson idle "$idle" '$ARGS.positional as $ids | {dryRun: ($run|not)} + (if $limit then {limit:$limit} else {} end) + (if $idle != null then {idleDays:$idle} else {} end) + (if ($ids|length) > 0 then {ids:$ids} else {} end)' --args ${ids[@]+"${ids[@]}"})
+        rooms_req -X POST -d "$body" "http://wezard/rooms/archive" | (jq . 2>/dev/null || cat) ;;
+      restore)
+        [[ $# -gt 0 ]] || { echo "usage: wezard rooms restore <id…>"; exit 1; }
+        body=$(jq -nc '{ids: $ARGS.positional}' --args "$@")
+        rooms_req -X POST -d "$body" "http://wezard/rooms/restore" | (jq . 2>/dev/null || cat) ;;
+      *) echo "usage: wezard rooms list | archive [--run] [--limit N] [--idle-days D] [id…] | restore <id…>"; exit 1 ;;
+    esac
+    ;;
   svr)
     NODE_BIN="$(command -v node)"
     SCRIPT="$REPO_ROOT/dist/svr/index.js"

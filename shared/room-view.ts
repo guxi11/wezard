@@ -59,6 +59,8 @@ export interface RoomFact {
   firstAsk?: string;
   /** 绑进本 room 的副源 (multi-source-binding; fold 出 bindings, unbind 即消失)。 */
   sources: RoomSourceFact[];
+  /** 已归档 (契约 §1a): 这条快照来自归档索引, 没有载入账本; 点开 (/api/room) 时 daemon 先恢复。 */
+  archived?: true;
 }
 
 /** 一条绑定源的显示形状: 群 / 频道帖; 有名用名, 无名用 id 简写。 */
@@ -155,8 +157,9 @@ export const buildRoomFact = (s: RoomState, n: RenderNames, channelOf?: ChannelO
 };
 
 /** 全部 room 的快照, 最近有动静的在前。 */
-export const buildRoomFacts = (states: readonly RoomState[], n: RenderNames, channelOf?: ChannelOf): RoomFact[] =>
-  states.map((s) => buildRoomFact(s, n, channelOf)).sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0) || (a.id < b.id ? -1 : 1));
+/** archived = 归档索引给的轻状态 (只有成员 + 最后一行): 照常成快照, 只多一个 archived 标记。 */
+export const buildRoomFacts = (states: readonly RoomState[], n: RenderNames, channelOf?: ChannelOf, archived: readonly RoomState[] = []): RoomFact[] =>
+  [...states.map((s) => buildRoomFact(s, n, channelOf)), ...archived.map((s) => ({ ...buildRoomFact(s, n, channelOf), archived: true as const }))].sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0) || (a.id < b.id ? -1 : 1));
 
 // ── 历史 ───────────────────────────────────────────────────────────────
 

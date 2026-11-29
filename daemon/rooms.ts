@@ -2,8 +2,12 @@
 // journal 纪律沿用 router 那套: 撕裂的尾行 (进程死在写一半) 丢弃; 中段坏行 = 这个 room 拒绝
 // 读写 (fail closed, 503), 不猜、不跳过 —— 账本是完成与发言的唯一事实, 宁停不错。
 // 状态是 shared/room.ts 的 fold, 在内存里随 append 增量推进; registry 不落盘, 由目录现扫。
-import { closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { open as openP, readFile as readFileP, rm as rmP } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
+import { gunzip, gunzipSync, gzip } from "node:zlib";
+import { archiveVeto, entryOf, fsyncDir, gzFileOf, healArchive, liteState, restoreTmpOf, sha256, writeIndexSync, type ArchiveEntry, type ArchiveIndex, type ArchiveVeto } from "./room-archive.js";
 import { applyOp, emptyRoom, parseMsgId, roomHash, type Binding, type BindOp, type OpenOp, type RoomOp, type RoomState, type UnbindOp } from "../shared/room.js";
 
 export class RoomBroken extends Error {
@@ -21,8 +25,12 @@ export class BindGateClosed extends Error {
   constructor(reason: string) { super("bind 索引对账失败, 拒绝绑定写: " + reason); }
 }
 
+/** 一个可归档的候选 (扫描结果, 未动盘)。 */
+export interface ArchiveCandidate { id: string; size: number; lastWriteAt: number }
+export type ArchiveOutcome = { ok: true; entry: ArchiveEntry } | { ok: false; reason: ArchiveVeto | "off" | "missing" | "busy" | "changed" | "verify" | "error"; detail?: string };
+
 export interface RoomStore {
-  /** 已存在的 room 状态; 没有文件 = undefined。损坏抛 RoomBroken。 */
+  /** 已存在的 room 状态; 没有文件 = undefined。损坏抛 RoomBroken。归档了的 room 先原样恢复再读 (调用方无感)。 */
   get: (id: string) => RoomState | undefined;
   /** 没有就以 open 行建出来。 */
   ensure: (id: string, open: Omit<OpenOp, "op" | "room">) => RoomState;
@@ -43,7 +51,28 @@ export interface RoomStore {
   hashAmbiguous: (hash: string) => boolean;
   /** 每个 room 的文件路径 (迁移脚本 / 测试)。 */
   fileOf: (id: string) => string;
+  // ── 冷 room 归档 (契约 §1a; 没给 archiveDir = 关, 下面几个是空操作) ──
+  /** 归档索引 (id → 索引行)。不在 ids() 里。 */
+  archived: () => ReadonlyMap<string, ArchiveEntry>;
+  /** 归档 room 的轻状态 (只有成员 + 最后一行), 只供列表 / 找原 room 用; 要读写一律 get。 */
+  archivedStates: () => RoomState[];
+  /** 现在可归档的 room (同步: 每个 room 一次 stat + 内存判定)。 */
+  archiveCandidates: (o: { idleMs: number; now?: number }) => ArchiveCandidate[];
+  /** 归档一个 room (异步读 / 压 / 写, 提交那一步同步)。条件不满足 / 中途有写入 = 不动。 */
+  archive: (id: string, o: { idleMs: number; now?: number }) => Promise<ArchiveOutcome>;
+  /** 显式恢复; 没归档 = false。损坏 / 校验不符抛 RoomBroken (不删 gz)。 */
+  restore: (id: string) => boolean;
 }
+
+export interface RoomStoreOpts {
+  /** 归档目录 (<stateDir>/rooms-archive); 不给 = 不归档、不恢复。 */
+  archiveDir?: string;
+  /** boot 自愈 / 恢复的日志 (缺省 console)。 */
+  log?: (msg: string, extra?: Record<string, unknown>) => void;
+}
+
+const gzipP = promisify(gzip);
+const gunzipP = promisify(gunzip);
 
 export const roomFile = (dir: string, id: string): string => join(dir, encodeURIComponent(id) + ".jsonl");
 
@@ -82,8 +111,20 @@ export const parseJournal = (id: string, raw: string): RoomOp[] => {
   return out;
 };
 
-export const openRoomStore = (dir: string): RoomStore => {
+export const openRoomStore = (dir: string, opts: RoomStoreOpts = {}): RoomStore => {
   mkdirSync(dir, { recursive: true });
+  const note = opts.log ?? ((msg: string, extra?: Record<string, unknown>) => console.warn("[rooms] " + msg, extra ?? ""));
+  const arcDir = opts.archiveDir;
+  // 先自愈再建任何索引: 半完成的归档 / 恢复在这里收拾成「原文件 / gz + 索引行」恰有其一。
+  let arcIdx: ArchiveIndex = { version: 1, rooms: {} };
+  if (arcDir) {
+    const healed = healArchive(arcDir, dir);
+    arcIdx = healed.index;
+    if (healed.fixed.length) note("归档自愈: " + healed.fixed.length + " 处", { fixed: healed.fixed.slice(0, 20) });
+  }
+  const archivedMap = (): Map<string, ArchiveEntry> => new Map(Object.entries(arcIdx.rooms));
+  let liteCache: RoomState[] | undefined;
+  const busy = new Set<string>();
   const cache = new Map<string, RoomState>();
   const broken = new Map<string, string>();
   const byHash = new Map<string, string>();
@@ -91,6 +132,8 @@ export const openRoomStore = (dir: string): RoomStore => {
   const fileOf = (id: string): string => roomFile(dir, id);
   const ids = (): string[] => readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => decodeURIComponent(f.slice(0, -6)));
   for (const id of ids()) indexRoomHash(byHash, collided, roomHash(id), id);
+  // 归档的 room 照样占着自己的 hash: 消息 id / #hash 反查要能找到它 (找到后 get 透明恢复)。
+  for (const id of Object.keys(arcIdx.rooms)) indexRoomHash(byHash, collided, roomHash(id), id);
 
   // ── boot 绑定索引 + 对账闸 (§3.2) ────────────────────────────────────
   // 同一批账本走两路推导, 必须逐笔对上: ① 行上自称的容器 (op.room) 按目录序应用成索引;
@@ -143,7 +186,14 @@ export const openRoomStore = (dir: string): RoomStore => {
     const why = broken.get(id);
     if (why) throw new RoomBroken(id, why);
     const f = fileOf(id);
-    if (!existsSync(f)) return undefined;
+    if (!existsSync(f)) {
+      if (!arcIdx.rooms[id]) return undefined;
+      try { restoreNow(id); } catch (e) {
+        const reason = e instanceof RoomBroken ? e.message : "归档恢复失败: " + String(e);
+        broken.set(id, reason);
+        throw e instanceof RoomBroken ? e : new RoomBroken(id, reason);
+      }
+    }
     try {
       const st = parseJournal(id, readFileSync(f, "utf8")).reduce(applyOp, emptyRoom(id));
       cache.set(id, st);
@@ -153,6 +203,98 @@ export const openRoomStore = (dir: string): RoomStore => {
       const reason = e instanceof RoomBroken ? e.message : String(e);
       broken.set(id, reason);
       throw e instanceof RoomBroken ? e : new RoomBroken(id, reason);
+    }
+  };
+
+  // ── 归档 / 恢复 (顺序即原子性, 见 room-archive.ts 文件头) ─────────────
+  const saveIndex = (): void => { liteCache = undefined; if (arcDir) writeIndexSync(arcDir, arcIdx); };
+
+  /** gz → 原文件。校验不过 = 抛 RoomBroken, gz 原地不动 (fail closed, 不猜)。 */
+  const restoreNow = (id: string): void => {
+    if (!arcDir) return;
+    const gzPath = gzFileOf(arcDir, id);
+    const want = arcIdx.rooms[id]!.sha256;
+    let raw: Buffer;
+    try { raw = gunzipSync(readFileSync(gzPath)); } catch (e) { throw new RoomBroken(id, "归档读不出 (" + gzPath + "): " + String(e)); }
+    if (sha256(raw) !== want) throw new RoomBroken(id, "归档校验和不符 (" + gzPath + "), 不恢复");
+    const f = fileOf(id);
+    const tmp = restoreTmpOf(f);
+    const fd = openSync(tmp, "w");
+    try { writeFileSync(fd, raw); fsyncSync(fd); } finally { closeSync(fd); }
+    renameSync(tmp, f);
+    fsyncDir(dir);
+    // 原文件已落盘 = 恢复已成立; 后两步失败只留残渣, boot 自愈按「原文件为准」清掉。
+    delete arcIdx.rooms[id];
+    try { saveIndex(); unlinkSync(gzPath); fsyncDir(arcDir); }
+    catch (e) { note("恢复后清理归档失败 (boot 自愈会收拾)", { room: id, err: String(e) }); }
+    note("归档 room 已恢复", { room: id });
+  };
+
+  /** 归档判定所需的现场 (同步): 状态 + 文件 stat。 */
+  const vetoNow = (id: string, idleMs: number, now: number): { veto?: ArchiveVeto | "missing"; st?: RoomState; size: number; mtimeMs: number } => {
+    let st: RoomState | undefined;
+    try { st = cache.get(id) ?? load(id); } catch { return { veto: "missing", size: 0, mtimeMs: 0 }; }
+    const f = fileOf(id);
+    if (!st || !existsSync(f)) return { veto: "missing", size: 0, mtimeMs: 0 };
+    const stt = statSync(f);
+    return { veto: archiveVeto(st, stt.mtimeMs, now, idleMs), st, size: stt.size, mtimeMs: stt.mtimeMs };
+  };
+
+  const archiveCandidates = (o: { idleMs: number; now?: number }): ArchiveCandidate[] => {
+    if (!arcDir || o.idleMs <= 0) return [];
+    const now = o.now ?? Date.now();
+    return ids().flatMap((id) => {
+      if (busy.has(id)) return [];
+      try {
+        const v = vetoNow(id, o.idleMs, now);
+        return v.veto ? [] : [{ id, size: v.size, lastWriteAt: Math.round(v.mtimeMs) }];
+      } catch { return []; }
+    }).sort((a, b) => a.lastWriteAt - b.lastWriteAt);
+  };
+
+  const archive = async (id: string, o: { idleMs: number; now?: number }): Promise<ArchiveOutcome> => {
+    if (!arcDir || o.idleMs <= 0) return { ok: false, reason: "off" };
+    if (busy.has(id)) return { ok: false, reason: "busy" };
+    if (arcIdx.rooms[id] && !existsSync(fileOf(id))) return { ok: false, reason: "missing", detail: "已经归档了" };
+    busy.add(id);
+    const gzPath = gzFileOf(arcDir, id);
+    const tmp = gzPath + ".tmp";
+    try {
+      const now = o.now ?? Date.now();
+      const pre = vetoNow(id, o.idleMs, now);
+      if (pre.veto) return { ok: false, reason: pre.veto };
+      const preSeq = pre.st!.seq;
+      // 异步段: 读 / 压 / 写 tmp / 读回校验 —— 期间事件循环照常, 有写入就在提交时被发现。
+      const raw = await readFileP(fileOf(id));
+      if (raw.length !== pre.size) return { ok: false, reason: "changed" };
+      const sum = sha256(raw);
+      const gz = await gzipP(raw);
+      const fh = await openP(tmp, "w");
+      try { await fh.writeFile(gz); await fh.sync(); } finally { await fh.close(); }
+      const back = await gunzipP(await readFileP(tmp));
+      if (sha256(back) !== sum) { await rmP(tmp, { force: true }); return { ok: false, reason: "verify" }; }
+      // 提交段: 从这里起全同步, 同一 tick 里没有 append 能插进来。
+      const post = vetoNow(id, o.idleMs, now);
+      if (post.veto || post.size !== raw.length || post.mtimeMs !== pre.mtimeMs || post.st!.seq !== preSeq) {
+        unlinkSync(tmp);
+        return { ok: false, reason: post.veto && post.veto !== "missing" ? post.veto : "changed" };
+      }
+      renameSync(tmp, gzPath);
+      fsyncDir(arcDir);
+      const entry = entryOf(post.st!, { raw, gzSize: gz.length, sum, mtimeMs: pre.mtimeMs, now: Date.now() });
+      arcIdx.rooms[id] = entry;
+      saveIndex();
+      unlinkSync(fileOf(id));
+      fsyncDir(dir);
+      cache.delete(id);
+      return { ok: true, entry };
+    } catch (e) {
+      // 删原文件之前任何一步出错: 原文件还在, 它就是事实; gz 若已落 boot 自愈会删。
+      try { unlinkSync(tmp); } catch { /* 没有 */ }
+      if (arcIdx.rooms[id] && existsSync(fileOf(id))) { delete arcIdx.rooms[id]; try { saveIndex(); } catch { /* boot 自愈 */ } }
+      return { ok: false, reason: "error", detail: e instanceof Error ? e.message : String(e) };
+    } finally {
+      busy.delete(id);
     }
   };
 
@@ -208,5 +350,14 @@ export const openRoomStore = (dir: string): RoomStore => {
     roomByHash: (hash) => (collided.has(hash) ? undefined : byHash.get(hash)),
     hashAmbiguous: (hash) => collided.has(hash),
     fileOf,
+    archived: archivedMap,
+    archivedStates: () => (liteCache ??= Object.values(arcIdx.rooms).map(liteState)),
+    archiveCandidates,
+    archive,
+    restore: (id) => {
+      if (!arcIdx.rooms[id] || existsSync(fileOf(id))) return false;
+      load(id);
+      return true;
+    },
   };
 };

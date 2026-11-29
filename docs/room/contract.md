@@ -30,6 +30,20 @@
 - 落盘: `~/.wezard/state/rooms/<encodeURIComponent(id)>.jsonl` (目录 = roomsDirOf(daemon.stateDir), 配置可改; 迁移 / observe / daemon 同一处推导), 一 room 一文件; `rooms/registry.json` 只是缓存, 可由各文件重建。
 - **消息 id** = `<roomHash8>.<seq>` (如 `a1b2c3d4.41`): 全机唯一, 自带 room (re 一个 id 就知道 room, chat_reply 不必给 room)。
 
+## 1a. 冷 room 归档 (2026-11-30)
+
+账本只增不减, 而唤醒泵 / 看门狗 / overdue / boot 都扫全部 room —— 交差后再也不动的 dm / adhoc 是纯负担。冷 room 整份挪出热集, 按 id 访问时原样恢复; **事实不变, 只是不在热路径上**。
+
+- **条件 (全满足才归, 拿不准就不归)**: id 以 `dm:` / `adhoc:` 开头 (**绑定 room —— 企微群 / 单聊 / topic 帖 / 微信 —— 一律不归档**) · 没有绑定源 · 没有开着的 duty · 每个成员 `seen` 游标之后都没有点了它的行 (唤醒泵不欠任何投递) · 文件 mtime **且**最后一行的 `at` 都早于 `rooms.archive.idleDays` 天 (缺省 30, 0 = 关; 判定见 `daemon/room-archive.ts` `archiveVeto`)。
+- **落点**: `<stateDir>/rooms-archive/<encodeURIComponent(id)>.jsonl.gz` (原文件逐字节 gzip, sha256 校验) + `<stateDir>/rooms-archive/index.json` (每个归档 room 一行: id、成员 (含 seen)、标题、行数、原大小 / gz 大小、校验和、最后写入时刻、归档时刻、最后一行 (正文截断) )。目录与 `rooms/` 同级 (`roomsArchiveDirOf`), `ids()` 只扫 `rooms/*.jsonl`, 归档的天然不在热集里。索引是派生缓存: 坏了从 gz 重建。
+- **之后**: boot 不读它, 唤醒泵 / 看门狗 / overdue / 名册的跨 room 扫描都看不见它 (它没有欠账, 看不见也不丢事)。它的 roomHash 仍在 hash 索引里: 消息 id / `#hash8` 反查照常认到它。
+- **恢复 (透明)**: `RoomStore.get` 遇到「文件没有、索引里有」就先恢复再读 —— `ensure` / `append` / `room_read` / `room_invite` / `chat_ask` / `chat_say` 到它、dm 两人再对话 (`dmRoomId` 是确定的)、`#hash` / 消息 id 寻址、rolepage `/api/room` 都经它, 调用方无感。「找成员恰好是这几位的 adhoc」(两人 dm 变多人之后的落点 / 自动 adhoc) 把归档的轻状态也当候选, 选中即恢复, 不另开新 room。恢复写出的文件 mtime = 此刻, 所以 idle 计时重置。校验和不符 / gz 读不出 = 这个 room fail closed (RoomBroken, 503), gz 原地不动。
+- **原子性 (靠顺序)**: 归档 = 写 `<gz>.tmp` + fsync → 解压读回比 sha256 → **同一 tick 内**复核 (大小 / mtime / seq / 条件都没变, 否则放弃) → rename 成 gz → 写索引 (tmp + fsync + rename) → 删原文件。恢复 = 解压比 sha256 → 写 `<room>.jsonl.restore-tmp` + fsync → rename 回原文件 → 删索引行 → 删 gz。boot 自愈 (`healArchive`): 半截 `.tmp` / `.restore-tmp` 删掉; **原文件在 = 原文件为准** (gz 与索引行删掉); 有 gz 没索引行 = 从 gz 补; 有索引行没 gz = 删行。任何一步崩溃都不会两边都没有。
+- **节拍**: 搭看门狗的定时器, 每 `rooms.archive.scanMin` 分钟 (缺省 10, boot 后先等满一次) 至多一轮, 每轮 ≤ `rooms.archive.perScan` 个 (缺省 20); 判定是同步的内存 + stat, 读 / 压 / 写是异步的, 一个一个 await。
+- **管理入口** (要 daemon 口令): `GET /rooms/archive` 列索引; `POST /rooms/archive {dryRun (缺省 true), limit, idleDays, ids}`; `POST /rooms/restore {id | ids}`。CLI: `wezard rooms list | archive [--run] [--limit N] [--idle-days D] [id…] | restore <id…>`。MCP 不加工具。
+- **读侧**: `/api/world` 的 rooms 里归档的照列 (索引轻状态成快照, `archived: true`), 点开走 `/api/room` 即恢复。wizard 页的分页历史、⌘K 正文搜索只看热集 —— 要看归档 room 的话先点开它。**独立 svr** 直接读 `svr.roomsDir`, 看不到归档的 room (列表里没有, `/api/room` 404), 直到 daemon 恢复它。
+- **已知限制**: 退役 wizard 的 `leaveRooms` 只走热集, 归档 room 里它的成员行留着 (没有 duty 可撤); 恢复后若有人对它说话按 gone 处理, 与 room 里的其它离线成员同口径。
+
 ## 2. 账本行 schema (rooms/<id>.jsonl, append-only, fsync)
 
 全部行 `{ op, at, room }` 打头。room 状态 = 按文件 fold, 不读别处。

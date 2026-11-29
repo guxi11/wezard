@@ -68,7 +68,7 @@ import { ensureMeRoom, isMeRoom, meChannelSay, meRoomId, meRowMirror, meUserOf, 
 import { autoAdhocTarget } from "./room-auto-adhoc.js";
 import { checkRoomTarget, seatThenAppend, type SeatResult } from "./room-spawn.js";
 import {
-  DAEMON, adhocRoomId, bubbleSourceOf, canRename, dmPeers, dmRoomId, expandMsgRefs as sharedExpandRefs, findPairAdhoc, hasMonitor, holderOf, idList, isUid, judgeActivate, judgeNotice, leaveOps, dutiesHeldBy, outboundSourceOf, perceptronCandidates, planDm, planOutbound, quotedRowIds, seatSeenOps, openDuties, roomHost, roomsDirOf, sameWho, whoKey,
+  DAEMON, adhocRoomId, bubbleSourceOf, canRename, dmPeers, dmRoomId, expandMsgRefs as sharedExpandRefs, findPairAdhoc, hasMonitor, holderOf, idList, isUid, judgeActivate, judgeNotice, leaveOps, dutiesHeldBy, outboundSourceOf, perceptronCandidates, planDm, planOutbound, quotedRowIds, seatSeenOps, openDuties, roomHost, roomsArchiveDirOf, roomsDirOf, sameWho, whoKey,
   type Duty, type MsgRow, type ReplyStatus, type RoomOp, type RoomState, type Verdict, type Who,
 } from "../shared/room.js";
 import { CLASS_NAME_MAX, loadClassMerges, loadClassStore, migrateClasses, parseInstanceName, planClasses, renderClassReport, validClassName, type ClassMigration } from "./classes.js";
@@ -1257,7 +1257,10 @@ const main = async (): Promise<void> => {
     // (daemon/room-hub.ts), 唤醒按 seen 游标重算, 镜像按 §3a 一条规则。旧的路由 /
     // 事件表这一步还并行活着 (B/C 节再拆), 这里只把新面接上。
     const roomsDir = roomsDirOf(cfg.daemon.stateDir);
-    const roomStore = openRoomStore(roomsDir);
+    const roomStore = openRoomStore(roomsDir, {
+      archiveDir: roomsArchiveDirOf(cfg.daemon.stateDir),
+      log: (msg, extra) => log.info({ mod: "room", ...(extra ?? {}) }, "room-archive: " + msg),
+    });
     roomOfHashHook = (h) => roomStore.roomByHash(h);
     roomHostsOfChannel = (topic) => [...new Set([...topicRoomsOf(cfg, topic, roomStore.ids()), ...postsOfChannel(cfg, topic).filter((b) => roomStore.ids().includes(b))])]
       .flatMap((r) => {
@@ -1724,6 +1727,13 @@ const main = async (): Promise<void> => {
       ]);
       return id;
     };
+    /** 「找成员恰好是这几位的 adhoc」的候选: 活的 + 归档的轻状态 (契约 §1a) —— 选中归档的那个,
+     *  随后的写入经 store.get 透明恢复它, 而不是另开一个新 room。 */
+    const liveAndArchivedStates = (): RoomState[] => {
+      const live = roomStore.ids().map(roomState).filter((x): x is RoomState => !!x);
+      const ids = new Set(live.map((x) => x.id));
+      return [...live, ...roomStore.archivedStates().filter((x) => !ids.has(x.id))];
+    };
     /** a 对 b 的两人对话落点: dm 只要还是这两人就用 (有人离开先补回); 已变成多人 room 就不再落进它, 找 / 开一个恰好 {a,b} 的 adhoc。 */
     const ensureDmRoom = (a: string, b: string): string => {
       const id = dmRoomId(a, b);
@@ -1740,7 +1750,7 @@ const main = async (): Promise<void> => {
       } else if (plan.kind === "rejoin") {
         hub.write(id, plan.missing.map((u, i) => ({ op: "join" as const, at, room: id, who: { kind: "wizard" as const, id: u }, ord: s!.nextOrd + i, via: "invite" as const, by: A })));
       } else if (plan.kind === "pair-adhoc") {
-        return findPairAdhoc(roomStore.ids().map(roomState).filter((x): x is RoomState => !!x), a, b) ?? openAdhoc(A, [B]);
+        return findPairAdhoc(liveAndArchivedStates(), a, b) ?? openAdhoc(A, [B]);
       }
       return id;
     };
@@ -1757,7 +1767,7 @@ const main = async (): Promise<void> => {
         // 仅 chat_ask: 多个群外 wizard → 按成员集合复用 / 新开 adhoc (不 invite 进缺省群; interrupt 限权见 room-auto-adhoc.ts)。
         if (opts.autoAdhoc && to.length >= 2) {
           const r = autoAdhocTarget({
-            states: () => roomStore.ids().map(roomState).filter((x): x is RoomState => !!x),
+            states: liveAndArchivedStates,
             open: (m0, others) => openAdhoc(m0, others),
             parentUidOf: (u) => roomWizardOf(u)?.parentUid,
           }, me, to, opts.autoAdhoc.interrupt);
@@ -2698,6 +2708,66 @@ const main = async (): Promise<void> => {
     // pump 的注入也算「最后一次事件」: 正在投递的 wizard 不进 stale 名单 (paste 端口的 touch 见 hub ports)。
     const watchdogTimer = setInterval(() => void roomWatchdog.scan(), (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     watchdogTimer.unref?.();
+    // ── 冷 room 归档 (契约 §1a): 搭看门狗节拍, 每 scanMin 分钟至多一轮, 每轮 ≤ perScan 个, 逐个 await ──
+    // 判定 (同步、只读内存 + stat) 很便宜; 读 / 压 / 写 gz 都是异步的, 一个 room 一个 room 来, 不堵事件循环。
+    const archiveLog = log.child({ mod: "room-archive" });
+    let archiveRunning = false;
+    let archiveLastAt = Date.now(); // boot 后先等满一个 scanMin: 刚起来的 daemon 不急着动盘
+    const archiveIdleMs = (days?: number): number => Math.max(0, (days ?? cfg.rooms?.archive?.idleDays ?? 30)) * 86_400_000;
+    const archiveRun = async (o: { dryRun?: boolean; limit?: number; idleDays?: number; ids?: string[] } = {}) => {
+      const idleMs = archiveIdleMs(o.idleDays);
+      if (idleMs <= 0) return { ok: true as const, off: true, candidates: 0, bytes: 0, archived: [] as string[], skipped: [] as Array<{ id: string; reason: string }>, list: [] as Array<{ id: string; size: number; lastWriteAt: string }> };
+      const all = roomStore.archiveCandidates({ idleMs });
+      const cands = o.ids?.length ? all.filter((c) => o.ids!.includes(c.id)) : all;
+      const list = cands.map((c) => ({ id: c.id, size: c.size, lastWriteAt: new Date(c.lastWriteAt).toISOString() }));
+      const bytes = cands.reduce((n, c) => n + c.size, 0);
+      const archived: string[] = [];
+      const skipped: Array<{ id: string; reason: string }> = [];
+      if (!o.dryRun) {
+        if (archiveRunning) return { ok: false as const, reason: "上一轮归档还没跑完" };
+        archiveRunning = true;
+        try {
+          for (const c of cands.slice(0, Math.max(1, o.limit ?? cfg.rooms?.archive?.perScan ?? 20))) {
+            const r = await roomStore.archive(c.id, { idleMs });
+            if (r.ok) archived.push(c.id); else skipped.push({ id: c.id, reason: r.reason + (r.detail ? ": " + r.detail : "") });
+          }
+        } finally { archiveRunning = false; }
+        if (archived.length || skipped.length) archiveLog.info({ archived: archived.length, skipped, total: roomStore.archived().size }, "room-archive: 本轮归档");
+      }
+      return { ok: true as const, off: false, candidates: cands.length, bytes, archived, skipped, list };
+    };
+    const archiveTimer = setInterval(() => {
+      if (archiveRunning || Date.now() - archiveLastAt < (cfg.rooms?.archive?.scanMin ?? 10) * 60_000) return;
+      archiveLastAt = Date.now();
+      void archiveRun().catch((e) => archiveLog.warn({ err: errText(e) }, "room-archive: 扫描失败 (下轮再试)"));
+    }, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
+    archiveTimer.unref?.();
+    // 管理入口 (要 daemon 口令; CLI: wezard rooms archive|restore|list)。archive 缺省 dryRun —— 只列不动。
+    http.register("GET /rooms/archive", guarded(async (_req, res) => {
+      const rows = [...roomStore.archived().values()].sort((a, b) => b.archivedAt - a.archivedAt);
+      json(res, 200, {
+        ok: true, count: rows.length, size: rows.reduce((n, e) => n + e.size, 0), gzSize: rows.reduce((n, e) => n + e.gzSize, 0),
+        rooms: rows.map((e) => ({ id: e.id, title: e.title ?? "", members: e.members.map((m) => roomNameOf(m.who)), lines: e.lines, size: e.size, gzSize: e.gzSize,
+          lastWriteAt: new Date(e.lastWriteAt).toISOString(), archivedAt: new Date(e.archivedAt).toISOString() })),
+      });
+    }));
+    http.register("POST /rooms/archive", guarded(async (req, res) => {
+      const b = ((await readBody(req)) ?? {}) as { dryRun?: boolean; limit?: unknown; idleDays?: unknown; ids?: unknown };
+      const num = (x: unknown): number | undefined => (typeof x === "number" && Number.isFinite(x) ? x : typeof x === "string" && x.trim() && Number.isFinite(Number(x)) ? Number(x) : undefined);
+      const ids = idList(b.ids);
+      const r = await archiveRun({ dryRun: b.dryRun !== false, limit: num(b.limit), idleDays: num(b.idleDays), ...(ids.length ? { ids } : {}) });
+      json(res, r.ok ? 200 : 409, { ...r, dryRun: b.dryRun !== false });
+    }));
+    http.register("POST /rooms/restore", guarded(async (req, res) => {
+      const b = ((await readBody(req)) ?? {}) as { id?: unknown; ids?: unknown };
+      const ids = idList(b.ids ?? b.id);
+      if (!ids.length) { json(res, 400, { ok: false, reason: "给 id (或 ids)" }); return; }
+      const out = ids.map((id) => {
+        try { return { id, restored: roomStore.restore(id) }; }
+        catch (e) { return { id, restored: false, error: errText(e) }; }
+      });
+      json(res, 200, { ok: out.every((x) => !("error" in x)), rooms: out });
+    }));
     // 起于旧控制面 (TCP) 的 pane: 它们的 MCP 只会得到 410 —— 与看门狗同节拍, 空闲的就地 sleepPane
     // (绑定与身份保留, 下一条注入 --resume 用新启动行重起); 忙的等下一拍。argv 里没有旧痕迹的不碰。
     const legacyReaper = createLegacyPaneReaper({
@@ -2898,7 +2968,7 @@ const main = async (): Promise<void> => {
       return ok;
     };
     // rolepage 的 room 历史路由 (room-ui 的第 4 个接线点): 坏账本按「没有这个 room」处理。
-    setRoomReader({ ids: roomStore.ids, get: (id) => roomState(id) });
+    setRoomReader({ ids: roomStore.ids, get: (id) => roomState(id), archived: roomStore.archivedStates });
     // 回填外层引用 (入站包装在 mirror 块之外)。
     roomHub = hub;
     roomStateOf = roomState;

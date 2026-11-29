@@ -461,7 +461,12 @@ export const ConfigSchema = z.object({
       simMin: z.number().min(0).max(1).default(0.3).describe("room_bind dry-run 的证据阈值: 入站正文与候选 room 近期行正文的 trigram 重叠率 (0-1) 达到它才算「正文相关」"),
       busyWindowMin: z.number().min(0).default(1440).describe("room_bind dry-run 的活跃窗 (分钟): 候选 room 在这段时间内没有任何行、且没有未结 duty = 死 room (veto); 同 asker 的「近期」也按它; 0 = 不看活跃度"),
     }).passthrough().default({}).describe("群源 ↔ room 多对一绑定 (docs/room/multi-source-binding.md §5.2); 旧键 decideTimeoutMin 已删 (频道帖子每帖一个 room, 没有首触判定) —— 忽略, boot 时 warn, 不拒启动"),
-  }).default({}).describe("room 账本相关 (磁盘护栏 / 看门狗)")),
+    archive: z.object({
+      idleDays: z.number().min(0).default(30).describe("冷 room 归档 (docs/room/contract.md §1a): 未绑定 (dm: / adhoc:)、没有开着的 duty、成员都没有未读、且这么多天没写的 room, 整份账本 gzip 挪进 <stateDir>/rooms-archive/ 并记索引, 不再被 boot 载入 / 唤醒泵扫描; 按 id 访问时透明恢复。绑定 room 一律不归档。0 = 关"),
+      perScan: z.number().int().min(1).max(200).default(20).describe("每轮扫描最多归档几个 room (逐个异步, 不堵事件循环)"),
+      scanMin: z.number().int().min(1).default(10).describe("归档扫描的最小间隔 (分钟); 搭看门狗的节拍跑, boot 后第一轮也要等满这么久"),
+    }).default({}).describe("冷 room 归档 (每次扫描现读)"),
+  }).default({}).describe("room 账本相关 (磁盘护栏 / 看门狗 / 归档)")),
   daemon: Daemon.default({}).describe("守护进程: 监听、日志、详情页"),
   wrc: Wrc.default({}).describe("远程驱动: 授权名单、CLI 后端、工作区、镜像"),
   approval: knob(Approval.default({}).describe("工具调用审批: 粒度、规则、危险名单、窗口"), { gate: "card", apply: "hot" }),

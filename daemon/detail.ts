@@ -52,6 +52,7 @@ export const setRoomReader = (r: RoomReader): void => { roomReader = r; };
 const liveRoomReader: RoomReader = {
   ids: () => roomReader?.ids() ?? [],
   get: (id) => roomReader?.get(id),
+  archived: () => roomReader?.archived?.() ?? [],
   ready: () => !!roomReader,
 };
 

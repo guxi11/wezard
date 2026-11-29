@@ -52,6 +52,8 @@ export const mintUid = (randomHex: string): string => {
  *  从这里取 —— 2026-11-19 切换失败就是迁移自己拼了 <home>/rooms 而 daemon 读 <stateDir>/rooms,
  *  新 daemon 起来账本为空 (内存 1 / 账本重放 17)。谁都不许再本地 join 一个 rooms 出来。 */
 export const roomsDirOf = (stateDir: string): string => join(expandHome(stateDir), "rooms");
+/** 冷 room 归档目录 (契约 §1a): 与 rooms/ 同级, 不在 rooms/ 里 —— ids() 只扫 rooms/*.jsonl, 归档的天然不在热集里。 */
+export const roomsArchiveDirOf = (stateDir: string): string => join(expandHome(stateDir), "rooms-archive");
 
 // ── room id ────────────────────────────────────────────────────────────
 
