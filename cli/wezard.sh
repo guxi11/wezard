@@ -334,7 +334,8 @@ case "$cmd" in
       echo "[wezard] start it with 'wezard start' (or 'wezard reload')" >&2
       exit 1
     fi
-    if [[ "${1:-}" == "-f" ]]; then tail -f "$log_path"; else tail -n 100 "$log_path"; fi
+    # -F (按名字跟): daemon.log 超过 daemon.logMaxMb 会轮转, -f 会一直盯着已被改名的旧文件。
+    if [[ "${1:-}" == "-f" ]]; then tail -F "$log_path"; else tail -n 100 "$log_path"; fi
     ;;
   config-path) http_get /status | jq -r '.sourcePath // empty' ;;
   update)

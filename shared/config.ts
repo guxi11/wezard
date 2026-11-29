@@ -42,6 +42,8 @@ const Daemon = z.object({
   ),
   stateDir: z.string().default("~/.wezard/state").describe("守护进程状态目录"),
   logFile: z.string().default("~/.wezard/daemon.log").describe("守护进程日志文件"),
+  logMaxMb: z.number().int().min(0).default(50).describe("日志文件超过多少 MB 就轮转 (daemon.log → daemon.log.1 …); 0 = 不轮转。启动时生效"),
+  logKeep: z.number().int().min(0).max(20).default(2).describe("轮转后留几份旧日志 (daemon.log.1 最新); 0 = 轮转时直接丢掉旧的"),
   logLevel: z.enum(LOG_LEVELS).default("info").describe("日志级别"),
   // 想让手机 WeCom 也能点开, 需要在反向代理后填外网地址。桌面端用回环即可。
   detailPublicBase: knob(z.string().default("").describe("工具调用 / 授权详情页链接的根 URL; 空 = http://<host>:<port> 回环"), { gate: "card", apply: "hot" }),

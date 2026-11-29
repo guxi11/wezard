@@ -201,6 +201,7 @@ const main = async (): Promise<void> => {
     logFile: cfg.daemon.logFile,
     logLevel: cfg.daemon.logLevel,
     name: "wezard-daemon",
+    rotate: { maxBytes: cfg.daemon.logMaxMb * 1048576, keep: cfg.daemon.logKeep },
   });
   log.info({ sourcePath, pid: process.pid }, "daemon start");
 
