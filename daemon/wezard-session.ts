@@ -54,7 +54,7 @@ export const hasRegistry = (homeDir: string): boolean => {
 
 // 崩掉的进程会留下 pid 文件, 而 tmux server 重启后 `%N` 从头编号 —— 不核对 pid,
 // 一份陈年文件就能冒充新 pane 上的会话。EPERM = 进程在, 只是不归我们管。
-const pidAlive = (pid: number): boolean => {
+export const pidAlive = (pid: number): boolean => {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
 };
 

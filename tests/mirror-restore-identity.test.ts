@@ -7,7 +7,7 @@
 // 这里钉四件事: ① 绑定存窗口名+pid, restore 按它们核对 (%N 还是原来那块 pane 吗);
 // ② %N 失效后按「注册表 sid / 窗口名+pid」认回, 窗口名单独永远不认; ③ 不再 heal,
 // 丢失时保留绑定 + 人可见提示 (去重), 绝不静默改绑/静默新开; ④ pane cap 对最近活跃的
-// target 只 detach 不 kill, 孤儿清扫放过 store 还绑着的 pane。
+// target 不 kill 也不 detach, 孤儿清扫放过 store 还绑着的 pane。
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { paneIdentityMatches, paneReclaimMatches } from "../daemon/mirror-store.js";
@@ -76,14 +76,14 @@ const store = readFileSync(new URL("../daemon/mirror-store.ts", import.meta.url)
 assert.ok(store.includes("tmuxWindow?: string") && store.includes("tmuxPid?: string") && store.includes("cliPid?: number"),
   "持久化记录有 tmuxWindow/tmuxPid/cliPid");
 
-// ── ④ 源码钉: pane cap 对最近活跃只 detach; 孤儿清扫放过 store 绑定的 pane ──
+// ── ④ 源码钉: pane cap 对最近活跃不收不拆; 孤儿清扫放过 store 绑定的 pane ──
 const reaper = (() => {
   const a = src.indexOf("reapOverflow: async (max, skip)");
   const b = src.indexOf("submitPane: async (target)", a);
   assert.ok(a >= 0 && b > a, "reapOverflow 切片");
   return src.slice(a, b);
 })();
-assert.ok(reaper.includes("RECENT_TALK_MS") && reaper.includes("pane cap (recent)"),
-  "最近活跃 (<24h) 的 target 只 detach 不 kill");
+assert.ok(reaper.includes("RECENT_TALK_MS") && reaper.includes("recent target kept (over cap)") && !reaper.includes("pane cap (recent)"),
+  "最近活跃 (<24h) 的 target 不 kill 也不 detach (2026-11-28: detach 会拆掉刚起的新绑定, 行为测试见 fresh-session-rebind)");
 assert.ok(reaper.includes("storeBoundPanes.has(pane)"), "孤儿清扫放过 store 还绑着的 pane (detach-only 的前提)");
 console.log("mirror-restore-identity: 判据矩阵 + 认回 + heal 退役 + 人可见提示 + reaper 全过");

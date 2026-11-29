@@ -60,7 +60,7 @@ import { prepareSessionHooks, sessionHookArgs } from "../shared/session-hooks.js
 import { prepareSessionSkills, sessionSkillArgs } from "../shared/session-skills.js";
 import { selectEffort, selectModel, type EffortSelectResult, type ModelScope, type ModelSelectResult } from "./model-select.js";
 import { parseEffort, type Effort } from "../shared/effort.js";
-import { hasRegistry, liveSessionPids, markTranscript, probeOf, readRegistry, registrySnapshot, sessionBySid, sessionOfPid, sessionOnPane, submittedSince, submittedEventSince, watchRegistry, type LiveSession, type TranscriptMark } from "./wezard-session.js";
+import { hasRegistry, liveSessionPids, markTranscript, pidAlive, probeOf, readRegistry, registrySnapshot, sessionBySid, sessionOfPid, sessionOnPane, submittedSince, submittedEventSince, watchRegistry, type LiveSession, type TranscriptMark } from "./wezard-session.js";
 import { waitForIdle, type IdleResult } from "./wait-idle.js";
 import { manifestationOf, wizardStore } from "./wizard.js";
 import { startSubagentWatch, type SubagentItem, type SubagentWatchHandle } from "./subagent-tail.js";
@@ -2523,6 +2523,8 @@ const ORPHAN_GRACE_MS = 10 * 60_000;
  *  不 kill —— pane 和 CLI 留着 (绑定也没动), 下一条消息 / 下次 reload 按 %N 或窗口名+pid
  *  直接认回; 为省内存把活会话整个换代码, 代价是 --resume fork 一代新 jsonl。 */
 const RECENT_TALK_MS = 24 * 3600_000;
+// 投递等一个出生落定的上限 (boundOrRestored): 盖住 spawnTmux 等 TUI 就绪的那段, 卡死的出生不挂住投递。
+const BIRTH_WAIT_MS = 90_000;
 /** ps 的 `etime` ([[dd-]hh:]mm:ss) → 秒; 认不出 = NaN。 */
 const etimeSec = (s: string): number => {
   const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(s);
@@ -5204,12 +5206,31 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   // 而出生窗口只是还没生出来。room 泵会把 gone 写成一条进群的「没有会话 (已被结束)」诊断:
   // 新群引导的 guide 先落账人话再起 pane, 泵在这几百毫秒里探到 gone 就误报了 (2026-11-23 现场)。
   const birthInFlight = new Map<string, number>();
+  // 等这个 target 出生落定的投递 (见 boundOrRestored): 最后一次 endBirth 时一起放行。
+  const birthWaiters = new Map<string, Array<() => void>>();
   const beginBirth = (target: string): void => { birthInFlight.set(target, (birthInFlight.get(target) ?? 0) + 1); };
   const endBirth = (target: string): void => {
     const n = (birthInFlight.get(target) ?? 0) - 1;
-    if (n > 0) birthInFlight.set(target, n); else birthInFlight.delete(target);
+    if (n > 0) { birthInFlight.set(target, n); return; }
+    birthInFlight.delete(target);
+    const waiters = birthWaiters.get(target) ?? [];
+    birthWaiters.delete(target);
+    for (const wake of waiters) wake();
   };
   const birthing = (target: string): boolean => (birthInFlight.get(target) ?? 0) > 0;
+  /** 出生落定 (或等满 BIRTH_WAIT_MS) 才 resolve; 不在出生就立刻 resolve。永不 reject。 */
+  const birthSettled = (target: string): Promise<void> => {
+    if (!birthing(target)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const wake = (): void => { clearTimeout(timer); resolve(); };
+      const timer = setTimeout(() => {
+        const left = (birthWaiters.get(target) ?? []).filter((w) => w !== wake);
+        if (left.length) birthWaiters.set(target, left); else birthWaiters.delete(target);
+        resolve();
+      }, BIRTH_WAIT_MS);
+      birthWaiters.set(target, [...(birthWaiters.get(target) ?? []), wake]);
+    });
+  };
   const sidsClaimedByOthers = (principal: string): Set<string> => {
     const s = new Set<string>(inFlightSids);
     // 空白备用池里的会话 (以及刚被领走、attach 还没落定的那几秒) 同样不能认领:
@@ -5420,6 +5441,16 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     return restored;
   };
 
+
+  // 投递取绑定: 内存里有就用; 没有且这个 target 正在出生 (newSession / clone 起 pane 那几秒),
+  // 先等它落定再取 —— 不许 restoreFromStore 把 store 里的旧 pane 认回来贴话: 新 pane 随后
+  // attach 会把 target 抢走 (target reassigned), 话进了被换掉的会话, 它调工具 cannot resolve
+  // (2026-11-28 现场)。serializeSpawn 只排 inbound 自己的 spawn, room 泵的投递不经过它, 所以
+  // 互斥落在这里 —— injectText 与 dispatch 都经它。出生卡死不挂住投递: 等满 BIRTH_WAIT_MS 走老路。
+  const boundOrRestored = async (target: string, permitted?: () => boolean): Promise<AttachState | undefined> => {
+    if (!byTarget.has(target) && birthing(target)) await birthSettled(target);
+    return byTarget.get(target) ?? (await restoreFromStore(target, undefined, permitted));
+  };
 
   // We re-attach lazily on demand too (see restoreFromStore in dispatch /
   // hasMirrorTarget), but eager boot-restore makes outbound (tail → push) work
@@ -7803,11 +7834,20 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     resolveToolDetail,
     hasMirrorTarget: (principal) => {
       if (byTarget.has(principal)) return true;
+      // 出生中 (newSession / clone 还没 attach): 已经有一个在路上了, 问的人别再起第二个 ——
+      // 投递经 boundOrRestored 等它落定。
+      if (birthing(principal)) return true;
       // Lazy: a persisted binding counts as "attached" if its transcript is
       // still on disk. The actual re-attach happens on dispatch (async).
       const rec = deps.store.get(principal);
       if (!rec) return false;
-      return existsSync(expandHome(rec.jsonlPath));
+      if (existsSync(expandHome(rec.jsonlPath))) return true;
+      // 还没写 transcript (刚起、没收到第一句话) 但 pane 还活着: 那块 pane 拥有 rec.sessionId,
+      // 下一条消息由 restore 认回 ("live pane, transcript not written yet")。只看 transcript
+      // 会判无 → 门再起一个 pane, 旧会话被换掉 (2026-11-28 现场)。同步问不了 tmux, 用绑定时
+      // 补存的 shell pid / CLI pid 探活; pid 复用的误判由 restore 的窗口名+pid 核对兜住。
+      if (!(rec.tmuxPane ?? "").trim()) return false;
+      return [Number(rec.tmuxPid), Number(rec.cliPid)].some((pid) => Number.isInteger(pid) && pid > 1 && pidAlive(pid));
     },
     targetForSession: (sessionId) => {
       // Live attach is the fast path. Fall back to scanning persisted store:
@@ -7931,7 +7971,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       const denied = { ok: false as const, retryable: true, reason: "inject permission withdrawn before respawn/binding" };
       if (!text.trim()) return { ok: false, retryable: true, reason: "empty text" };
       if (!permission()) return denied;
-      const a = byTarget.get(target) ?? (await restoreFromStore(target, undefined, permission));
+      const a = await boundOrRestored(target, permission);
       if (!permission()) return denied;
       // A missing binding cannot recover on retry; let receipts escalate. 出生窗口例外 (unattachedVerdict)。
       if (!a) return unattachedVerdict(!!deps.store.get(target), birthing(target));
@@ -8219,12 +8259,14 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         const sessionId = a?.sessionId || deps.store.get(target)?.sessionId || "";
         const veto = skip?.(target, sessionId);
         if (veto) { skipped[target] = veto; continue; }
-        // 最近有人说过话: 只 detach 不 kill (pane/CLI/绑定全留着, 下次按 %N 或窗口名+pid
-        // 认回), 不占回收名额 —— 宁可暂时超上限, 不把活会话换代码。
+        // 最近有人说过话: 不 kill, 也不 detach (pane/CLI/绑定全留着), 不占回收名额 —— 宁可
+        // 暂时超上限, 不把活会话换代码。曾经在这里 detach: pane 仍活着, 上限一个也没腾出来,
+        // 却把内存绑定拆了 —— 而且 recent 不减 over, 一轮把所有 recent 都拆光。刚 attach、
+        // 还没写 transcript 的新会话 (mtime 按此刻算, 必落这里) 被拆后 hasMirrorTarget 判无,
+        // 下一条消息再起一个 pane、旧会话被换掉, 它调工具就 cannot resolve (2026-11-28 现场)。
         if (now - mtime < RECENT_TALK_MS) {
-          if (a) detach(a, "pane cap (recent)");
-          skipped[target] = `recent (<${Math.round(RECENT_TALK_MS / 3.6e6)}h): detached only, pane kept`;
-          log.info({ target, sessionId, idleHours: Math.round((now - mtime) / 3.6e6), max }, "mirror pane cap — recent target detached only (pane kept)");
+          skipped[target] = `recent (<${Math.round(RECENT_TALK_MS / 3.6e6)}h): kept attached`;
+          log.info({ target, sessionId, idleHours: Math.round((now - mtime) / 3.6e6), max }, "mirror pane cap — recent target kept (over cap)");
           continue;
         }
         const pane = paneOf(target);
@@ -8368,8 +8410,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       // daemon reload the in-memory map is empty; restore from the persisted
       // store before giving up so the conversation continues in the prior
       // claude session instead of getting "not attached".
-      let a = byTarget.get(principal);
-      if (!a) a = await restoreFromStore(principal);
+      const a = await boundOrRestored(principal);
       if (!a) {
         try {
           await client.replyStream(

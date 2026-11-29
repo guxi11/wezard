@@ -674,6 +674,13 @@ export const installInboundRouter = (
   // 时会挪成 `foo-N` —— 名字不该跟着它退避。已有名字的 wizard 不受影响 (claim 不改)。
   // 聊天名已冻结为显示标签 (2026-11-16): 名字不再跟着聊天名走 —— 名册有就用名册的,
   // 没有留给新群引导 / wizard_identity 去起。
+  // 新化身的会话起成功了: 它不再「新」—— 清掉 freshSteward。不清的话这张进程内的表只增不减,
+  // 之后每当绑定一时不在内存里 (transcript 还没写就被拆 / reload 之后), 门都按「新化身首条」
+  // 再起一个 pane, 旧会话被换掉 (2026-11-28 现场)。之后的 cwd 由 store 的 rec.cwd 接着记。
+  const settleFresh = (who: string, r: { err?: string }): { err?: string } => {
+    if (!r.err) freshSteward.delete(who);
+    return r;
+  };
   const claimAsked = (who: string, asked: string): void => {
     if (asked) wizardStore()?.claim(who, asked);
   };
@@ -683,7 +690,7 @@ export const installInboundRouter = (
       settleName(wizardStore(), chatNameOf(cfg, who), who);
       // 管家化身 (/new 或裸消息首条) 落在身份的工作区 (引导落的身份级 workspace,
       // 或锚点会话的 live cwd), 不落兜底目录。
-      return spawnSession(who, false, model, freshSteward.get(who) || identityWorkspaceOf(wizardStore(), who) || undefined);
+      return settleFresh(who, await spawnSession(who, false, model, freshSteward.get(who) || identityWorkspaceOf(wizardStore(), who) || undefined));
     });
 
   // 隐式建会话(新 `.name` 的第一条消息):轮到自己时若前一条已经把会话建好,直接
@@ -692,7 +699,7 @@ export const installInboundRouter = (
     serializeSpawn(who, async () => {
       if (bridge.hasMirrorTarget(who)) return {};
       claimAsked(who, asked);
-      return spawnSession(who, true, undefined, cwd);
+      return settleFresh(who, await spawnSession(who, true, undefined, cwd));
     });
 
   // Prefix user-visible daemon replies with `<emoji> .name`, so a chat hosting

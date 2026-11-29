@@ -121,6 +121,8 @@ let noticeArgs: unknown[] = [];
 idle = false;
 const env = {
   byTarget: new Map([["target", attachment]]), paneUsable: async () => true,
+  // 投递取绑定的那一步 (出生中先等落定, 见 fresh-session-rebind); 这里绑定一直在内存里。
+  boundOrRestored: async (t: string) => (t === "target" ? attachment : undefined),
   charterPrefixOf: () => "", setCharterPending: (a: { charterPending?: string }, c?: string) => { a.charterPending = c?.trim() || undefined; },
   renderTail: () => "", parseEnvelope: () => ({}), envelopeFor: () => "",
   listJsonls: () => [], dirname: () => ".", jsonlIsPostClearChild: () => false,
