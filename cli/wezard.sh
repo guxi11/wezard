@@ -155,7 +155,14 @@ nohup_start() {
 nohup_stop() {
   [[ -f "$PIDFILE" ]] || return 0
   local pid; pid="$(cat "$PIDFILE" 2>/dev/null)"
-  [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true
+  # 只对确认是 wezard daemon 的 pid 发 SIGTERM (pidfile 可能陈旧、pid 被复用), 然后等它自己退;
+  # 不升级成 kill -9 —— 带绑定的 pane 由 daemon 自己的退出路径处理, 强杀会丢恢复状态。
+  if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'dist/daemon/index.js'; then
+    kill "$pid" 2>/dev/null || true
+    local end=$((SECONDS + 15))
+    while (( SECONDS < end )) && kill -0 "$pid" 2>/dev/null; do sleep 0.3; done
+    kill -0 "$pid" 2>/dev/null && echo "[wezard] daemon pid $pid still alive after SIGTERM — not force-killing; pidfile kept" >&2 && return 0
+  fi
   rm -f "$PIDFILE"
 }
 # True when a usable systemd --user session is reachable. `systemctl --user`
@@ -217,6 +224,22 @@ wait_new_pid() {
   done
   return 1
 }
+# 核对「pid 真换了」并报告: $1=动作名 $2=旧 pid。换了 → 0; 没换 / 没起来 → 明确报错 1, 绝不报成功。
+# reload / restart / update(dev 路径) 共用, 判据只有这一处。
+verify_new_pid() {
+  local what="$1" old="$2"
+  NEW_PID=""
+  if wait_new_pid "$old"; then
+    echo "daemon: ${what} (pid ${old:-?} → ${NEW_PID:-?})"
+    return 0
+  fi
+  if probe; then
+    echo "daemon: ${what} FAILED — pid still ${old} (old process did not exit); /shutdown and service restart did not replace it. Try 'wezard logs', then 'wezard stop' && 'wezard start'." >&2
+  else
+    echo "daemon: ${what} issued but /status not responding (old pid ${old:-?}) — 'wezard logs'" >&2
+  fi
+  return 1
+}
 # Remove the job from the domain (so RunAtLoad won't respawn it). Process is
 # already dead from graceful_stop, so bootout is instant — nothing to kill.
 svc_unregister() {
@@ -254,7 +277,13 @@ case "$cmd" in
     echo
     ;;
   stop)    graceful_stop >/dev/null 2>&1 || true; svc_unregister; echo "daemon: stopped" ;;
-  restart) graceful_stop >/dev/null 2>&1 || true; svc_unregister; ensure_up && echo "daemon: restarted" || { echo "daemon: restart failed — 'wezard logs'" >&2; exit 1; } ;;
+  restart)
+    # stop 之后 service manager 已无 pid, 所以旧 pid 必须在 stop 之前取。
+    old_pid="$(daemon_pid)"
+    graceful_stop >/dev/null 2>&1 || true; svc_unregister
+    ensure_up >/dev/null 2>&1 || true
+    verify_new_pid restarted "$old_pid" || exit 1
+    ;;
   reload)
     # KeepAlive.SuccessfulExit=false, so /shutdown alone won't respawn. Graceful
     # stop WAITS for the control socket to go away (else the respawn finds a live
@@ -267,17 +296,7 @@ case "$cmd" in
     fi
     wait_down >/dev/null 2>&1 || true
     ensure_up >/dev/null 2>&1 || true
-    NEW_PID=""
-    if wait_new_pid "$old_pid"; then
-      echo "daemon: reloaded (pid ${old_pid:-?} → ${NEW_PID:-?})"
-    else
-      if probe; then
-        echo "daemon: reload FAILED — pid still ${old_pid} (old process did not exit); /shutdown and service restart did not replace it. Try 'wezard logs', then 'wezard stop' && 'wezard start'." >&2
-      else
-        echo "daemon: reload issued but /status not responding (old pid ${old_pid:-?}) — 'wezard logs'" >&2
-      fi
-      exit 1
-    fi
+    verify_new_pid reloaded "$old_pid" || exit 1
     ;;
   send)
     chat="${1:-}"; shift || true
@@ -407,8 +426,10 @@ case "$cmd" in
       echo "[wezard] daemon not installed — skipping daemon restart ('wezard init' to install)"
     elif is_dev_checkout "$HOME_NOW"; then
       echo "[wezard] daemon runs from source ($HOME_NOW) — npm update doesn't touch it; reloading as-is"
+      old_pid="$(daemon_pid)"
       graceful_stop >/dev/null 2>&1 || true
-      ensure_up && echo "[wezard] daemon reloaded" || { echo "[wezard] daemon reload failed — 'wezard logs'" >&2; exit 1; }
+      ensure_up >/dev/null 2>&1 || true
+      verify_new_pid reloaded "$old_pid" || { echo "[wezard] daemon reload failed — 'wezard logs'" >&2; exit 1; }
       echo "[wezard] dev install detected — skipped sync (targets stay pointed at $HOME_NOW)"
       echo "[wezard] update done."
       exit 0
@@ -418,10 +439,11 @@ case "$cmd" in
       # NEVER bootout a live daemon: its SIGTERM handler awaits http.close(),
       # which blocks forever on a hung long-poll and wedges launchctl. Die via
       # HTTP first so install.sh's bootout finds a corpse, instant and clean.
+      old_pid="$(daemon_pid)"
       graceful_stop >/dev/null 2>&1 || true
       bash "$REPO_ROOT/scripts/install.sh" daemon || { echo "[wezard] install.sh daemon failed" >&2; exit 1; }
       svr_registered && { bash "$REPO_ROOT/scripts/install.sh" svr || echo "[wezard] install.sh svr failed" >&2; }
-      wait_up && echo "[wezard] daemon running $NEW_VER" || echo "[wezard] daemon not responding — 'wezard logs'" >&2
+      verify_new_pid "updated to $NEW_VER" "$old_pid" || echo "[wezard] daemon not replaced — update finished but the old process may still be running" >&2
     fi
 
     # Refresh hook/MCP/env entries in sync.targets. The codebuddy hook is an
