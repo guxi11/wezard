@@ -49,6 +49,10 @@ for (const fragment of ["多步的活默认开一个跟进 room", "只有需要�
   "工具回包是 JSON 文本, 不是对象", "已经交给 .undefined", "派活回包里的 `said`"])
   assert.ok(codingChapter.includes(fragment), `orchestration contract must include ${fragment}`);
 
+// worktree 并行 (docs/evolve/worktree-parallel.md): 宪章只写「何时用 + 谁合并」, 机制在 spawn_wizard 的 cwd 描述里。
+for (const fragment of ["一个节点一个 worktree", "spawn_wizard({cwd, task})", "lead 按序合并", "不 push、不碰主工作区"])
+  assert.ok(codingChapter.includes(fragment), `worktree guidance must include ${fragment}`);
+
 const roomChapter = chapter(charter, "## room 是唯一的沟通对象");
 for (const fragment of ["终句没有任何路由语义", "完成只认 chat_reply 的 status", "被唤醒就要交代", "绑定 room 里每条消息都进企微", "不需要实时就别订阅"])
   assert.ok(roomChapter.includes(fragment), `room contract must include ${fragment}`);

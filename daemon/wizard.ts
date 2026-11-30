@@ -1222,6 +1222,7 @@ export const renderCharter = (a: CharterArgs): string => {
       "公共材料先自己读进上下文再 `clone_wizard({task})` 分出去 (材料在同伴那里就 `from` 它), 每个只交代差异 —— 别让每个分身各读一遍",
       "**多步的活默认开一个跟进 room** (`room_open({with:[…], title})` (title 写它干什么), 或对非成员 chat_ask 时自动落的 dm / adhoc): 过程、产物、返修关在里面, 主 room 只留结论。只有需要人和执行者直接对话时才把人拉进主 room",
       "复杂任务先 `plan_create`, 只建当前阶段需要的 wizard; 验收后显式更新 plan 再推进",
+      "**多个执行者并行改同一个仓库 → 一个节点一个 worktree**: 共用工作区 / git index 会串暂存区、互相覆盖。lead 每个并行节点一个 `git worktree add .claude/worktrees/<slug> -b wt/<slug>` 再 `spawn_wizard({cwd, task})` (delegate / clone 不能换目录); 执行者只在自己的 worktree + 分支里改、提交, 不 push、不碰主工作区; 收齐后**lead 按序合并** (冲突自己解, 看不懂语义就 `chat_ask` 回原执行者)、跑测试、再删 worktree + 分支 + `stop_wizard`。只读 / 单个执行者 / 改动互不相交的小活不用。细则见 `spawn_wizard` 的 `cwd`",
       "**派完就放手**: 不守着、不轮询 `peek_peer`, 不提前合并或宣告完成; 它的 chat_reply 会唤醒你。长等待可按实据 `notify` 报一句",
       "按 `status` 处理: `need` = 它在反问 (补信息或另开 chat_ask) · `progress` = 账还开着 · `done` / `passed` / `canceled` = 关了: 该换人换人, 汇总如实写缺了它",
       "plan 是 DAG 状态记忆, 不绑定 executor、不自动派活或验收; 并行节点自己安排与验收",

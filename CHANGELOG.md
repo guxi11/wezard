@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Added
+- **并行执行者的 git worktree 引导 (admin 671 经 `.wezard-1`; 调研与待拍板方案 [docs/evolve/worktree-parallel.md](docs/evolve/worktree-parallel.md))** — 多个 wizard 共用一个工作区 / git index 出过串暂存区的事故, 现在宪章「怎么干活: 编排」多一条: 多个执行者并行改同一仓库时 lead 每个节点一个 `.claude/worktrees/<slug>` + `wt/<slug>` 分支, 用 `spawn_wizard({cwd, task})` 派, 执行者不 push、不碰主工作区, 收齐后 lead 按序合并 / 解冲突 / 清理; 只读、单执行者、改动不相交的小活不用。机制 (建法、基线显式、node_modules 软链、工作区记忆按 cwd 读不到主仓、本机最多两个并行) 写进 `spawn_wizard.cwd` 描述, `delegate` 描述补一句「它不能指定目录」。只改文字, 不改任何 daemon 行为、不加参数; `.gitignore` 加 `.claude/worktrees/`。运行中的 wizard 要等 `/clear` / 压缩 / `handoff` / 重武装才会读到新宪章。测试 `tests/charter.test.ts`。
+
 ### Fixed
 - **频道结构化 @ 带 id 时按 id 判, 别人机器人的 wezard 回复不再激活 wizard (dhtpm 群 admin 2026-11-30)** — ① 频道正文里 `${inline_mention:<id>}` 以前只当「说不清点谁」一律丢弃 (daemon.log 当天 3 条真话被丢, 含 admin 自己那条); 现在 `shared/mention-filter.ts` 的 `mentionIds` 取出 id: 点的是本机器人 (`bot.botId`) = 目标明确, 落行记 `mention:"bot"` 直达 host, 不再交给 perceptron 判「指不指向自己」; 只有别人的 id 才丢弃; 裸标记照旧丢。② 别的 wezard 机器人的出站气泡一律以 `[✦](…/role?id=…)` 收尾 (`withMessageFooter`), 入站按 `endsWithBotFooter` 认出来直接丢弃 (群 text / mixed、频道 ingest), 不落行、不激活任何 wizard。测试 `tests/channel-mention-filter.test.ts` / `tests/mention-filter.test.ts`。
 

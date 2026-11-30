@@ -20,3 +20,5 @@ docs/*
 !docs/measure-roster.mjs
 .plugins-cache.json
 .playwright-cli/
+
+.claude/worktrees/
