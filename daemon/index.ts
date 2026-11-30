@@ -33,6 +33,7 @@ import { pickTier, tierOfModel, type TierProbe } from "../shared/model-tiers.js"
 import { applyHot, patchedTop, pinChatKeys, configGet, planSet, renderPlan, tierEvidence, type Plan, type SetReq, type TierUsage, type UsageTotals } from "./config-api.js";
 import { computeUsage, costOf, fmtCost, fmtTokens, sumTotal, type ModelTotals } from "./usage.js";
 import { humanWakeTail, wakeInjectOpts, wakeTailPorts } from "./wake-tail.js";
+import { newStewardSpec } from "./steward-model.js";
 import { installInboundRouter, type GuideInbound, type InboundOpts } from "./inbound.js";
 import { installChannelTransport, installChannelEvents, readChannel, isTopicChat, channelOutboundOf, sendTopicPost, sendTopicPostRaw, sendTopicReply, sendTopicReplyOrPost, type ChannelHuman, type TopicMedia } from "./channel.js";
 import { channelNewPost, createSelfPostLog, newPostSeatOps, newPostTopicOfRef } from "./channel-newpost.js";
@@ -566,8 +567,11 @@ const main = async (): Promise<void> => {
         return;
       }
       const spawnLog = log.child({ mod: "mirror", sub: "spawn-init", target });
-      const charter = charterFor(target, { cli: backendFor(cfg).name });
-      const r = await spawnTmuxClaude({ cfg, log: spawnLog, windowName: target, systemPrompt: charter });
+      const backendName = backendFor(cfg).name;
+      const charter = charterFor(target, { cli: backendName });
+      // 手动 init 这条也不能把空 model 留给 CLI 默认 (tclaude 的默认会 400)。
+      const spec = newStewardSpec(cfg, target, backendName);
+      const r = await spawnTmuxClaude({ cfg, log: spawnLog, windowName: target, systemPrompt: charter, ...spec });
       if (!r.ok) { json(res, 500, { ok: false, reason: r.reason }); return; }
       const att = m.attach({ sessionId: r.sessionId!, jsonlPath: r.jsonlPath!, target, tmuxPane: r.tmuxPane, tmuxSession: r.tmuxSession });
       // spawn 不再带宪章 (省冷启动), 身份改挂到这个 pane 的首条注入上。

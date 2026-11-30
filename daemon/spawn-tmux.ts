@@ -42,7 +42,7 @@ import { selectModel } from "./model-select.js";
 import type { Effort } from "../shared/effort.js";
 import { hasRegistry, sessionOnPane } from "./wezard-session.js";
 import { memAvailableMb, memShortfall } from "../shared/mem-guard.js";
-import { codebuddyTrustPrompt, startupConfirmation, startupDialog, workspaceTrustPrompt, workspaceTrustConfig } from "../shared/workspace-trust.js";
+import { codebuddyTrustPrompt, externalIncludesWithin, startupConfirmation, startupDialog, workspaceTrustPrompt, workspaceTrustConfig } from "../shared/workspace-trust.js";
 import { isModalPane } from "../shared/modal-pane.js";
 import { prepareSessionHooks, sessionHookArgs, type SessionHookSpec } from "../shared/session-hooks.js";
 import { daemonSocketPath } from "../shared/daemon-addr.js";
@@ -522,7 +522,7 @@ const buildSpare = async (
   try {
     mkdirSync(dir, { recursive: true });
     mkdirSync(projectDir, { recursive: true });
-    trustWorkspace(spec.backend.bin, dir, log);
+    trustWorkspace(spec.backend.bin, dir, log, { allow: cfg.wrc.externalImports.allow, homes: [expandHome(spec.backend.homeDir)] });
     const probe = await tmuxProbeResult();
     if (!probe.ok) { poolRemove(sessionId); return; }
     const ver = parseTmuxVersion(probe.stdout);
@@ -998,18 +998,23 @@ const claudeConfigCandidates = (claudeBin: string): string[] => {
   if (name === "claude") return [join(home, ".claude.json")];
   return [join(home, `.${name}`, ".claude.json"), join(home, `.${name}.json`)];
 };
-export const trustWorkspace = (claudeBin: string, cwd: string, log: Logger): void => {
+export const trustWorkspace = (
+  claudeBin: string, cwd: string, log: Logger,
+  external?: { allow: readonly string[]; homes?: readonly string[] },
+): void => {
   if (basename(claudeBin) === "codex") return; // Native Codex trust belongs to its scoped TUI.
   const candidates = claudeConfigCandidates(claudeBin);
   const target: string = candidates.find(existsSync) ?? candidates[0]!;
   try {
     const directory = realpathSync(cwd);
     const original = existsSync(target) ? readFileSync(target, "utf8") : "{}\n";
-    const patched = workspaceTrustConfig(original, directory);
+    // 外部导入放行只按 allow 白名单预置: 全部导入都在白名单里才写, 否则留给人点确认框。
+    const approveExternal = !!external && externalIncludesWithin(directory, external.allow, external.homes);
+    const patched = workspaceTrustConfig(original, directory, approveExternal);
     if (patched === original) return;
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, patched);
-    log.info({ target, cwd: directory }, "trustWorkspace: marker written");
+    log.info({ target, cwd: directory, externalIncludes: approveExternal }, "trustWorkspace: marker written");
   } catch (e) {
     // A damaged user config is not ours to replace; the scoped pane path can recover.
     log.warn({ target, err: (e as Error).message }, "trustWorkspace: config unchanged");
@@ -1099,7 +1104,7 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
   // this folder?" / onboarding prompts — those prompts swallow paste-buffer
   // injects and the approval card never fires. Best-effort: log + continue
   // on failure (worst case the user clicks through the prompts manually).
-  if (backend.name !== "codex") trustWorkspace(backend.bin, cwd, log);
+  if (backend.name !== "codex") trustWorkspace(backend.bin, cwd, log, { allow: cfg.wrc.externalImports.allow, homes: [expandHome(backend.homeDir)] });
 
   let codexApprovalArgs: string[] = [];
   const sandboxDisabled = cfg.wrc.cliBackends.codex.disableSandbox;

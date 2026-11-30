@@ -26,20 +26,28 @@ const monitorSpec = (cfg: Config, target: string, backend: CliBackendName): Mode
   return { model: pick.model, effort: pick.effort };
 };
 
+/** 没有 model 的档位不能留给 CLI 默认: 包装器 (tclaude) 的默认可能不在网关模型表里,
+ *  会话首轮就 400。空 model 一律回落到 router 档, 非空 model 原样返回。 */
+const withRouterFallback = (cfg: Config, backend: CliBackendName, spec: ModelSpec): ModelSpec => {
+  if (spec.model?.trim()) return spec;
+  const pick = pickRouter(cfg, backend);
+  return pick.ok ? { model: pick.model, effort: spec.effort ?? pick.effort } : spec;
+};
+
 /** Every steward creation takes the router tier, including /new and handoff. */
 export const newStewardSpec = (
   cfg: Config, target: string, backend: CliBackendName, explicit: ModelSpec = {}, carriedEffort?: string,
 ): ModelSpec => {
-  return monitorSpec(cfg, target, backend) ?? stewardSpec(cfg, target, backend) ?? {
+  return withRouterFallback(cfg, backend, monitorSpec(cfg, target, backend) ?? stewardSpec(cfg, target, backend) ?? {
     model: explicit.model?.trim() || undefined,
     effort: explicit.effort ?? parseEffort(carriedEffort),
-  };
+  });
 };
 
 /** A cold steward also reapplies router; only ordinary wizards carry recorded overrides. */
 export const resumedStewardSpec = (
   cfg: Config, target: string, backend: CliBackendName, recorded: { model?: string; effort?: string },
 ): ModelSpec => {
-  return monitorSpec(cfg, target, backend) ?? stewardSpec(cfg, target, backend)
-    ?? { model: recorded.model || undefined, effort: parseEffort(recorded.effort) };
+  return withRouterFallback(cfg, backend, monitorSpec(cfg, target, backend) ?? stewardSpec(cfg, target, backend)
+    ?? { model: recorded.model || undefined, effort: parseEffort(recorded.effort) });
 };

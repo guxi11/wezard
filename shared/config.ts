@@ -170,6 +170,13 @@ const Wrc = z.object({
     })
     .default({})
     .describe("各 CLI 后端的配置"), { gate: "card" }),
+  // 预置「允许外部 CLAUDE.md 导入」: Claude Code 的许可键是 per-project 的布尔
+  // (hasClaudeMdExternalIncludesApproved, 没有路径粒度), 所以这里用 allow 白名单
+  // 当闸: spawn 时扫描该 cwd 会读到的 CLAUDE.md / rules 及其 @import, 只有全部落
+  // 在 allow 根目录里才替人点 Yes; 任何一处在外或解析不到都保留确认框。
+  externalImports: knob(z.object({
+    allow: z.array(z.string()).default([]).describe("允许自动确认外部 CLAUDE.md 导入的根目录 (realpath 前缀); 空 = 从不自动确认, 每个新会话仍弹确认框"),
+  }).default({}).describe("外部 CLAUDE.md 导入白名单 (只对白名单内的导入自动允许)"), { gate: "card" }),
   cwd: z.string().default("~/.wezard/workspace").describe("新会话的默认工作区"),
   // 默认摘掉 wizard 用不上、每个会话首轮白占 ~18k token 的工具 (Artifact 11.3k · Workflow/SendFeedback/ScheduleWakeup 5.6k · claude.ai Docs/Drive 1.0k)。
   // 显式写了 extraArgs 的 config 整份覆盖它, 不合并 —— 要留某个工具就把整串抄过去删掉那一项。

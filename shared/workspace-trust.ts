@@ -1,4 +1,6 @@
-import { basename, dirname, isAbsolute, normalize } from "node:path";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from "node:path";
 import type { CliBackendName } from "./cli-backends.js";
 import { previewPatch } from "./config-writer.js";
 import { isModalPane } from "./modal-pane.js";
@@ -10,7 +12,63 @@ const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** Patch only cwd trust/onboarding; extra includes remain separately authorized. */
-export const workspaceTrustConfig = (original: string, cwd: string): string => {
+const within = (p: string, root: string): boolean => p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
+const realOrUndefined = (p: string): string | undefined => { try { return realpathSync(p); } catch { return undefined; } };
+const mdFilesUnder = (dir: string): string[] => {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? mdFilesUnder(join(dir, e.name)) : e.name.endsWith(".md") ? [join(dir, e.name)] : []);
+  } catch { return []; }
+};
+
+/** 这个 cwd 的外部 CLAUDE.md 导入是否**全部**落在 allow 根目录里。
+ *  只用于预置「允许外部导入」: 任何一处解析不到 / 落在 allow 之外 → false, 留给人点。
+ *  扫描范围: cwd 向上的 CLAUDE.md、cwd/.claude/rules、CLI home 的 rules/, 以及它们
+ *  @import 递归到的文件; 来源文件自己若在 cwd 外也必须落在 allow 里 (用户级 rules 常是
+ *  指进配置仓的软链)。allow 空 = 永不自动放行。 */
+export const externalIncludesWithin = (cwd: string, allow: readonly string[], homes: readonly string[] = []): boolean => {
+  const root = realOrUndefined(cwd);
+  const allowed = allow
+    .map((a) => realOrUndefined(a.trim().replace(/^~(?=$|[\\/])/u, homedir())))
+    .filter((a): a is string => !!a);
+  if (!root || !allowed.length) return false;
+  const files: string[] = [];
+  for (let d = root; ; d = dirname(d)) {
+    files.push(join(d, "CLAUDE.md"));
+    if (d === dirname(d)) break;
+  }
+  files.push(...mdFilesUnder(join(root, ".claude", "rules")));
+  for (const h of new Set([join(homedir(), ".claude"), ...homes.map((h) => h.replace(/^~(?=$|[\\/])/u, homedir()))])) {
+    files.push(...mdFilesUnder(join(h, "rules")));
+  }
+  const seen = new Set<string>();
+  const queue = files.filter((f) => existsSync(f));
+  for (let n = 0; queue.length && n < 500; n++) {
+    const file = queue.shift()!;
+    const real = realOrUndefined(file);
+    if (!real || seen.has(real)) continue;
+    seen.add(real);
+    if (!within(real, root) && !allowed.some((a) => within(real, a))) return false;
+    let text: string;
+    try { text = readFileSync(real, "utf8"); } catch { return false; }
+    for (const m of text.matchAll(/(?:^|\s)@([^\s"'`)]+)/gu)) {
+      let p = (m[1] ?? "").trim();
+      if (!p) continue;
+      if (p.startsWith("~/")) p = join(homedir(), p.slice(2));
+      else if (!isAbsolute(p)) p = resolve(dirname(real), p);
+      const target = realOrUndefined(p);
+      if (!target) return false;
+      if (!within(target, root) && !allowed.some((a) => within(target, a))) return false;
+      try {
+        if (statSync(target).isDirectory()) queue.push(...mdFilesUnder(target));
+        else queue.push(target);
+      } catch { return false; }
+    }
+  }
+  return true;
+};
+
+export const workspaceTrustConfig = (original: string, cwd: string, approveExternalIncludes = false): string => {
   const config: unknown = JSON.parse(original);
   if (!object(config) || (config.projects !== undefined && !object(config.projects))) throw new Error("invalid project config");
   const project = (config.projects as Record<string, unknown> | undefined)?.[cwd];
@@ -20,6 +78,10 @@ export const workspaceTrustConfig = (original: string, cwd: string): string => {
   return previewPatch(original, [
     { path: ["projects", cwd, "hasTrustDialogAccepted"], value: true },
     { path: ["projects", cwd, "projectOnboardingSeenCount"], value: Math.max(Number(count ?? 0), 1) },
+    ...(approveExternalIncludes ? [
+      { path: ["projects", cwd, "hasClaudeMdExternalIncludesApproved"], value: true },
+      { path: ["projects", cwd, "hasClaudeMdExternalIncludesWarningShown"], value: true },
+    ] : []),
   ]);
 };
 

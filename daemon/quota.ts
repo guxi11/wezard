@@ -105,7 +105,7 @@ export const captureQuota = async (cfg: Config, log: Logger): Promise<QuotaRepor
   const supportsC = ver >= 1.9; // `-c <start-dir>` (tmux 1.9)
   const supportsE = ver >= 3.0; // `-e KEY=VAL` (tmux 3.0)
 
-  trustWorkspace(claudeBin, cwd, log); // skip the "trust this folder" prompt
+  trustWorkspace(claudeBin, cwd, log, { allow: cfg.wrc.externalImports.allow, homes: [expandHome(backend.homeDir)] }); // skip the "trust this folder" prompt
   await runTmux(["kill-session", "-t", session]); // clear any stale probe pane
 
   const paneEnv = supportsE ? ["-e", "DISABLE_AUTO_UPDATE=true", "-e", "DISABLE_UPDATE_PROMPT=true"] : [];
