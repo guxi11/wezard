@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [3.0.6] - 2026-11-30
+
+### Changed
+- **重发 3.0.5 的内容 (3.0.5 在 npm 上处于 staged 未批准状态, 未落库)** — 3.0.5 的 publish 被 npm 暂存审核 (registry 上 `E409 Cannot publish over previously staged version`), 本机 npm 10.8.2 没有 stage 命令, 故换版本号重发。**内容与 3.0.5 完全相同**, 条目见下节, 不重复。
+
 ## [3.0.5] - 2026-11-30
 
 ### Added
@@ -1684,7 +1689,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.5...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.6...HEAD
+[3.0.6]: https://github.com/guxi11/wezard/compare/v3.0.5...v3.0.6
 [3.0.5]: https://github.com/guxi11/wezard/compare/v3.0.4...v3.0.5
 [3.0.4]: https://github.com/guxi11/wezard/compare/v3.0.3...v3.0.4
 [3.0.3]: https://github.com/guxi11/wezard/compare/v3.0.2...v3.0.3
