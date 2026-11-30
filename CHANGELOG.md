@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.0.5] - 2026-11-30
+
 ### Added
 - **外部 CLAUDE.md 导入白名单 (`wrc.externalImports.allow`)** — claude 的许可键只有 per-project 布尔 (`projects[cwd].hasClaudeMdExternalIncludesApproved`, 无路径粒度), 不能直接全放。现在 spawn 前按白名单裁决: 扫描该 cwd 会读到的 CLAUDE.md / `.claude/rules` / CLI home 的 `rules/` 及其 `@import` 递归, **全部**落在 allow 根目录里才把 hasClaudeMdExternalIncludesApproved / WarningShown 预置为 true; 任一处在外或解析不到就保持确认框, 第三方仓库不受影响。allow 空 = 从不自动放行。实测 tclaude 2.1.331 新会话不再弹「Allow external CLAUDE.md file imports?」, 且能原样背出 aiconfig/rules/chat.md 的首条规则。
 - **新增 claude 同族后端 `tclaude`** — tclaude 是 claude code 的包装器, 命令名不同、自己的 CLAUDE_CONFIG_DIR 指到 `~/.tclaude` (转录 / sessions 注册表 / 信任标记都在那里), 所以不能只换 bin: 独立后端 `tclaude` (`bin: tclaude`, `homeDir: ~/.tclaude`), jsonl 归一化 / 项目目录编码 / hook 注入 / 判活 / /clear 核验全部复用 claude 的实现 (`isClaudeFamily`), 没有复制适配层; `models.backends.tclaude` 沿用 Claude 档位 (haiku / sonnet / opus 实测可用)。同时回退上一提交的 `wrc.cliBackends.<backend>.{bin,homeDir}` 覆盖: claude 后端回到 PATH 上的 claude + `~/.claude`, 旧转录归属恢复。实测 (真 spawn-tmux, 后端名 tclaude): light (sonnet/medium) → `claude-sonnet-5-5` + TIER_LIGHT_OK, hard (opus/high) → `claude-opus-5-5` + TIER_HARD_OK; 注册表 `~/.tclaude/sessions/<pid>.json` 带 tmux 且 idle, `/clear` 后 sessionId 更新, 审批 / Stop hook 经 tclaude 合并进它自己的 settings 后照常生效。限制: tclaude 的 CLI 默认模型 deepseek-chat 不在 gateway 模型表里 (400), 档位必须带真实 model。
@@ -1682,7 +1684,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.4...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.5...HEAD
+[3.0.5]: https://github.com/guxi11/wezard/compare/v3.0.4...v3.0.5
 [3.0.4]: https://github.com/guxi11/wezard/compare/v3.0.3...v3.0.4
 [3.0.3]: https://github.com/guxi11/wezard/compare/v3.0.2...v3.0.3
 [3.0.2]: https://github.com/guxi11/wezard/compare/v3.0.1...v3.0.2
