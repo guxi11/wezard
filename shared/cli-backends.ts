@@ -15,13 +15,17 @@ import { normalizeCodex } from "./codex.js";
 import { join } from "node:path";
 import { expandHome } from "./paths.js";
 
-export type CliBackendName = "claude" | "claude-internal" | "codebuddy" | "codex";
+export type CliBackendName = "claude" | "claude-internal" | "tclaude" | "codebuddy" | "codex";
+
+/** Claude-family backends: same jsonl + hook dialect, different binary / config home. */
+type ClaudeFamilyName = "claude" | "claude-internal" | "tclaude";
 
 // 人读的后端名 —— 详情页「X 正在思考」这类给人看的地方用它, 而不是配置里的标识符。
 // claude-internal 是 Claude Code 的内部构建, 对人来说仍然是 Claude。
 const BACKEND_LABEL: Record<CliBackendName, string> = {
   "claude": "Claude",
   "claude-internal": "Claude",
+  "tclaude": "Claude",
   "codebuddy": "CodeBuddy",
   "codex": "Codex",
 };
@@ -29,6 +33,11 @@ const BACKEND_LABEL: Record<CliBackendName, string> = {
 /** 未知 / 缺省后端退回中性的「Agent」—— 宁可不说, 也别说错一个产品名。 */
 export const backendLabel = (name?: string): string =>
   BACKEND_LABEL[name as CliBackendName] ?? "Agent";
+
+/** Claude-family backends share the jsonl schema, session registry and pid
+ *  lookups; only the binary and config home differ. */
+export const isClaudeFamily = (name: string): boolean =>
+  name === "claude" || name === "claude-internal" || name === "tclaude";
 
 // Normalized transcript line — structurally compatible with mirror-bridge's
 // TranscriptLine. Defined here (not imported from mirror-bridge) to keep the
@@ -174,8 +183,16 @@ export const normalizeClaude = (raw: unknown): NormalizedTranscriptLine | null =
     ? null
     : raw as NormalizedTranscriptLine;
 
-const makeClaude = (name: CliBackendName, bin: string): CliBackend => {
-  const homeDir = name === "claude-internal" ? "~/.claude-internal" : "~/.claude";
+const CLAUDE_HOME: Record<ClaudeFamilyName, string> = {
+  claude: "~/.claude",
+  "claude-internal": "~/.claude-internal",
+  // tclaude 是 claude 的包装器: 命令不同, 自己的 CLAUDE_CONFIG_DIR 指向 ~/.tclaude,
+  // 转录 / 会话注册表 / 信任标记全在这份家里 —— 只换 bin 镜像会找不到会话。
+  tclaude: "~/.tclaude",
+};
+
+const makeClaude = (name: ClaudeFamilyName, bin: string): CliBackend => {
+  const homeDir = CLAUDE_HOME[name];
   return {
     name,
     bin,
@@ -356,6 +373,7 @@ const makeCodebuddy = (bin: string): CliBackend => ({
 export const CLI_BACKEND_DEFAULTS: Record<CliBackendName, CliBackend> = {
   claude: makeClaude("claude", "claude"),
   "claude-internal": makeClaude("claude-internal", "claude-internal"),
+  tclaude: makeClaude("tclaude", "tclaude"),
   codebuddy: makeCodebuddy("codebuddy"),
   codex: {
     name: "codex", bin: "codex", homeDir: process.env.CODEX_HOME || "~/.codex",
@@ -370,27 +388,14 @@ export const CLI_BACKEND_DEFAULTS: Record<CliBackendName, CliBackend> = {
 export interface CliBackendsConfig {
   /** Active backend. Defaults to "claude". */
   defaultCli?: CliBackendName;
-  /** Per-backend executable / home overrides (wrapper binaries such as tclaude
-   *  keep claude's dialect but live in their own config home). */
-  cliBackends?: Partial<Record<CliBackendName, { bin?: string; homeDir?: string } & Record<string, unknown>>>;
 }
-
-/** Apply a backend's configured bin/homeDir. projectsDir + settingsPath follow
- *  homeDir — a wrapper that relocates ~/.claude relocates both for us. */
-const withBackendOverrides = (base: CliBackend, o?: { bin?: string; homeDir?: string }): CliBackend => {
-  const bin = (o?.bin ?? "").trim();
-  const homeDir = (o?.homeDir ?? "").trim();
-  if (!bin && !homeDir) return base;
-  const home = homeDir || base.homeDir;
-  return { ...base, bin: bin || base.bin, homeDir: home, projectsDir: `${home}/projects`, settingsPath: `${home}/settings.json` };
-};
 
 /** Resolve the active backend; its built-in executable name is searched on PATH. */
 export const resolveCliBackend = (cfg: CliBackendsConfig): CliBackend => {
   const name: CliBackendName = cfg.defaultCli ?? "claude";
   const base = CLI_BACKEND_DEFAULTS[name];
   if (!base) throw new Error(`unknown CLI backend: ${name}`);
-  return withBackendOverrides(base, cfg.cliBackends?.[name]);
+  return base;
 };
 
 // ── Multi-backend registry ──────────────────────────────────────────────
@@ -436,7 +441,7 @@ export const bindCliBackends = (
 
   const secondaries = (Object.keys(CLI_BACKEND_DEFAULTS) as CliBackendName[])
     .filter((n) => n !== primary.name)
-    .map((n) => withBackendOverrides(CLI_BACKEND_DEFAULTS[n], cfg.cliBackends?.[n]));
+    .map((n) => CLI_BACKEND_DEFAULTS[n]);
 
   _primary = primary;
   _backends = [primary, ...secondaries];

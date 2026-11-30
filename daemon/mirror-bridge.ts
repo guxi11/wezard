@@ -44,6 +44,7 @@ import {
   type CliBackendName,
   projectDirFor,
   projectDirsFor,
+  isClaudeFamily,
   type NormalizedTranscriptLine,
 } from "../shared/cli-backends.js";
 import { isModalPane, isCodexHookReviewPane, isAskqSubmitPage, parseModalOptions, pickModalAnswer, pickAutoAllowAnswer, parseConfirmContext, modalFingerprint, modalCallFingerprint, looksLikePicker, type ModalPaneVerdict } from "../shared/modal-pane.js";
@@ -7485,7 +7486,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     const a = byTarget.get(target);
     if (!a || !clear.nextSid || !clear.panePid || a.tmuxPane !== clear.pane || a.sessionId !== clear.nextSid || await panePidOf(clear.pane) !== clear.panePid) return false;
     const backend = backendForPath(a.jsonlPath);
-    if (backend.name === "claude" || backend.name === "claude-internal") {
+    if (isClaudeFamily(backend.name)) {
       const actual = sessionOnPane(backend.homeDir, clear.pane);
       return actual?.pid === clear.pid && actual.sessionId === clear.nextSid;
     }
@@ -7544,7 +7545,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     const panePid = await panePidOf(a.tmuxPane);
     if (!panePid) return undefined;
     const backend = backendForPath(a.jsonlPath);
-    const pid = backend.name === "claude" || backend.name === "claude-internal" ? sessionOnPane(backend.homeDir, a.tmuxPane)?.pid : undefined;
+    const pid = isClaudeFamily(backend.name) ? sessionOnPane(backend.homeDir, a.tmuxPane)?.pid : undefined;
     return `${a.tmuxPane}:${panePid}:${pid ?? ""}`;
   };
   const clearContext: MirrorBridge["clearContext"] = async (target, attempt, submitted, guard = () => true) => {
@@ -7560,7 +7561,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         const nativePid = async (): Promise<number | undefined> => {
           const root = await panePidOf(pane);
           if (!root) return undefined;
-          if (backend.name === "claude" || backend.name === "claude-internal") return sessionOnPane(backend.homeDir, pane)?.pid;
+          if (isClaudeFamily(backend.name)) return sessionOnPane(backend.homeDir, pane)?.pid;
           const ps = await psSnap();
           if (backend.name === "codebuddy") return registeredPidUnder(root, liveSessionPids(backend.homeDir), ps.kids);
           const executable = codex ? "codex" : basename(backend.bin);
@@ -7585,11 +7586,11 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
             if (!nextPanePid) return undefined;
             const nextBackend = backendForPath(binding.jsonlPath);
             let nextPid: number | undefined;
-            if (nextBackend.name === "claude" || nextBackend.name === "claude-internal") {
+            if (isClaudeFamily(nextBackend.name)) {
               const session = sessionOnPane(nextBackend.homeDir, binding.tmuxPane);
               if (session?.sessionId === binding.sessionId) nextPid = session.pid;
             }
-            if (nextBackend.name !== "claude" && nextBackend.name !== "claude-internal") {
+            if (!isClaudeFamily(nextBackend.name)) {
               const ps = await psSnap();
               const executable = nextBackend.name === "codex" ? "codex" : basename(nextBackend.bin);
               const processIds = nextBackend.name === "codebuddy"
@@ -7624,7 +7625,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
           let durable = attempt ?? prior;
           if (!attempt || !attempt.workspaceCwd || !attempt.spawnSid) {
             const actualSid = codex ? codexSessionForPane(pane)?.sessionId : original?.sessionId;
-            if ((backend.name === "claude" || backend.name === "claude-internal" || codex) && actualSid !== prior.sid) return { ok: false, reason: "original session changed before workspace handoff" };
+            if ((isClaudeFamily(backend.name) || codex) && actualSid !== prior.sid) return { ok: false, reason: "original session changed before workspace handoff" };
             durable = { ...prior, workspaceCwd: pendingCwd, spawnSid: attempt?.spawnSid ?? prior.spawnSid ?? randomUUID() };
             submitted(durable);
           }
@@ -7634,7 +7635,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
           // A daemon may have died after tmux launched the stable session but
           // before attach() persisted it. Recover that pane by its durable SID.
           const backendForSpawn = resolveCliBackend(cfg.wrc);
-          const orphan = backendForSpawn.name === "claude" || backendForSpawn.name === "claude-internal"
+          const orphan = isClaudeFamily(backendForSpawn.name)
             ? readRegistry(backendForSpawn.homeDir).find((s) => s.sessionId === spawnSid && s.pane && s.pid > 0)
             : undefined;
           const codexOrphan = backendForSpawn.name === "codex" ? await (async () => {
@@ -7686,7 +7687,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         }
         // Native /clear is separately restricted to backends with verified
         // completion; pending workspace switches use fresh-process evidence above.
-        if (!["claude", "codex", "codebuddy"].includes(backend.name)) return { ok: false, reason: `${backend.name} native /clear completion is not verified; pane unchanged` };
+        if (!(isClaudeFamily(backend.name) || backend.name === "codex" || backend.name === "codebuddy")) return { ok: false, reason: `${backend.name} native /clear completion is not verified; pane unchanged` };
         // 没有端点就没有 codebuddy 的完成核验 —— 一个按下去却认不出结果的 /clear 是纯破坏。
         if (backend.name === "codebuddy" && !cbEndpoint) return { ok: false, reason: "codebuddy process endpoint unavailable; native /clear not verifiable; pane unchanged" };
         let transaction = attempt ?? { pane, pid, panePid, sid: a.sessionId, at: Date.now() };

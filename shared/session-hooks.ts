@@ -38,7 +38,7 @@ const hookScript = (file: string): string => {
  *  自带 CLAUDE_CODE_STOP_HOOK_BLOCK_CAP 上限)。claude-internal / codebuddy 没在有它们的机器上
  *  验过, 先不给 —— 一个它不认的 hook 键可能让整份 --settings 读失败, 连审批 hook 一起丢。
  *  codex 的 hook 走 -c 覆盖 + trust hash, 另做。没给的后端由 daemon 轮终提醒兜底。 */
-export const STOP_HOOK_BACKENDS: ReadonlySet<string> = new Set(["claude"]);
+export const STOP_HOOK_BACKENDS: ReadonlySet<string> = new Set(["claude", "tclaude"]);
 
 const hookSettings = (script: string, timeoutSec: number, stopScript?: string): string => `${JSON.stringify({
   hooks: {
