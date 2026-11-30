@@ -10,7 +10,7 @@
 import type { Config } from "../shared/config.js";
 import { COMMAND_KEYS, replBashCommands, replFallbackCommands } from "../shared/repl-script.js";
 import { posix } from "node:path";
-import { WRAPPER_NAMES, leadWords, scrubCommand, shellWords } from "./danger-scrub.js";
+import { KEY_PATTERN, WRAPPER_NAMES, leadWords, scrubCommand, shellWords } from "./danger-scrub.js";
 import { WORKSPACE_SCOPED_RULES, destructiveWithinWorkspace } from "./danger-workspace.js";
 
 export interface DangerHit {
@@ -200,6 +200,22 @@ const PRINT_ONLY = new RegExp(`^(?:${PRINTERS})$`);
 const GREP_VERB = /^(?:e?grep|fgrep|zgrep|rg|ag|ack)$/;
 const IN_PLACE = /(?:^|\s)(?:-[a-zA-Z]*i|--in-place)\b/;
 const CRED_TOKEN = new RegExp(CRED_ARG);
+
+// ── `grep -o '^[A-Z_]+' .env`: 只抽键名 (admin 2026-11-30「继续修复」, 上次只认 cut -d= -f1 / awk -F= print $1) ──
+// -o 只印命中的那一段; 模式若是「行首 ^ + 只含 字母/数字/下划线 的字符类 + 量词 (+ 可选 =)」, 命中段必止于第一个 `=`, 值进不了输出。
+// 必须 ^ 锚定 (无锚的 `[A-Z_]+` 会把值里的大写单词也抽出来); 字符类只认精确的 A-Z a-z 0-9 _ (`0-z` 之类会含 `=`); 只看一个模式
+// (多个 -e / -f 文件 / -v / 上下文行 / 无法定位模式词一律不放); KEY_PATTERN 在 danger-scrub.ts (预处理要保留这种模式不抹成 `""`); 限 grep 族 (rg --json / --passthru、ag、ack 的输出形态不同, 不碰)。
+const GREP_ONLY_MATCHING = /^(?:-[a-zA-Z]*o[a-zA-Z]*|--only-matching)$/;
+// 实测 (GNU grep): `-A/-B/-C/-NUM` 会把上下文整行印出来, `-v` 配 -o 也印整行 —— -o 的「只印命中段」被它们打破; -f 换了模式来源。
+const GREP_LEAKY_FLAG = /^-[a-zA-Z0-9]*[vABCf0-9]|^--(?:invert-match|context|after-context|before-context|file|passthru)/;
+const keyNamesOnlyGrep = (verb: string, words: readonly string[]): boolean => {
+  if (!/^(?:e?grep|fgrep|zgrep)$/.test(verb)) return false;
+  if (!words.some((w) => GREP_ONLY_MATCHING.test(w))) return false;
+  if (words.some((w) => GREP_LEAKY_FLAG.test(w))) return false;
+  const viaE = words.flatMap((w, i) => (/^(?:-[a-zA-Z]*e|--regexp)$/.test(w) ? [words[i + 1] ?? ""] : /^--regexp=/.test(w) ? [w.slice(9)] : []));
+  const patterns = viaE.length ? viaE : [words.find((w) => !w.startsWith("-")) ?? ""];
+  return patterns.length === 1 && KEY_PATTERN.test(patterns[0]!);
+};
 
 // ── 下游「已打码」判定 ──────────────────────────────────────────────────
 // sed 替换段里带 `*` 或 REDACT/MASK 字样才算打码 (`s/=.*/=***/`、`s#//[^@]*@#//***@#`)。
@@ -398,6 +414,7 @@ const verbLeaks = (text: string, qmap: Uint8Array, verb: string, at: number, ctx
   if (!creds.length) return false; // 只在模式 / 选项里提到它: 不是在读这个文件
   if (verb === "sed" && IN_PLACE.test(seg)) return true;
   if (GREP_VERB.test(verb) && COUNT_ONLY.test(seg)) return false;
+  if (keyNamesOnlyGrep(verb, redirectFree(words))) return false; // 只抽键名, 不带值
   if (verb === "cmp" && !/(?:^|\s)(?:-[a-zA-Z]*[lbi]|--verbose|--print-bytes)/.test(seg)) return false; // 只报第一处不同的位置
   if (verb === "diff" && /(?:^|\s)(?:-[a-zA-Z]*q|--brief)\b/.test(seg)) return false; // 只报「不同」二字
   if (verb === "cut" && KEYS_ONLY_CUT.test(seg)) return false;

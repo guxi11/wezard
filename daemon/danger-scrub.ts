@@ -67,6 +67,8 @@ const consumerOf = (seg: string): Consumer => {
 //   · echo / printf 把内容送进管道 (`echo "DROP DATABASE x" | psql`) —— 内容就是命令;
 //   · `rg --pre cmd` 这类让检索工具去执行外部命令的开关;
 //   · `$(…)` / 反引号 —— 命令替换会执行, 不抹。
+/** 「只抽键名」的 grep 模式 (行首锚定 + 只含字母数字下划线的字符类 + 量词 + 可选 `=`): 判凭据规则要看见它, 所以不抹 (里面本就没有危险词)。 */
+export const KEY_PATTERN = /^\^(?:\[(?:A-Z|a-z|0-9|_)+\]|\\w)(?:[+*]|\{\d+(?:,\d*)?\})=?$/;
 type Quiet = "grep" | "echo" | undefined;
 const GREP_FAMILY = new Set(["grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack"]);
 const quietKind = (seg: string): Quiet => {
@@ -118,7 +120,7 @@ export const scrubCommand = (src: string): string => {
     if (/[<>]\s*$/.test(out.slice(-32))) return false; // 重定向目标 (只看尾巴: 整串扫是 O(n²))
     const rest = restOfSegment(at);
     if (kind === "echo") return !/\|(?!\|)/.test(rest);
-    return !looksLikeOperand(content) && !/--pre\b/.test(segOf(f) + rest);
+    return !looksLikeOperand(content) && !KEY_PATTERN.test(content) && !/--pre\b/.test(segOf(f) + rest);
   };
 
   const readHeredocs = (): void => {

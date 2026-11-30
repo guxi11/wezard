@@ -585,6 +585,42 @@ t("硬要求: cat ~/.ssh/id_* / cat .env", () => {
   danger("cat .env");
 });
 
+// ═══ H. `grep -o '^[A-Z_]+' .env` 只抽键名 (admin 2026-11-30「继续修复」, TessGreen) ═══════════════
+// 真实误报: `ls -la ../lisct/.env ../paul-blank/.env; grep -oE "^[A-Z_]+" ../../lisct/.env` 整条包在 bin/mx '…' 里被「凭据文件」拦下。
+// -o + 行首锚定的键名字符类 = 命中段止于第一个 `=`, 不带值; 只要锚丢了 / 字符类能含 `=` / 能匹配值 / 多模式 / -f 文件, 照拦。
+t("H1 grep -o 行首锚定的键名模式放行 (复现命令原样)", () => {
+  safe("cd /x/lisct-remote; bin/mx 'cd ../.wt/paul-blank; sed -n 1,40p e2e/lib/tree.ts; ls -la ../lisct/.env ../paul-blank/.env; grep -oE \"^[A-Z_]+\" ../../lisct/.env; cat package.json | grep -n \"dev\"' | head -c 24000");
+  safe('grep -oE "^[A-Z_]+" ../../lisct/.env');
+  safe('grep -o "^[A-Z_]*" .env');
+  safe("grep -oE '^[A-Za-z0-9_]+=' .env | sort -u");
+  safe("grep -Eo '^\\w+' .env");
+  safe('grep -o -e "^[A-Z_]{3,}" .env');
+  safe("grep --only-matching -E '^[A-Z_]+' .env.local");
+  safe("ls -la ../lisct/.env ../paul-blank/.env");
+});
+t("H2 grep -o 但模式可能带出值 / 无法确认只抽键名 仍拦", () => {
+  ruleIs('grep -oE "[A-Z_]+" .env', "凭据文件"); // 无 ^ 锚: 值里的大写词也抽
+  ruleIs('grep -oE "^[A-Z_]+=.*" .env', "凭据文件"); // .* 吞值
+  ruleIs('grep -oE "^[A-Z_]+=[^ ]*" .env', "凭据文件");
+  ruleIs('grep -o "^.*" .env', "凭据文件");
+  ruleIs('grep -oE "^[0-z]+" .env', "凭据文件"); // 0-z 含 `=`
+  ruleIs('grep -oE "^[A-Z_=]+" .env', "凭据文件");
+  ruleIs('grep -oE "^[A-Z_]+|SECRET.*" .env', "凭据文件"); // 分支
+  ruleIs('grep -o -e "^[A-Z_]+" -e "T.*" .env', "凭据文件"); // 第二个模式
+  ruleIs('grep -o -f pats.txt .env', "凭据文件");
+  ruleIs('grep -E "^[A-Z_]+" .env', "凭据文件"); // 没有 -o: 整行
+  ruleIs('grep -o "^[A-Z_]+" .env; cat .env', "凭据文件"); // 同条命令里的 cat 照拦
+  ruleIs('grep -oE "^[A-Z_]+" .env | cat .env', "凭据文件");
+  ruleIs('rg -o "^[A-Z_]+" .env --passthru', "凭据文件");
+  ruleIs('grep -o "SECRET" .env', "凭据文件"); // 字面串: 不是键名模式
+  ruleIs('grep -oE -A2 "^[A-Z_]+" .env', "凭据文件"); // 实测 -A/-B/-C 把上下文整行印出来, -o 失效
+  ruleIs('grep -oE -C 1 "^B" .env', "凭据文件");
+  ruleIs('grep -oE -1 "^[A-Z_]+" .env', "凭据文件");
+  ruleIs('grep -oEA2 "^[A-Z_]+" .env', "凭据文件");
+  ruleIs('grep -oEv "^[A-Z_]+" .env', "凭据文件"); // 实测 -v -o 印整行
+  ruleIs('grep -oE --context=1 "^[A-Z_]+" .env', "凭据文件");
+});
+
 // ═══ 自配规则不被预处理放宽 ══════════════════════════════════════════════
 t("自配 commandPatterns 读原文 (人明确要拦的字样不被放宽)", () => {
   const cfg = { approval: { danger: { ...CFG.approval.danger, commandPatterns: ["internal-secret"] } } } as unknown as Config;
