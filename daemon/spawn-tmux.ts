@@ -28,7 +28,7 @@ import { codexHookLaunchArgs, codexHookCommand, prepareCodexSession, codexSandbo
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Logger } from "pino";
@@ -37,7 +37,7 @@ import { expandHome } from "../shared/paths.js";
 import { tmuxClientEnv } from "../shared/exec-path.js";
 import { sleep } from "../shared/std.js";
 import { isSessionKey, windowLabel } from "../shared/session-label.js";
-import { activateBackend, resolveCliBackend, type CliBackend, type CliBackendName } from "../shared/cli-backends.js";
+import { activateBackend, isClaudeFamily, resolveCliBackend, type CliBackend, type CliBackendName } from "../shared/cli-backends.js";
 import { selectModel } from "./model-select.js";
 import type { Effort } from "../shared/effort.js";
 import { hasRegistry, sessionOnPane } from "./wezard-session.js";
@@ -202,17 +202,34 @@ const MANAGED_ENV = "WEZARD_MANAGED=1";
 /** 启动行的环境前缀: 归属标记 + hook / wezard MCP 需要的 daemon 地址。这几项原来由
  *  `wezard sync` 写进全机 settings.json 的 env —— 那会让每个人自己开的 CLI 也带着
  *  wezard 的变量; 现在只出现在 wezard 自己 spawn 的进程里。 */
-const launchEnv = (cfg: Config): string[] => [
-  MANAGED_ENV,
-  // wizard 不用 claude.ai 远程连接器 (Gmail / Drive / Docs ...): 关掉省每进程约 10~12MB、
-  // 启动时的连接请求和提示里的工具名。不认该变量的后端 (codebuddy / codex) 直接忽略。
-  "ENABLE_CLAUDEAI_MCP_SERVERS=false",
-  // 控制面是 unix socket: hook / relay / codex-hook 都从这个变量找它。不再带旧的
-  // WEZARD_DAEMON_BASE / WEZARD_DAEMON_URL (TCP 地址)。
-  `WEZARD_DAEMON_SOCK=${shQuote(daemonSocketPath(cfg))}`,
-  `WEZARD_STATE_DIR=${shQuote(expandHome(cfg.daemon.stateDir))}`,
-  `WEZARD_HOOK_TIMEOUT=${cfg.approval.hookTimeoutSec}`,
-];
+const launchEnv = (cfg: Config, backendName?: string): string[] => {
+  const stateDir = expandHome(cfg.daemon.stateDir);
+  const env = [
+    MANAGED_ENV,
+    // wizard 不用 claude.ai 远程连接器 (Gmail / Drive / Docs ...): 关掉省每进程约 10~12MB、
+    // 启动时的连接请求和提示里的工具名。不认该变量的后端 (codebuddy / codex) 直接忽略。
+    "ENABLE_CLAUDEAI_MCP_SERVERS=false",
+    // 控制面是 unix socket: hook / relay / codex-hook 都从这个变量找它。不再带旧的
+    // WEZARD_DAEMON_BASE / WEZARD_DAEMON_URL (TCP 地址)。
+    `WEZARD_DAEMON_SOCK=${shQuote(daemonSocketPath(cfg))}`,
+    `WEZARD_STATE_DIR=${shQuote(stateDir)}`,
+    `WEZARD_HOOK_TIMEOUT=${cfg.approval.hookTimeoutSec}`,
+  ];
+  // Claude 系的 UDS 消息目录默认 /tmp (不读 TMPDIR), 而本机 /private/tmp 是 0777 无 sticky,
+  // 会被它拒绝并关掉跨会话消息。给同族一个 0700 的私有目录; codebuddy/codex 不认这个变量,
+  // 也不加。
+  if (!backendName || isClaudeFamily(backendName)) {
+    const tmpDir = join(stateDir, "tmp");
+    try {
+      mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+      chmodSync(tmpDir, 0o700);
+      env.push(`CLAUDE_CODE_TMPDIR=${shQuote(tmpDir)}`);
+    } catch {
+      // 建不出来就不设, 会话退回原来的 /tmp 行为; 不影响启动。
+    }
+  }
+  return env;
+};
 
 /** 按会话注入审批 hook。写不出来只记日志、照常 spawn: 没有 hook 的 pane 会退回
  *  CLI 自己的权限流程 (看得见、要人点), 不是静默放权, 比整个 spawn 失败轻。 */
@@ -536,7 +553,7 @@ const buildSpare = async (
     const mcp = sessionMcpFor(cfg, log);
     const skills = sessionSkillsFor(cfg, log);
     const envPrefix = [
-      ...launchEnv(cfg),
+      ...launchEnv(cfg, spec.backend.name),
       ...(supportsE ? [] : ["DISABLE_AUTO_UPDATE=true", "DISABLE_UPDATE_PROMPT=true"]),
       "DISABLE_AUTOUPDATER=1",
     ];
@@ -1210,7 +1227,7 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
   const sessionMcp = sessionMcpFor(cfg, log);
   const sessionSkills = sessionSkillsFor(cfg, log);
   const envPrefix = [
-    ...launchEnv(cfg),
+    ...launchEnv(cfg, backend.name),
     ...(supportsE ? [] : ["DISABLE_AUTO_UPDATE=true", "DISABLE_UPDATE_PROMPT=true"]),
     "DISABLE_AUTOUPDATER=1",
   ];

@@ -1,4 +1,4 @@
-import type { Config } from "../shared/config.js";
+import { tiersForBackend, type Config } from "../shared/config.js";
 import type { CliBackendName } from "../shared/cli-backends.js";
 import { parseEffort, type Effort } from "../shared/effort.js";
 import { pickRouter, pickTier } from "../shared/model-tiers.js";
@@ -27,18 +27,22 @@ const monitorSpec = (cfg: Config, target: string, backend: CliBackendName): Mode
 };
 
 /** 没有 model 的档位不能留给 CLI 默认: 包装器 (tclaude) 的默认可能不在网关模型表里,
- *  会话首轮就 400。空 model 一律回落到 router 档, 非空 model 原样返回。 */
-const withRouterFallback = (cfg: Config, backend: CliBackendName, spec: ModelSpec): ModelSpec => {
+ *  会话首轮就 400。空 model 固定落到该后端的 light 档 (管家一律 light, 不看 models.router);
+ *  非空 model 原样返回。light 档缺失直接报错, 不静默改档。 */
+const withLightFallback = (cfg: Config, backend: CliBackendName, spec: ModelSpec): ModelSpec => {
   if (spec.model?.trim()) return spec;
-  const pick = pickRouter(cfg, backend);
-  return pick.ok ? { model: pick.model, effort: spec.effort ?? pick.effort } : spec;
+  const light = tiersForBackend(cfg, backend).light;
+  if (!light) throw new Error(`backend ${backend} has no light tier; cannot pick the steward default model`);
+  const pick = pickTier(cfg, "light", {}, backend);
+  if (!pick.ok) throw new Error(`backend ${backend} light tier is unusable: ${pick.reason}`);
+  return { model: pick.model, effort: spec.effort ?? pick.effort };
 };
 
 /** Every steward creation takes the router tier, including /new and handoff. */
 export const newStewardSpec = (
   cfg: Config, target: string, backend: CliBackendName, explicit: ModelSpec = {}, carriedEffort?: string,
 ): ModelSpec => {
-  return withRouterFallback(cfg, backend, monitorSpec(cfg, target, backend) ?? stewardSpec(cfg, target, backend) ?? {
+  return withLightFallback(cfg, backend, monitorSpec(cfg, target, backend) ?? stewardSpec(cfg, target, backend) ?? {
     model: explicit.model?.trim() || undefined,
     effort: explicit.effort ?? parseEffort(carriedEffort),
   });
@@ -48,6 +52,6 @@ export const newStewardSpec = (
 export const resumedStewardSpec = (
   cfg: Config, target: string, backend: CliBackendName, recorded: { model?: string; effort?: string },
 ): ModelSpec => {
-  return withRouterFallback(cfg, backend, monitorSpec(cfg, target, backend) ?? stewardSpec(cfg, target, backend)
+  return withLightFallback(cfg, backend, monitorSpec(cfg, target, backend) ?? stewardSpec(cfg, target, backend)
     ?? { model: recorded.model || undefined, effort: parseEffort(recorded.effort) });
 };
