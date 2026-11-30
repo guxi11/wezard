@@ -14,7 +14,8 @@ import { generateReqId, type WSClient, type WsFrame } from "@wecom/aibot-node-sd
 import type { Logger } from "pino";
 import type { Config } from "../shared/config.js";
 import { sleep } from "../shared/std.js";
-import { BUILTIN_BOT_NAMES, leadsWithName, mentionedOthers } from "../shared/mention-filter.js";
+import { BUILTIN_BOT_NAMES, hasBareMention, leadsWithName, mentionIds, mentionedOthers } from "../shared/mention-filter.js";
+import { endsWithBotFooter } from "../shared/message-footer.js";
 import { learnChannel, learnChannelPost, topicRoomOf } from "./channel-posts.js";
 import { parseTopicRoomId } from "../shared/topic-room.js";
 import { expandHome } from "../shared/paths.js";
@@ -521,20 +522,30 @@ export const installChannelEvents = (client: WSClient, cfg: Config, log: Logger,
   }
 
   /** 落一行人话; 没有 ingest (旧接线 / 测试桩) 就只记日志 —— 静默丢话是不允许的。 */
-  const ingest = (e: ChannelHuman, rawContent = ""): void => {
+  const ingest = (e0: ChannelHuman, rawContent = ""): void => {
+    // 别的 wezard 机器人的回复 (每条出站气泡都以 `[✦](…/role?id=…)` 收尾) 不是人说的话: 不落行、
+    // 不激活任何 wizard。频道里的机器人回复多数已在 onTopic 按 `!asker` 跳过, 这一层兜住带 userid 的那种。
+    if (endsWithBotFooter(e0.text)) {
+      log.info({ room: e0.room, msgid: e0.msgid }, "channel: 其他机器人的回复 (wezard 出站收尾), 不激活任何 wizard");
+      return;
+    }
     // 非 @ 机器人的帖子 / 评论里 @ 了别人 → 不是说给我们的, 在落行 (= 进 perceptron / 催生 topic room) 之前丢掉,
     // 只记一条 info; 频道历史 (record) 照记。topic_at_bot 的兜底行带 mention:"bot", 不判。
     // 判据不 fail-open: 机器人名 = 内置名 + `wrc.botNames`, 后者没配也照样拦 (没人叫得出名字就不是冲我们来的)。
     // 开头点了 `.name` 放行; `@` 后是路径 / 扩展名形状 / 代码里的 @ 由 mentionedOthers 自己剔掉。
-    // 频道正文里的 `${inline_mention:…}` 结构化标记 (cleanContent 已剥成空) 说不清点的是谁: 只带标记、正文没点
-    // 机器人的一律按「@ 了别人」丢弃 (@ 机器人恒有 topic_at_bot 帧, 走 mention:"bot")。
+    // 频道正文里的 `${inline_mention:<id>}` 结构化标记 (cleanContent 已剥成空) 带着 id: 点的是本机器人
+    // (cfg.bot.botId) = 目标明确, 等同 mention:"bot" —— 直达 host, 不再交给 perceptron 判「指不指向自己」;
+    // 只有别人的 id = 说给别人的, 丢弃; 裸标记 (没 id) 说不清点的是谁, 照旧丢弃。
+    const ids = mentionIds(rawContent);
+    const selfMention = !!cfg.bot.botId && ids.includes(cfg.bot.botId);
+    const e: ChannelHuman = selfMention && e0.mention !== "bot" ? { ...e0, mention: "bot" } : e0;
     if (e.mention !== "bot" && !leadsWithName(e.text)) {
-      const structured = new RegExp(MENTION_RE.source).test(rawContent);
-      const others = structured
-        ? ["<inline_mention>"]
-        : mentionedOthers([...BUILTIN_BOT_NAMES, ...(cfg.wrc.botNames ?? [])], e.text);
+      const others = ids.length
+        ? ids.filter((id) => id !== cfg.bot.botId)
+        : hasBareMention(rawContent) ? ["<inline_mention>"]
+          : mentionedOthers([...BUILTIN_BOT_NAMES, ...(cfg.wrc.botNames ?? [])], e.text);
       if (others.length) {
-        log.info({ room: e.room, msgid: e.msgid, others, structured }, "channel: @ 了别人而非本机器人, 不进 monitor (丢弃)");
+        log.info({ room: e.room, msgid: e.msgid, others, structured: ids.length > 0 }, "channel: @ 了别人而非本机器人, 不进 monitor (丢弃)");
         return;
       }
     }

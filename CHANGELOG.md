@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **频道结构化 @ 带 id 时按 id 判, 别人机器人的 wezard 回复不再激活 wizard (dhtpm 群 admin 2026-11-30)** — ① 频道正文里 `${inline_mention:<id>}` 以前只当「说不清点谁」一律丢弃 (daemon.log 当天 3 条真话被丢, 含 admin 自己那条); 现在 `shared/mention-filter.ts` 的 `mentionIds` 取出 id: 点的是本机器人 (`bot.botId`) = 目标明确, 落行记 `mention:"bot"` 直达 host, 不再交给 perceptron 判「指不指向自己」; 只有别人的 id 才丢弃; 裸标记照旧丢。② 别的 wezard 机器人的出站气泡一律以 `[✦](…/role?id=…)` 收尾 (`withMessageFooter`), 入站按 `endsWithBotFooter` 认出来直接丢弃 (群 text / mixed、频道 ingest), 不落行、不激活任何 wizard。测试 `tests/channel-mention-filter.test.ts` / `tests/mention-filter.test.ts`。
+
 ## [3.0.6] - 2026-11-30
 
 ### Changed

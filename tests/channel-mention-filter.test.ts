@@ -56,5 +56,13 @@ for (const kind of ["post", "reply"] as const) {
   assert.equal((await run([], ["请 ${inline_mention:u1} 看下"], kind)).length, 0, kind + ": botNames 未配 + 只有结构化标记 → 丢弃");
   assert.equal((await run([], ["看下"], kind)).length, 1, kind + ": botNames 未配且无 @ → 放行");
   assert.equal((await run([], ["@src/foo.ts 看下", "@wezard 看下"], kind)).length, 2, kind + ": botNames 未配, 只有路径 / 内置机器人名 → 放行");
+  // 结构化标记带 id: 点的是本机器人 (cfg.bot.botId) = 目标明确 → 直达 host, 不交给 perceptron。
+  const self = await run(B, ["请 ${inline_mention:test} 看下"], kind);
+  assert.equal(self.length, 1, kind + ": 结构化 @ 本机器人 → 放行");
+  assert.equal(self[0]?.mention, "bot", kind + ": 结构化 @ 本机器人 → mention:bot (直达 host)");
+  assert.equal((await run(B, ["请 ${inline_mention:aibOther0001} 看下"], kind)).length, 0, kind + ": 结构化 @ 别的机器人 → 丢弃");
+  // 别的 wezard 机器人的回复 (出站收尾 `[✦](…/role?id=…)`) 不是人话 → 不激活任何 wizard。
+  assert.equal((await run(B, ["结论 [✦](https://bubble.top/role?id=x&role=chat%3AG%23x)"], kind)).length, 0, kind + ": 其他机器人回复 (wezard link) → 丢弃");
+  assert.equal((await run([], ["结论 [✦](https://bubble.top/role?id=x&role=chat%3AG%23x)"], kind)).length, 0, kind + ": 其他机器人回复 → 丢弃 (botNames 未配也拦)");
 }
 console.log("channel mention filter ok");

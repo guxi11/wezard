@@ -28,6 +28,7 @@ import { isApprentice } from "./apprentice.js";
 import { ensureMeWizard, meWorkspaceOf, ME_TAG } from "./me-room.js";
 import { truncate } from "../shared/std.js";
 import { addressedElsewhere } from "../shared/mention-filter.js";
+import { endsWithBotFooter } from "../shared/message-footer.js";
 import { hookModePath, readHookMode, writeHookMode } from "../shared/hook-mode.js";
 
 /** 判定"引用内容是否已在目标会话上下文里"时回看的轮数 —— 引用的通常是最近几轮
@@ -1307,6 +1308,11 @@ export const installInboundRouter = (
     const msg = frame.body;
     if (!msg) return;
     const raw = msg.text?.content ?? "";
+    // 别的 wezard 机器人的回复 (出站气泡一律以 `[✦](…/role?id=…)` 收尾) 不是人说的话: 不落行、不激活任何 wizard。
+    if (endsWithBotFooter(raw)) {
+      log.info({ msgid: msg.msgid, chat: chatPrincipal(msg), from: msg.from?.userid }, "inbound: 其他机器人的回复 (wezard 出站收尾), 不激活任何 wizard");
+      return;
+    }
     if (addressesOthersOnly(msg, raw)) return;
     if (await guideGate(frame, msg, stripAt(msg, raw))) return;
     const { text, tag, promoted, who, spoken } = route(msg, stripAt(msg, raw));
@@ -1352,6 +1358,10 @@ export const installInboundRouter = (
       .filter((it) => it.msgtype === "text")
       .map((it) => (it as { text?: { content?: string } }).text?.content ?? "")
       .join("\n");
+    if (endsWithBotFooter(rawText)) {
+      log.info({ msgid: msg.msgid, chat: chatPrincipal(msg), from: msg.from?.userid }, "inbound: 其他机器人的回复 (wezard 出站收尾), 不激活任何 wizard");
+      return;
+    }
     if (addressesOthersOnly(msg, rawText)) return;
     if (await guideGate(frame, msg, stripAt(msg, rawText))) return;
     const { tag, who } = route(msg, stripAt(msg, rawText));

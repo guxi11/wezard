@@ -114,5 +114,8 @@ assert.equal(await run(["weSingapore"], [t("@weSingapore 看下"), t("@张三 @w
 assert.equal(await run(["weSingapore"], [t("分析一下", { compat_info: { source: "channel" } }), t(".fix 请 @张三 也看下")]), 2, "频道原生帧 / 开头 .name: 放行");
 assert.equal(await run([], [t("@weSingapore 看下")]), 1, "botNames 未配: fail-open, 不拦");
 assert.equal(await run(["weSingapore"], [t("@张三 看下", { chattype: "single", chatid: undefined })]), 1, "单聊不拦");
+// 别的 wezard 机器人的回复 (出站收尾 `[✦](…/role?id=…)`) 不是人话: 群 / 单聊都不激活任何 wizard。
+assert.equal(await run(["weSingapore"], [t("结论先说 [✦](https://bubble.top/role?id=tmwn1&role=chat%3AG%23x)", { chattype: "group", chatid: "G" })]), 0, "其他机器人回复: 群里不 dispatch");
+assert.equal(await run(["weSingapore"], [t("结论先说\n\n[✦](https://bubble.top/role?id=tmwn1&role=chat%3AG%23x)", { chattype: "single", chatid: undefined })]), 0, "其他机器人回复: 单聊不 dispatch");
 
 console.log("mention-filter e2e ok");
