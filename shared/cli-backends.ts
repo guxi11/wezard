@@ -370,14 +370,27 @@ export const CLI_BACKEND_DEFAULTS: Record<CliBackendName, CliBackend> = {
 export interface CliBackendsConfig {
   /** Active backend. Defaults to "claude". */
   defaultCli?: CliBackendName;
+  /** Per-backend executable / home overrides (wrapper binaries such as tclaude
+   *  keep claude's dialect but live in their own config home). */
+  cliBackends?: Partial<Record<CliBackendName, { bin?: string; homeDir?: string } & Record<string, unknown>>>;
 }
+
+/** Apply a backend's configured bin/homeDir. projectsDir + settingsPath follow
+ *  homeDir — a wrapper that relocates ~/.claude relocates both for us. */
+const withBackendOverrides = (base: CliBackend, o?: { bin?: string; homeDir?: string }): CliBackend => {
+  const bin = (o?.bin ?? "").trim();
+  const homeDir = (o?.homeDir ?? "").trim();
+  if (!bin && !homeDir) return base;
+  const home = homeDir || base.homeDir;
+  return { ...base, bin: bin || base.bin, homeDir: home, projectsDir: `${home}/projects`, settingsPath: `${home}/settings.json` };
+};
 
 /** Resolve the active backend; its built-in executable name is searched on PATH. */
 export const resolveCliBackend = (cfg: CliBackendsConfig): CliBackend => {
   const name: CliBackendName = cfg.defaultCli ?? "claude";
   const base = CLI_BACKEND_DEFAULTS[name];
   if (!base) throw new Error(`unknown CLI backend: ${name}`);
-  return base;
+  return withBackendOverrides(base, cfg.cliBackends?.[name]);
 };
 
 // ── Multi-backend registry ──────────────────────────────────────────────
@@ -423,7 +436,7 @@ export const bindCliBackends = (
 
   const secondaries = (Object.keys(CLI_BACKEND_DEFAULTS) as CliBackendName[])
     .filter((n) => n !== primary.name)
-    .map((n) => CLI_BACKEND_DEFAULTS[n]);
+    .map((n) => withBackendOverrides(CLI_BACKEND_DEFAULTS[n], cfg.cliBackends?.[n]));
 
   _primary = primary;
   _backends = [primary, ...secondaries];

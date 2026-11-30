@@ -164,6 +164,17 @@ const Wrc = z.object({
   defaultCli: z.enum(CLI_NAMES).optional().describe("所有新建 pane 使用哪个 CLI; 不设 = claude"),
   cliBackends: knob(z
     .object({
+      // Claude 系的二进制 / 配置家目录覆盖: 包装器 (如 tclaude) 仍说 Claude 的
+      // jsonl + hook 方言, 但命令名和 ~/.claude 都换成了它自己的。homeDir 一改,
+      // projectsDir / settingsPath / sessions 注册表全部跟着走, 镜像才找得到转录。
+      claude: z.object({
+        bin: z.string().optional().describe("可执行文件路径; 不设 = PATH 上的 claude"),
+        homeDir: z.string().optional().describe("配置家目录 (projects/ 与 sessions/ 在它下面); 不设 = ~/.claude"),
+      }).optional(),
+      "claude-internal": z.object({
+        bin: z.string().optional().describe("可执行文件路径; 不设 = PATH 上的 claude-internal"),
+        homeDir: z.string().optional().describe("配置家目录; 不设 = ~/.claude-internal"),
+      }).optional(),
       codex: z.object({
         disableSandbox: z.boolean().default(false).describe("Codex 不使用沙箱: true = danger-full-access; false / 不设 = 不覆盖 Codex 原生沙箱配置; 不改变审批; reload 后仅对新启动/恢复/克隆的 pane 生效"),
       }).default({}),
