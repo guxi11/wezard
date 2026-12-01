@@ -32,6 +32,7 @@ import { claudeConfigWrite, type ClaudeConfigHit } from "../shared/claude-config
 import type { NativeModalAnswer } from "./mirror-bridge.js";
 import { recordApproval, recordApprovalDecision, buildDetailUrl, getDetail, openTurnsOf, targetOfSession } from "./detail.js";
 import { isApprentice } from "./apprentice.js";
+import { isTopicRoomId } from "../shared/topic-room.js";
 
 /** 学徒 (v3 §7) 的会话级豁免一律不生效 (⏱ 窗口 / skipAll): 卡永远到人。按「这个会话
  *  最近一轮记在哪个 target 名下」(targetOfSession) 判定。 */
@@ -61,6 +62,11 @@ export const targetChatId = (key: string): string => {
   // "user:abc#tag" → "abc" (drop the routing tag; WeCom SDK only knows chatids)
   // raw fallthrough
   const principal = cardChannel?.(key) || key;
+  // 频道帖 room (`topic:<T>/<P>`) 不是企微 chatid: 留着整串交给频道出站补丁
+  // (daemon/channel.ts) 投到该帖的 native 群 / 问话人私聊。剥掉前缀只剩
+  // `T/P` (>64 字符), 企微回 40058 —— 卡发不出去却被当成审批超时, 用户侧
+  // 表现为「没人收到卡却显示被拒」。
+  if (isTopicRoomId(principal)) return principal.split("#")[0] ?? principal;
   const i = principal.indexOf(":");
   const rest = i >= 0 ? principal.slice(i + 1) : principal;
   const h = rest.indexOf("#");
@@ -2105,6 +2111,18 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
       log.error({ batchId: batch.batchId, approver: batch.approver, chatId: batch.chatId, err: message }, "batch send failed");
       const err = new Error(`send_card_fail:${message}`);
       for (const m of batch.members) failPending(m.reqId, err);
+      // 频道帖 room: 卡没投出去不能静默降级成「审批超时 = 默认拒绝」—— 在帖子评论区
+      // 留一行显式说明 (markdown 走 send_reply, 不依赖收卡人), 让提问方知道是投递失败。
+      if (isTopicRoomId(batch.chatId)) {
+        try {
+          await client.sendMessage(batch.chatId, {
+            msgtype: "markdown",
+            markdown: { content: `⚠️ 审批卡投递失败（${message.slice(0, 200)}）：这次操作**没有被放行**，也不是有人点了拒绝。请检查投递目标后重试。` },
+          });
+        } catch (e2) {
+          log.warn({ batchId: batch.batchId, err: (e2 as Error).message }, "topic delivery-failure notice failed");
+        }
+      }
       // 单成员 batch 摘除自己的 batchById 条目, 多成员保留 (后续 click 兜底
       // 时 build*Card 期望能找到 batch — 但失败时也没人会点了, 留着也无害)。
       if (!isMulti) batchById.delete(batch.batchId);

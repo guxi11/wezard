@@ -126,8 +126,12 @@ registerTopic("topicD");
 await client.sendMessage("topicD", { msgtype: "markdown", markdown: { content: "主动帖" } });
 assert.ok(calls.some((c) => c.via === "cmd" && c.cmd === "aibot_topic_send_post" && c.content?.includes("主动帖")), "markdown → send_post");
 calls.length = 0;
-await client.sendMessage("topicD", { msgtype: "template_card", template_card: {} });
-assert.ok(!calls.some((c) => c.via === "cmd"), "审批卡不进频道 (无 asker 时整卡丢弃)");
+await assert.rejects(
+  client.sendMessage("topicD", { msgtype: "template_card", template_card: {} }),
+  /topic_card_no_target/,
+  "审批卡没有可投目标时显式失败 (绝不静默吞卡)",
+);
+assert.ok(!calls.some((c) => c.via === "cmd"), "审批卡不进频道");
 assert.ok(!calls.some((c) => c.via === "send" && c.chatid === "topicD"), "审批卡也不走群通道");
 calls.length = 0;
 await client.sendMessage("topicD", { msgtype: "image", image: {} });

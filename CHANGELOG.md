@@ -2,6 +2,11 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Fixed
+- **频道帖 room 里的审批卡发不出去 (40058 chatid 超长), 失败时还被当成人拒绝** — `targetChatId` 把 `topic:<频道>/<帖子>` 剥成 `<频道>/<帖子>` (>64 字符) 直送企微, 回 40058; `channel.ts` 的 topic 分支认不出无前缀的串, 卡从未到人。现在 topic room id 整串保留, 出站补丁按 `channel-posts` 配对表投到该帖的 native 群 chatid (裸 `opk…`, 落盘/reload 后仍在), 配不上对才退问话人私聊 (`lastAsker`); 两者都没有时显式抛错而不是静默丢弃。approval 发卡失败且目标是帖子 room 时, 在帖子评论区留一行「投递失败、未被放行、不是有人拒绝」, 不再把投递失败伪装成审批超时。测试 `tests/channel-topic-card.test.ts`。
+
 ## [3.0.7] - 2026-12-01
 
 ### Added

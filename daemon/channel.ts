@@ -16,8 +16,8 @@ import type { Config } from "../shared/config.js";
 import { sleep } from "../shared/std.js";
 import { BUILTIN_BOT_NAMES, hasBareMention, leadsWithName, mentionIds, mentionedOthers } from "../shared/mention-filter.js";
 import { endsWithBotFooter } from "../shared/message-footer.js";
-import { learnChannel, learnChannelPost, topicRoomOf } from "./channel-posts.js";
-import { parseTopicRoomId } from "../shared/topic-room.js";
+import { learnChannel, learnChannelPost, postBaseOf, topicRoomOf } from "./channel-posts.js";
+import { parseTopicRoomId, type TopicRoomRef } from "../shared/topic-room.js";
 import { expandHome } from "../shared/paths.js";
 import { inboxName, saveToInbox, sniffExt } from "./media.js";
 import { ChannelStore, type ChannelMsg } from "./channel-store.js";
@@ -436,23 +436,39 @@ export const sendTopicReplyOrPost = async (
   return "post";
 };
 
-export const installChannelTransport = (client: WSClient, log: Logger): void => {
+export const installChannelTransport = (client: WSClient, log: Logger, cfg?: Config): void => {
   log.info("channel transport installed");
-  // ── 出站：topic 不走群 chatid，改成频道新帖 ──
   const origSend = client.sendMessage.bind(client);
+  // 帖子 room 的审批 / 提问卡投给谁: 该帖的 native 群 chatid (channel-posts 配对表, 落盘,
+  // reload 后仍在) 优先 —— 它是这个帖子自己的企微群, 按钮卡在那里能正常渲染与回点;
+  // 配不上对 (从没 @ 过机器人) 才退问话人私聊 (lastAsker); 两样都没有就抛 ——
+  // 没送出去的卡绝不静默成功, 否则 approval 会当成「发过了」白等到超时, 用户只觉得被拒。
+  const sendCardToTopic = (tr: TopicRoomRef, body: any): Promise<any> => {
+    const native = cfg ? postBaseOf(cfg, tr.channel, tr.post) : undefined;
+    const nativeId = native ? native.replace(/^(chat|group):/, "") : "";
+    const asker = lastAsker.get(tr.channel) ?? "";
+    if (nativeId) {
+      return origSend(nativeId, body).catch((e: Error) => {
+        log.warn({ topicId: tr.channel, post: tr.post, nativeChat: nativeId, err: e?.message }, "channel: card to native post chat failed");
+        if (asker && asker !== nativeId) return origSend(asker, body);
+        throw e;
+      });
+    }
+    if (asker) {
+      log.info({ topicId: tr.channel, post: tr.post, asker }, "channel: card routed to asker DM");
+      return origSend(asker, body);
+    }
+    log.error({ topicId: tr.channel, post: tr.post }, "channel: template_card has no deliverable target");
+    return Promise.reject(new Error(`topic_card_no_target:${tr.channel}/${tr.post}`));
+  };
+  // ── 出站：topic 不走群 chatid，改成频道新帖 ──
   (client as any).sendMessage = (chatid: string, body: any): Promise<any> => {
-    // topic room (topic:<T>/<P>): 它不是群 chatid —— 审批卡改投问话人私聊, 正文评论回根帖。
+    // topic room (topic:<T>/<P>): 它不是群 chatid —— 审批卡投该帖 native 群 / 问话人私聊, 正文评论回根帖。
     // (目标 key 的 base = room id, 审批 / mirror 的通知都会把它原样递进来。)
     const tr = parseTopicRoomId(String(chatid));
     if (tr) {
       if (body?.msgtype === "template_card") {
-        const asker = lastAsker.get(tr.channel);
-        if (asker) {
-          log.info({ topicId: tr.channel, post: tr.post, asker }, "channel: card routed to asker DM");
-          return origSend(asker, body);
-        }
-        log.warn({ topicId: tr.channel }, "channel: template_card dropped (no asker)");
-        return Promise.resolve({ headers: { req_id: "" } } as WsFrame);
+        return sendCardToTopic(tr, body);
       }
       const text = body?.msgtype === "markdown" ? String(body.markdown?.content ?? "") : "";
       if (!text) {
@@ -465,15 +481,15 @@ export const installChannelTransport = (client: WSClient, log: Logger): void => 
     const bare = String(chatid).replace(/^(user|chat|group):/, "");
     const topicId = topics.has(chatid) ? chatid : topics.has(bare) ? bare : "";
     if (!topicId) return origSend(chatid, body);
-    // 频道没有模板卡片按钮；审批卡改投问话人的私聊，点完结论仍回到频道。
+    // 存档频道 room (chat:<topic_id>): 审批卡改投问话人私聊, 点完结论仍回到频道。
     if (body?.msgtype === "template_card") {
       const asker = lastAsker.get(topicId);
       if (asker) {
         log.info({ topicId, asker }, "channel: card routed to asker DM");
         return origSend(asker, body);
       }
-      log.warn({ topicId }, "channel: template_card dropped (no asker)");
-      return Promise.resolve({ headers: { req_id: "" } } as WsFrame);
+      log.error({ topicId }, "channel: template_card has no deliverable asker");
+      return Promise.reject(new Error(`topic_card_no_target:${topicId}`));
     }
     const content = body?.msgtype === "markdown" ? String(body.markdown?.content ?? "") : "";
     if (!content) {

@@ -285,7 +285,7 @@ const main = async (): Promise<void> => {
   const ws = startWs(cfg.bot, log);
   // 频道出站补丁必须先于 response-tracker：tracker 会把当时的 sendMessage /
   // replyStream 抓成 orig*，晚装就绕过了频道分支（终句会走成群消息）。
-  installChannelTransport(ws.client, log.child({ mod: "channel" }));
+  installChannelTransport(ws.client, log.child({ mod: "channel" }), cfg);
   // 切网 (换 WiFi / VPN 起停) 后原地重建 WS, 等价于自动做了一次 reload 的
   // 联通性部分 — 但保留全部内存态 (pending 长轮询、镜像绑定),
   // 也不依赖 launchd/systemd 的 respawn 策略 (nohup fallback 没有 supervisor)。
