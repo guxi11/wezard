@@ -991,7 +991,7 @@ export const createWezardServer = (): McpServer => {
         OFFSPRING_TAIL,
       inputSchema: currentAddressSchema({
         ...offspringShape,
-        cwd: z.string().optional().describe("它的工作区绝对路径。省略 = 跟你同一个目录。创建后仍归你管理。并行改同一仓库的执行者用它指向各自的 git worktree: 你先建 (`git worktree add .claude/worktrees/<slug> -b wt/<slug> <基线>`, 基线写明是 HEAD 还是 main), 再把这个绝对路径传来。约定: 执行者只在该目录与分支里改、提交, 不 push、不碰主工作区; **合并与清理归你** —— 在主工作区按序 `git merge --no-ff wt/<slug>`, 冲突自己解 (看不懂语义就 chat_ask 回原执行者), 跑完测试再 `git worktree remove` + `git branch -d`, 并 stop_wizard 它。注意: ① worktree 是干净检出, 没有 node_modules / dist / .env —— 依赖不变时软链主仓的 node_modules, 改了依赖才在里面装; ② 它读的工作区记忆按 cwd 算, 读不到主仓那份, task 里要带上它必须守的几条; ③ 本机仅 3.7GB 内存, 同时活着的 worktree 执行者别超过两个, 交差即收。"),
+        cwd: z.string().optional().describe("它的工作区绝对路径。省略 = 跟你同一个目录。创建后仍归你管理。并行改同一仓库的执行者用它指向各自的 git worktree: 你先建 (`git worktree add .claude/worktrees/<slug> -b wt/<slug> <基线>`, 基线写明是 HEAD 还是 main), 再把这个绝对路径传来。约定: 执行者只在该目录与分支里改、提交, 不 push、不碰主工作区; **合并与清理归你** —— 在主工作区按序 `git merge --no-ff wt/<slug>`, 冲突自己解 (看不懂语义就 chat_ask 回原执行者), 跑完测试再 `git worktree remove` + `git branch -d`, 并 stop_wizard 它。注意: ① worktree 是干净检出, 没有 node_modules / dist / .env —— 依赖不变时软链主仓的 node_modules, 改了依赖才在里面装; ② 工作区记忆 (读 / `wizard_remember scope=workspace`) 的 key 会把 worktree 折回主仓 (约定位置 `.claude/worktrees/<x>` 或任意 git linked worktree), 所以它读写的就是主仓那份, task 里不用复述; ③ 本机仅 3.7GB 内存, 同时活着的 worktree 执行者别超过两个, 交差即收。"),
         lead: z.boolean().optional().describe("true = 它负责统筹复杂任务；只创建当前阶段需要的 wizard，并由它显式维护 plan。配 `tier:\"hard\"`。"),
       }),
     },

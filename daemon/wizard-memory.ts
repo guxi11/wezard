@@ -15,8 +15,8 @@
 // 人照旧可以直接改 md —— 人不是并发写者。
 //
 // 读写失败一律吞掉: 记忆是锦上添花, 读不到就当没有, 写不进就回报失败, 都不该拖垮 spawn。
-import { appendFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { expandHome } from "../shared/paths.js";
 
 export type MemoryScope = "chat" | "workspace";
@@ -24,6 +24,66 @@ export type MemoryScope = "chat" | "workspace";
 /** 任意 key → 一个安全的文件名。`chat:wr4…` → `chat_wr4…`, `/Users/a/b` → `-Users-a-b`。 */
 const fileKey = (k: string): string =>
   k.trim().replace(/\/+$/, "").replace(/\//g, "-").replace(/[^\p{L}\p{N}_.-]+/gu, "_").slice(0, 200) || "_";
+
+// ── worktree → 主仓 ───────────────────────────────────────────────────
+// 并行执行者各在自己的 git worktree 里干活 (docs/evolve/worktree-parallel.md), 它们的 cwd
+// 是 `<repo>/.claude/worktrees/<x>` —— 而工作区记忆按 cwd 编码做 key, 不归一就是一份空记忆,
+// 读不到主仓的规矩。只在这里折回主仓: 只影响记忆的 key (读 / 写 / 提议收件箱 / 整理者找参考源
+// 同源), 会话 cwd、绑定、transcript 目录一概不动。
+
+const WORKTREES_SEG = `${sep}.claude${sep}worktrees${sep}`;
+
+/** `<repo>/.claude/worktrees/<x>[/rest]` → `<repo>[/rest]`; 不是这个形状 (含 `.claude/agents` 之类) 就 undefined。 */
+const claudeWorktreeRoot = (cwd: string): string | undefined => {
+  const i = cwd.indexOf(WORKTREES_SEG);
+  if (i <= 0) return undefined;
+  const rest = cwd.slice(i + WORKTREES_SEG.length).split(sep).filter(Boolean);
+  return rest.length ? join(cwd.slice(0, i), ...rest.slice(1)) : undefined;
+};
+
+/** 向上找最近的 `.git` (文件或目录); 找不到 / 读不出 = undefined。深度有限, 不起子进程。 */
+const nearestDotGit = (cwd: string): { root: string; isFile: boolean } | undefined => {
+  for (let dir = cwd, n = 0; n < 32; n++) {
+    try {
+      const st = statSync(join(dir, ".git"));
+      return { root: dir, isFile: st.isFile() };
+    } catch { /* 这一层没有, 继续往上 */ }
+    const up = dirname(dir);
+    if (up === dir) return undefined;
+    dir = up;
+  }
+  return undefined;
+};
+
+/** linked worktree 的 `.git` 文件 → 主仓根: `gitdir: <p>` 指向 `<main>/.git/worktrees/<x>`, 其下 `commondir`
+ *  (通常 `../..`) 指向 `<main>/.git`。submodule 的 gitdir 没有 commondir、裸仓的 commondir 不叫 `.git` —— 都读成 undefined。 */
+const linkedWorktreeRoot = (dotGitFile: string): string | undefined => {
+  try {
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGitFile, "utf8"));
+    if (!m) return undefined;
+    const gitdir = resolve(dirname(dotGitFile), m[1]!);
+    const commondir = resolve(gitdir, readFileSync(join(gitdir, "commondir"), "utf8").trim());
+    return basename(commondir) === ".git" ? dirname(commondir) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** 工作区记忆的键用的目录: worktree (约定位置 `.claude/worktrees/<x>`, 或任意 git linked worktree) 折回主仓,
+ *  保留它在 worktree 里的相对子目录; 其余一律原样返回。纯读文件、读不出就原样返回, 绝不抛。 */
+export const workspaceRootOf = (cwd: string): string => {
+  if (!cwd) return cwd;
+  try {
+    const byConvention = claudeWorktreeRoot(cwd);
+    if (byConvention) return byConvention;
+    const git = nearestDotGit(cwd);
+    if (!git?.isFile) return cwd;
+    const main = linkedWorktreeRoot(join(git.root, ".git"));
+    return main ? join(main, relative(git.root, cwd)) : cwd;
+  } catch {
+    return cwd;
+  }
+};
 
 /** 记忆根目录: stateDir 的兄弟 (`~/.wezard/state` → `~/.wezard/memory`)。 */
 export const memoryRoot = (stateDir: string): string => join(dirname(expandHome(stateDir)), "memory");

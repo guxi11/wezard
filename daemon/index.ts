@@ -92,7 +92,7 @@ import { type ScheduledDispatchOptions, type ScheduledResult } from "./scheduled
 import { describeTrigger, nextFire, parseTrigger, WHEN_HELP } from "../shared/trigger.js";
 import { slugify, uniqueId } from "../shared/task-file.js";
 import { baseOfKey, bindTagLinker, headed, ownHead, isInternalKey, keyOf, linkTags, normalizeTag, stripSigil, tagOfKey, uniqueTag, withTagHeader } from "../shared/session-label.js";
-import { appendEpisode, clipForCharter, cwdOfMd, episodePath, inboxPath, mdsOf, proposedCwds, memoryPath, memoryRoot, proposeMemory, readMemory, type MemoryScope } from "./wizard-memory.js";
+import { appendEpisode, clipForCharter, cwdOfMd, episodePath, inboxPath, mdsOf, proposedCwds, memoryPath, memoryRoot, proposeMemory, readMemory, workspaceRootOf, type MemoryScope } from "./wizard-memory.js";
 import { startSteward, stewardEnvelope, STEWARD_ID, STEWARD_RUN_MS, STEWARD_TARGET, type RefsOf } from "./memory-steward.js";
 import { chatBaseOf, chatNameOf, chatPolicyOf, listChatNames, peerAddress, type CharterChange, type CharterGuard } from "./chat-name.js";
 import { appointedSteward, coldStartVerdict, isStewardTarget, localManifestation, markGlobalSteward, STEWARD_KINDS, stewardIdentityOf, stewardRoute, stewardsAt } from "./steward.js";
@@ -3457,7 +3457,9 @@ const main = async (): Promise<void> => {
      *  workspace 绑定 (人 2026-11-17): 同一身份在哪个群、哪个 pane 起, 读写的都是同一份。 */
     const memoryCwdOf = (t: string, cwd = ""): string => {
       const c = m.getCwd(t);
-      return identityWorkspaceOf(wizards, t) || cwd || c.runningCwd || c.defaultCwd;
+      // worktree 折回主仓 (workspaceRootOf): 并行执行者在 .claude/worktrees/<x> 里也读写主仓那份记忆。
+      // 所有读 / 写 / 提议 / 整理者的 cwd 都从这里过, 所以一处归一就读写一致; 会话 cwd 与绑定不受影响。
+      return workspaceRootOf(identityWorkspaceOf(wizards, t) || cwd || c.runningCwd || c.defaultCwd);
     };
 
     /** transcript 最后写入的时刻; 没有会话 / 读不到 = 0。 */
@@ -4962,7 +4964,7 @@ const main = async (): Promise<void> => {
     stewardWiring = {
       refsOf: (md) => {
         // cwd 候选: 提议里带的 (提议者可能早收工了) + 在场绑定的; 再正向算出 md 比对。
-        const cwds = [...new Set([...proposedCwds(stateDir), ...boundTargets().map((t) => memoryCwdOf(t))].filter(Boolean))];
+        const cwds = [...new Set([...proposedCwds(stateDir).map(workspaceRootOf), ...boundTargets().map((t) => memoryCwdOf(t))].filter(Boolean))];
         const cwd = cwdOfMd(stateDir, md, cwds);
         if (!cwd) return [];
         return [...PROJECT_DOCS.map((f) => join(cwd, f)), ...projectDirsFor(cwd).map((d) => join(d.dir, "memory", "MEMORY.md"))].filter((f) => existsSync(f));

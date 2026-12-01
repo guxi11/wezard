@@ -29,7 +29,7 @@
 
 已落 (本次提交):
 1. **宪章** (`renderCharter`「怎么干活: 编排」一条): 何时用 (多个执行者并行改同一仓库) + 谁合并 (lead 按序) + 红线 (执行者不 push、不碰主工作区); 不用的情形 (只读 / 单执行者 / 改动不相交的小活) 一并写明。机制不进宪章 (宪章只写「何时用」)。
-2. **`spawn_wizard.cwd` 描述**: 建 worktree 命令、基线要显式、合并 / 清理步骤、三个坑 (无 node_modules / 工作区记忆按 cwd 算读不到主仓 / 内存上限两个并行)。
+2. **`spawn_wizard.cwd` 描述**: 建 worktree 命令、基线要显式、合并 / 清理步骤、两个坑 (无 node_modules / 内存上限两个并行) 与一条说明 (工作区记忆已折回主仓, 见 §4 ①)。
 3. **`delegate` 描述**一句: delegate 不能指定目录, 这种活走 `spawn_wizard`。
 4. `.gitignore` 加 `.claude/worktrees/`。
 5. 测试 `tests/charter.test.ts` 钉住宪章四个片段。
@@ -37,7 +37,7 @@
 ### 与现有「Git 协作」工作区记忆衔接
 - 现有两条 (提交前看 `git diff --cached`、临时 index 手艺、别用 stash) **保留**: 它们是「没用 worktree 的共享工作区」的兜底, 以及 lead 在**主工作区合并时**仍适用。
 - 新增一条工作区记忆提议 (`wizard_remember scope=workspace`, 由整理者合并): 并行改同一仓库优先 worktree, 临时 index 只在共享工作区里兜底。
-- 一个 worktree 里的执行者**不会**读到主仓的工作区记忆 (key = cwd 编码, 见 §4 ①), 所以 lead 的 task 要摘要带上它必须守的几条 (如 vm 沙箱测试的坑)。
+- 一个 worktree 里的执行者读写的是**主仓那份**工作区记忆 (key 经 `workspaceRootOf` 折回主仓, 见 §4 ①, admin 675 已拍板并实现), lead 的 task 不必再复述仓库规矩。
 
 ### 宪章变更影响评估 (config_set 式)
 宪章随首条消息注入, 运行中的 wizard 看不到新文字。受影响面:
@@ -48,7 +48,13 @@
 
 ## 4. 待 admin 拍板 (需改 daemon 行为, 本次未实现)
 
-① **worktree 的工作区记忆折回主仓** (小, 建议做): `memoryCwdOf` (`daemon/index.ts`) 对 `<repo>/.claude/worktrees/<x>` 的 cwd 归一到 `<repo>` 再算 `workspaces/<编码>.md`, 提议收件箱同理。不做的话每个 worktree 执行者都是「没有仓库记忆」的白板, 全靠 lead 的 task 摘要。改动点: `memoryCwdOf` + `wizard-memory.ts` 的 `memoryPath` 调用点 (`mdsOf` / `cwdOfMd` / 收件箱) 共用一个 `workspaceRootOf(cwd)`; 判据只认路径含 `/.claude/worktrees/` 或 `git rev-parse --git-common-dir`; 测试: 归一化纯函数 + 记忆读写各一条。
+① **worktree 的工作区记忆折回主仓** —— **已做 (admin 675 拍板)**。此前工作区记忆按 cwd 编码做 key, worktree 里的执行者 (cwd = `<repo>/.claude/worktrees/x`) 读到的是一份空记忆。现在 `daemon/wizard-memory.ts` 的纯函数 `workspaceRootOf(cwd)` 把 worktree 折回主仓, `daemon/index.ts` 的 `memoryCwdOf` 是读 (宪章) / 写 (`wizard_remember scope=workspace`) / 提议收件箱 / 整理者找参考源与通知 的唯一入口, 一处归一就读写一致:
+  - 约定位置 `<repo>/.claude/worktrees/<x>[/sub]` → `<repo>[/sub]` (按路径, 目录已被删也折);
+  - 任意位置的 git linked worktree: 向上找最近的 `.git` **文件**, 读 `gitdir:` → `<gitdir>/commondir`, 它叫 `.git` 才取其父为主仓根 (不起子进程);
+  - 其余原样: 普通目录 / 主仓及其子目录 / 非 worktree 的 `.claude/*` / 不存在的目录 / submodule (无 commondir) / 裸仓 (commondir 不叫 `.git`) / 读不出 —— 绝不抛;
+  - 只影响记忆的 key: 会话 cwd、绑定、transcript 目录、`WizardRecord` 里的 workspace 都不动。
+  - 测试 `tests/workspace-root.test.ts` (真 git worktree + 手写 fixture)。
+  - 遗留: 已经落在 worktree 路径下的老 md / 收件箱不会被迁移, 只是不再被读 (本机核对过, 没有这类文件); 整理者的 cwd 候选里提议带的 cwd 也过 `workspaceRootOf`, 老提议同样折回。
 
 ② **`spawn_wizard({worktree:true|{branch,base}})`** (中, 暂不建议): daemon 在 `cwd` 下 `git worktree add .claude/worktrees/<name> -b wt/<name> <base>` 再把 pane 的 cwd 指过去, 并自动软链 node_modules / 复制 `.worktreeinclude`。
   - 好处: 少一步手工、命名与基线统一、失败有一处报错。
