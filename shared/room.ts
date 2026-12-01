@@ -588,13 +588,15 @@ export interface OutboundDeps {
   postRefOf: (base: string) => { channel: string; post: string } | undefined;
   /** 频道 room 里这行该评论哪条帖 (现行 channelOutboundOf 口径); 缺省 = 发新帖。 */
   channelAction?: (row: MsgRow) => { action: "post" } | { action: "reply"; post: string };
+  /** topic room id 的拆分 (频道 id 可能含 `/`, 需要已知频道表定界); 缺省 = parseTopicRoomId。 */
+  topicRefOf?: (room: string) => { channel: string; post: string } | undefined;
 }
 
 /** 目标源 → 传输 (设计稿 §4.2 表): topic room > wx > (存档) 频道 room > 旧帖子 (有配对) > 群。
  *  topic room (`topic:<T>/<P>`) 的企微侧地址就在 id 里: 一律评论根帖, 与 row.kind 无关 (回话 / 主动说 /
  *  文件 / notify 都是评论区的一条), 不查任何映射。旧帖子源仍查 channel-posts 的 {频道, 根帖}。 */
 export const planOutbound = (source: string, row: MsgRow, d: OutboundDeps): OutboundPlan => {
-  const topic = parseTopicRoomId(source);
+  const topic = d.topicRefOf?.(source) ?? parseTopicRoomId(source);
   if (topic) return { via: "post", channel: topic.channel, post: topic.post };
   const chatId = source.replace(/^(user|chat|group):/, "");
   if (d.wxOwns(chatId)) return { via: "wx", chatId };

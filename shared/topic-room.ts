@@ -22,6 +22,18 @@ export const parseTopicRoomId = (id: string): TopicRoomRef | undefined => {
   return { channel: rest.slice(0, i), post: rest.slice(i + 1) };
 };
 
+/** 按已知频道表拆分: 企微的 topic_id 实测可能含 `/` (如 CiDry…/juKcYSCISBAB), 纯按首个 `/` 拆会把
+ *  频道截半、post 拼错, send_reply 被拒 682014。频道表 (channel-posts / 频道管家) 是唯一能定界的依据:
+ *  取最长前缀匹配; 都不匹配才退回 parseTopicRoomId 的旧拆法。 */
+export const parseTopicRoomIdWith = (id: string, channels: readonly string[]): TopicRoomRef | undefined => {
+  if (!id.startsWith(TOPIC_ROOM_PREFIX)) return undefined;
+  const rest = id.slice(TOPIC_ROOM_PREFIX.length).split("#")[0] ?? "";
+  const hit = channels.filter((c) => !!c && rest.startsWith(c + "/") && rest.length > c.length + 1)
+    .sort((a, b) => b.length - a.length)[0];
+  if (hit) return { channel: hit, post: rest.slice(hit.length + 1) };
+  return parseTopicRoomId(id);
+};
+
 /** topic room 的显示名: 「频道名 · 帖 xxxxxx」(频道没起名用 id 前 8 位; 帖用 post_id 末 6 位区分)。 */
 export const topicRoomLabel = (ref: TopicRoomRef, channelName: string): string =>
   (channelName || ref.channel.slice(0, 8)) + " · 帖 " + ref.post.slice(-6);

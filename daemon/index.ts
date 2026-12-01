@@ -38,7 +38,7 @@ import { installInboundRouter, type GuideInbound, type InboundOpts } from "./inb
 import { installChannelTransport, installChannelEvents, readChannel, isTopicChat, channelOutboundOf, sendTopicPost, sendTopicPostRaw, sendTopicReply, sendTopicReplyOrPost, type ChannelHuman, type TopicMedia } from "./channel.js";
 import { channelNewPost, createSelfPostLog, newPostSeatOps, newPostTopicOfRef } from "./channel-newpost.js";
 import { channelNameOf, channelNameOfBase, channelOf, channelRefOf, knownChannels, learnChannel, postRefOf, postsOfChannel, topicRoomOf, topicRoomsOf } from "./channel-posts.js";
-import { isTopicRoomId, parseTopicRoomId, topicRoomLabel } from "../shared/topic-room.js";
+import { isTopicRoomId, parseTopicRoomId, parseTopicRoomIdWith, topicRoomLabel } from "../shared/topic-room.js";
 import { channelKeyOf, channelMonitorLeaveOps, channelMonitorWanted, channelGuideJoinOps, hostJoinOps, planChannelGuideTurn, topicRoomBirthOps, type ChannelGuideTurn } from "./channel-onboarding.js";
 import { rebindChannel } from "./channel-rebind.js";
 import { loadMirrorStore } from "./mirror-store.js";
@@ -1452,6 +1452,7 @@ const main = async (): Promise<void> => {
         wxOwns: (id) => wx.owns(id),
         isTopic: isChannelRoom,
         postRefOf: (base) => postRefOf(cfg, base),
+        topicRefOf: (room) => parseTopicRoomIdWith(room, knownChannels(cfg)),
         channelAction: (r) => channelOutboundOf(r, (id) => roomState(chat)?.byId.get(id)?.post),
       });
       // 频道 / 帖子没有群 chatid: 素材先换 media_id, 随 send_post / send_reply 的
