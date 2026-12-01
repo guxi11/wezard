@@ -2,7 +2,7 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [3.0.7] - 2026-12-01
 
 ### Added
 - **`wezard init` 的 Agent CLI 选择新增 `tclaude`** — tclaude 早已是受支持的后端 (见 `shared/cli-backends.ts`), 但初始化交互里列不出来。`cli/init.ts` 的 `AgentKind` 扩到全部 5 个后端, 选项列表加 `tclaude (Claude Code 包装器, ~/.tclaude)`; settings/hook 路径与 bin 直接取 `CLI_BACKEND_DEFAULTS` (tclaude → `~/.tclaude/settings.json` + `tclaude`), `sync.targets` 归 claude 家族 (走 `--settings` 清老注册), `wrc.defaultCli` 写 `tclaude`; 插件安装对 claude 家族照旧。README / AGENTS 的后端枚举同步。
@@ -1697,7 +1697,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.6...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.7...HEAD
+[3.0.7]: https://github.com/guxi11/wezard/compare/v3.0.6...v3.0.7
 [3.0.6]: https://github.com/guxi11/wezard/compare/v3.0.5...v3.0.6
 [3.0.5]: https://github.com/guxi11/wezard/compare/v3.0.4...v3.0.5
 [3.0.4]: https://github.com/guxi11/wezard/compare/v3.0.3...v3.0.4
