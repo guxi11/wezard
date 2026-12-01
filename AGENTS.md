@@ -19,7 +19,7 @@ in `CLAUDE.md` and the surrounding code.
 
 ## Project map
 
-`wezard` bridges Claude Code, claude-internal, CodeBuddy, and Codex with WeCom.
+`wezard` bridges Claude Code, claude-internal, tclaude, CodeBuddy, and Codex with WeCom.
 It is a Node.js >= 20 TypeScript ESM project for macOS and Linux.
 
 - `daemon/`: resident process, approval handling, inbound routing, tmux sessions,

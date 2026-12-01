@@ -13,7 +13,7 @@
 
 </div>
 
-**wezard 把你本机的 AI 编程 Agent（Claude Code / claude-internal / CodeBuddy / Codex）接进企业微信：地铁上发一句话，电脑上的 Agent 就开始干；它们不止一个，彼此看得见、叫得动，还能自己分工。**
+**wezard 把你本机的 AI 编程 Agent（Claude Code / claude-internal / tclaude / CodeBuddy / Codex）接进企业微信：地铁上发一句话，电脑上的 Agent 就开始干；它们不止一个，彼此看得见、叫得动，还能自己分工。**
 
 - **遥控**：企微里说的话原样落进本机 CLI 的输入框，回到电脑前 `tmux attach` 接着干，对话一字不少。
 - **把关**：危险操作（强推 / `DROP` / 数据卷删除 / 敏感路径）推一张审批卡等你点；想要每次调用都问，一个配置项切到 `all`。
@@ -56,7 +56,7 @@
 
 ## 快速开始
 
-**前置**：macOS / Linux、Node ≥ 20、`tmux`、PATH 里能找到 `claude` / `claude-internal` / `codebuddy` / `codex` 之一（至少一个）、企业微信「智能机器人」的 `botId` + `secret`。
+**前置**：macOS / Linux、Node ≥ 20、`tmux`、PATH 里能找到 `claude` / `claude-internal` / `tclaude` / `codebuddy` / `codex` 之一（至少一个）、企业微信「智能机器人」的 `botId` + `secret`。
 
 **1. 安装并初始化**
 
@@ -385,7 +385,7 @@ wezard ext status · rotate <名字>              # 诊断 / 换口令 (需要 d
 
 ## 多 CLI 后端
 
-支持 `claude` / `claude-internal` / `codebuddy` / `codex`。daemon 可同时读取不同后端的现有会话；新 pane 的 CLI 统一由 `wrc.defaultCli` 决定（缺省 `claude`），`/new [model] [第一句]` 可选择模型并开始新会话。各后端读自己的 `models.backends.<backend>.tiers`；原生 clone 按父会话实际后端处理 fork。
+支持 `claude` / `claude-internal` / `tclaude` / `codebuddy` / `codex`。daemon 可同时读取不同后端的现有会话；新 pane 的 CLI 统一由 `wrc.defaultCli` 决定（缺省 `claude`），`/new [model] [第一句]` 可选择模型并开始新会话。各后端读自己的 `models.backends.<backend>.tiers`；原生 clone 按父会话实际后端处理 fork。
 
 **Codex**：安装 Codex CLI，先在终端完成 `codex login` 和工作目录信任确认，再设置 `~/.wezard/config.jsonc`：
 

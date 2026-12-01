@@ -18,6 +18,7 @@ import { appendUnique, patchJsonc } from "../shared/config-writer.js";
 import { mapClaudePermissions, readClaudePermissions } from "../shared/claude-permissions.js";
 import { expandHome } from "../shared/paths.js";
 import { loadConfig } from "../shared/config.js";
+import { CLI_BACKEND_DEFAULTS, type CliBackendName } from "../shared/cli-backends.js";
 import { ensureBundledSkills } from "../shared/skill-sync.js";
 import { resolvePublicHost } from "../shared/lan-ip.js";
 import { loadOrCreateSvrToken } from "../shared/svr-token.js";
@@ -56,27 +57,20 @@ const step = (n: number, title: string): void =>
 // wrc.defaultCli 是单值, 由第一个选中项决定 —— 它只决定「新会话默认用哪个 CLI 起」。
 // daemon 会同时 tail 所有已安装 CLI 的 projectsDir (backend 由 transcript 路径反推),
 // 所以 claude 和 codebuddy 的会话可以并存、各自镜像到不同的 WeCom 会话。
-type AgentKind = "claude" | "claude-internal" | "codebuddy" | "codex";
-const settingsPathFor = (kind: AgentKind): string => {
-  switch (kind) {
-    case "claude": return "~/.claude/settings.json";
-    case "claude-internal": return "~/.claude-internal/settings.json";
-    case "codex": return `${process.env.CODEX_HOME ?? "~/.codex"}/hooks.json`;
-    case "codebuddy": return "~/.codebuddy/settings.json";
-  }
-};
-const claudeBinFor = (kind: AgentKind): string => {
-  if (kind === "claude-internal") return "claude-internal";
-  if (kind === "codex") return "codex";
-  if (kind === "codebuddy") return "codebuddy";
-  return "claude";
-};
-// sync.targets[].kind: "claude-internal" 是 claude 家族的特例,
-// collapse 为 "claude" (settingsPath 已表达 internal 语义)。
+type AgentKind = CliBackendName;
+// settings/hook 路径复用 shared/cli-backends.ts 的后端定义 (codex 例外: 它的 hook
+// 落在 hooks.json, 不是 settingsPath 指的 config.toml)。
+const settingsPathFor = (kind: AgentKind): string =>
+  kind === "codex"
+    ? `${process.env.CODEX_HOME ?? "~/.codex"}/hooks.json`
+    : CLI_BACKEND_DEFAULTS[kind].settingsPath;
+const claudeBinFor = (kind: AgentKind): string => CLI_BACKEND_DEFAULTS[kind].bin;
+// sync.targets[].kind: claude 家族 (claude / claude-internal / tclaude),
+// collapse 为 "claude" (settingsPath 已表达具体后端语义)。
 const syncKindFor = (kind: AgentKind): "claude" | "codebuddy" | "codex" =>
   kind === "codex" ? "codex" : kind === "codebuddy" ? "codebuddy" : "claude";
 // wrc.defaultCli: daemon active backend。与 sync.targets 多值独立。
-const backendNameFor = (kind: AgentKind): "claude" | "claude-internal" | "codebuddy" | "codex" => kind;
+const backendNameFor = (kind: AgentKind): CliBackendName => kind;
 
 // 以前靠 Node 全局 agent 的 5s 空闲超时兜底; 现在 daemonRequest 缺省不设超时, 人敲的命令要自己给个上限。
 const CLI_TIMEOUT_MS = 30_000;
@@ -306,6 +300,7 @@ const main = async (): Promise<void> => {
     choices: [
       { name: "claude (Anthropic 官方)", value: "claude", checked: true },
       { name: "claude-internal (Tencent 内部)", value: "claude-internal" },
+      { name: "tclaude (Claude Code 包装器, ~/.tclaude)", value: "tclaude" },
       { name: "codebuddy (Tencent CodeBuddy)", value: "codebuddy" },
       { name: "codex (OpenAI; 支持企业微信审批卡)", value: "codex" },
     ],
