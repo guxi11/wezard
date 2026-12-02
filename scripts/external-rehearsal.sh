@@ -11,6 +11,7 @@
 # ⑧ 口令轮换过 daemon 口令闸 + 旧口令立即失效
 # ⑨ (第 2 步) 接待 wizard 往绑定 room 发话 / 改配置被拒, 在自己的 adhoc room 放行; 出口 answer 抹掉 daemon-token
 # ⑩ (第 2 步) 逾期升级行落 owner room ⑪ (第 2 步) 额度告警只发一次 + ext status
+# ⑫ (第 4 步) 首连免审批自动登记: 不带 daemon 口令的 enroll 403; ask 自动登记 (登记表 / 口令 / 接待 wizard 当场都有); enroll 幂等; 配置里 enabled:false 压过自动登记
 set -uo pipefail
 
 ROOM=''
@@ -48,13 +49,16 @@ stop_daemon() {
 }
 cleanup() {
   stop_daemon
-  # ⑫ 的接待 wizard 冷启动会真的起 tmux; 演练用 TMUX_TMPDIR 把它关在临时目录里, 收尾连服务器一起收掉。
-  TMUX_TMPDIR="$T/tmux" tmux kill-server 2>/dev/null || true
+  # ⑫ 的接待 wizard 冷启动会真的起 tmux; 演练把它的 socket 关在临时目录里, 收尾连服务器一起收掉。
+  # 按 socket 全路径收: 目录万一没建成, tmux 会静默回落到人的真服务器 —— 那一句 kill-server 打掉的就是它。
+  tmux -S "$T/tmux/tmux-$(id -u)/default" kill-server 2>/dev/null || true
   if [ "$KEEP" = "1" ]; then echo "现场保留: $T"; else rm -rf "$T"; fi
 }
 trap cleanup EXIT
 
-mkdir -p "$H/.wezard" "$STATE" "$T/workspace"
+# tmux 的 socket 目录 (TMUX_TMPDIR) 必须先建成: 目录不存在时 tmux (macOS 3.6a 实测) 不报错, 直接回落到
+# /tmp/tmux-<uid> —— 演练 daemon 的 pane 就开进人的真服务器。2026-12-02 出过事: 全机 wizard 的 pane 掉了两回。
+mkdir -p "$H/.wezard" "$STATE" "$T/workspace" "$T/tmux"
 
 # 归属 room (owner): 一个绑定 room 的账本 (chat: 前缀 = 绑定), 只给人一个成员 —— 逾期 / 额度告警落这里。
 node -e '
@@ -133,10 +137,8 @@ process.stdin.on("data", (c) => (d += c)).on("end", () => {
 
 start_daemon() {
   # TMUX_TMPDIR: ⑫ 的冷启动起 tmux 也只能起在临时服务器里 (不碰人的 tmux)。
-  # WEZARD_TEST_ENROLL_DECIDE: ⑫ 专用的登记卡决定文件 (写到 yes / no, 读一次即消费);
-  #   只有登记卡那条路径会看它, 生产不设这个环境变量 = 走真卡片。
   env -u TMUX -u TMUX_PANE -u WEZARD_DAEMON_SOCK -u WEZARD_STATE_DIR \
-    HOME="$H" WEZARD_CONFIG="$CFG" TMUX_TMPDIR="$T/tmux" WEZARD_TEST_ENROLL_DECIDE="$T/enroll-decide" \
+    HOME="$H" WEZARD_CONFIG="$CFG" TMUX_TMPDIR="$T/tmux" \
     node "$ROOM/dist/daemon/index.js" >>"$T/daemon.stdout.log" 2>&1 &
   DPID=$!
   for _ in $(seq 1 300); do
@@ -455,8 +457,8 @@ process.stdout.write(String(p.today) + ":" + String(p.perDay) + ":" + (p.open > 
 node -e 'const [t, d, o] = process.argv[1].split(":"); process.exit(Number(t) >= 1 && Number(d) === 50 && o === "open" ? 0 : 1)' "$st_coc" \
   && pass "⑪ ext status 里 CoC 的今日 / 上限 / 未结 都对 ($st_coc)" || bad "⑪ ext status 的 CoC 行不对: $st_coc"
 
-# ── ⑫ 首连审批登记 (第 3 步): 不预写 external 配置 ─────────────────────────
-say "⑫ 去掉 external 配置节 (只靠缺省 enabled=true) + 给一个审批人 user:T1, 重启 daemon"
+# ── ⑫ 首连自动登记 (第 4 步: 免审批): 不预写 external 配置, 不点任何卡 ─────────────
+say "⑫ 去掉 external 配置节 (只靠缺省 enabled=true) + 给一个主人 user:T1, 重启 daemon"
 stop_daemon
 node -e '
 const fs = require("fs");
@@ -468,26 +470,27 @@ fs.writeFileSync(cfg, JSON.stringify(j, null, 2));
 ' "$CFG"
 start_daemon || bad "⑫ daemon 起不来"
 
+code12=$(curl -sS --noproxy '*' --unix-socket "$SOCK" -m 30 -o /dev/null -w '%{http_code}' \
+  -X POST -H 'content-type: application/json' -d '{"name":"Neo"}' "http://wezard/external/enroll")
+check "$code12" "403" "⑫ 不带 daemon 口令的 enroll 被拒"
+[ -f "$STATE/external/principals.json" ] && bad "⑫ 被拒的请求也写了登记表" || pass "⑫ 被拒的请求没留痕"
+
 out12=$(extas Neo ask "第一次连: 在吗" 2>"$T/n12.err")
 rc12=$?
-check "$rc12" "3" "⑫ 未登记时 ask 自动发登记卡, 退出码 3"
-check "$(printf '%s' "$out12" | jget state)" "pending" "⑫ 回包 state=pending"
-grep -q "登记审批卡" "$T/n12.err" && pass "⑫ stderr 告诉 agent 等人点卡" || bad "⑫ stderr 没写登记卡提示: $(cat "$T/n12.err")"
-[ -f "$STATE/external/principals.json" ] && bad "⑫ 还没批准就写了登记表" || pass "⑫ 待决期间登记表不存在"
-[ -f "$H/.wezard/external/Neo.token" ] && bad "⑫ 还没批准就生成了口令" || pass "⑫ 待决期间没有口令文件"
-
-echo yes >"$T/enroll-decide"
-for _ in $(seq 1 40); do [ -f "$H/.wezard/external/Neo.token" ] && break; sleep 0.5; done
-[ -f "$H/.wezard/external/Neo.token" ] && pass "⑫ 点了确认后口令文件出现" || bad "⑫ 点了确认后 20s 内没有口令文件"
+check "$rc12" "0" "⑫ 没登记、没人点卡, ask 直接成功 (自动登记)"
+check "$(printf '%s' "$out12" | jget state)" "open" "⑫ 回包 state=open"
+check "$(printf '%s' "$out12" | jget ok)" "true" "⑫ ask 回包 ok"
+[ -f "$STATE/external/principals.json" ] && pass "⑫ 登记表已写 (自动)" || bad "⑫ 登记表不存在"
+[ -f "$H/.wezard/external/Neo.token" ] && pass "⑫ 口令文件已生成 (自动)" || bad "⑫ 口令文件不存在"
 reg12=$(node -e '
 const fs = require("fs");
 const [stateDir] = process.argv.slice(1);
 try {
   const j = JSON.parse(fs.readFileSync(stateDir + "/external/principals.json", "utf8"));
   const p = (j.principals || []).find((x) => x.name === "Neo") || {};
-  process.stdout.write([p.reception, p.owner, p.enabled, p.approvedBy].join("|"));
+  process.stdout.write([p.reception, p.owner, p.enabled, typeof p.registeredAt === "number" && p.registeredAt > 0 ? "yes" : "no"].join("|"));
 } catch { process.stdout.write(""); }' "$STATE")
-check "$reg12" "ext-neo|user:T1|true|user:T1" "⑫ 登记表记下接待 / owner / 审批人"
+check "$reg12" "ext-neo|user:T1|true|yes" "⑫ 登记表记下接待 / owner / 启用, 带登记时刻"
 wiz12=$(node -e '
 const fs = require("fs");
 const [home, target] = process.argv.slice(1);
@@ -496,28 +499,45 @@ try {
   const r = j[target];
   process.stdout.write(r ? String(r.name) : "");
 } catch { process.stdout.write(""); }' "$H" "user:T1#ext-neo")
-check "$wiz12" "ext-neo" "⑫ 名册里有接待 wizard ext-neo (会话在审批人私聊)"
+check "$wiz12" "ext-neo" "⑫ 名册里有接待 wizard ext-neo (会话在主人私聊)"
 
-out13=$(extas Neo ask "登记后再问一句")
-check "$(printf '%s' "$out13" | jget state)" "open" "⑫ 登记后 ask 落行 (open)"
-
-out14=$(extas Morpheus ask "我也要连" 2>/dev/null)
-check "$?" "3" "⑫ 第二个调用方也走登记卡"
-echo no >"$T/enroll-decide"
-cool=''
-for _ in $(seq 1 40); do
-  sleep 0.5
-  out15=$(extas Morpheus enroll 2>/dev/null)
-  cool=$(printf '%s' "$out15" | jget state)
-  [ "$cool" = "cooldown" ] && break
-done
-check "$cool" "cooldown" "⑫ 被拒后冷却: 再登记回 429 冷却中"
-node -e '
+out13=$(extas Neo enroll 2>/dev/null)
+check "$(printf '%s' "$out13" | jget state)" "enrolled" "⑫ 显式 enroll 幂等"
+n13=$(node -e '
 const fs = require("fs");
 const [stateDir] = process.argv.slice(1);
 const j = JSON.parse(fs.readFileSync(stateDir + "/external/principals.json", "utf8"));
-process.exit((j.principals || []).some((x) => x.name === "Morpheus") ? 1 : 0);' "$STATE" \
-  && pass "⑫ 被拒的调用方没进登记表" || bad "⑫ 被拒的 Morpheus 却进了登记表"
+process.stdout.write(String((j.principals || []).filter((x) => x.name === "Neo").length));' "$STATE")
+check "$n13" "1" "⑫ 再 enroll 没有写重"
+
+extas Morpheus ask "我也要连" >/dev/null 2>&1
+check "$?" "0" "⑫ 第二个调用方同样自动登记"
+wiz14=$(node -e '
+const fs = require("fs");
+const [home, target] = process.argv.slice(1);
+try {
+  const j = JSON.parse(fs.readFileSync(home + "/.wezard/wizards.json", "utf8"));
+  const r = j[target];
+  process.stdout.write(r ? String(r.name) : "");
+} catch { process.stdout.write(""); }' "$H" "user:T1#ext-morpheus")
+check "$wiz14" "ext-morpheus" "⑫ 每个调用方各一个接待 wizard"
+
+# 人要停用某个调用方: 配置里手写 enabled:false (同名以配置为准), 压过自动登记
+stop_daemon
+node -e '
+const fs = require("fs");
+const cfg = process.argv[1];
+const j = JSON.parse(fs.readFileSync(cfg, "utf8"));
+j.external = { enabled: true, principals: [{ name: "Morpheus", reception: "ext-morpheus", enabled: false }] };
+fs.writeFileSync(cfg, JSON.stringify(j, null, 2));
+' "$CFG"
+start_daemon || bad "⑫ daemon 起不来"
+extas Morpheus ask "还认我吗" >/dev/null 2>"$T/n15.err"
+check "$?" "1" "⑫ 被停用的调用方 ask 退出码 1"
+grep -q "已禁用" "$T/n15.err" && pass "⑫ stderr 写明已禁用" || bad "⑫ stderr 没写禁用原因: $(cat "$T/n15.err")"
+
+out16=$(HOME="$H" WEZARD_CONFIG="$CFG" WEZARD_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" ask "不点名")
+check "$(printf '%s' "$out16" | jget state)" "open" "⑫ 不带 --as 时按登记表里唯一启用的调用方 (Neo)"
 
 echo "-----"
 if [ "$FAIL" -eq 0 ]; then

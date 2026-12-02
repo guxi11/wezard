@@ -56,27 +56,20 @@ export const extIndexFileOf = (stateDir: string): string => join(expandHome(stat
 /** 登记表 = <stateDir>/external/principals.json (首连审批批准后落, 0600 原子写)。 */
 export const extRegistryFileOf = (stateDir: string): string => join(expandHome(stateDir), "external", "principals.json");
 
-// ── 登记表 (第 3 步: 首连审批登记) ───────────────────────────────────────
-// 人 2026-11-26 改口径: 不预先写配置, 外部 agent 第一次连上来时发一张审批卡, 点了才登记。
-// 生效名单 = 配置 external.principals ∪ 登记表, 同名以配置为准 (人仍可手写覆盖)。
-// 所以「登记表里的项」与「配置项」是同一个类型, 只多两个审批落款字段。
+// ── 登记表 (第 4 步: 首连自动登记) ───────────────────────────────────────
+// 人 2026-12-02 改口径: 不点卡, 外部 agent 第一次连上来凭 daemon 口令自动登记。
+// 生效名单 = 配置 external.principals ∪ 登记表, 同名以配置为准 (人仍可手写覆盖, 例如把某个调用方 enabled 设为 false 停用它)。
+// 所以「登记表里的项」与「配置项」是同一个类型, 只多一个登记时刻字段。
 
 export interface ExtRegistryEntry extends ExtPrincipal {
-  /** 批准时刻 (ms)。 */
-  approvedAt?: number;
-  /** 批准人 (审批人私聊 user:<id>)。 */
-  approvedBy?: string;
+  /** 登记时刻 (ms)。首连自动登记, 没有「批准」这一步。 */
+  registeredAt?: number;
 }
 
 /** 额度缺省 (与 config schema 的 default 一致): 登记表新条目用这三个数。 */
 export const EXT_DEFAULT_PER_MINUTE = 10;
 export const EXT_DEFAULT_PER_DAY = 50;
 export const EXT_DEFAULT_MAX_OPEN = 5;
-/** 登记卡: 全机同时待决上限、拒绝后的冷却 (内存记, 重启清零)、卡有效期。 */
-export const EXT_ENROLL_MAX_PENDING = 3;
-export const EXT_ENROLL_COOLDOWN_MS = 60 * 60 * 1000;
-export const EXT_ENROLL_CARD_MS = 180_000;
-
 /** 调用方名字形状 (与 schema 的 regex 同一条); 没问题 → undefined。 */
 export const extNameProblem = (name: string): string | undefined => {
   const n = (name ?? "").trim();
@@ -112,8 +105,7 @@ export const parseExtRegistry = (raw: string): { entries: ExtRegistryEntry[]; ba
       perMinute: intOr(o.perMinute, EXT_DEFAULT_PER_MINUTE),
       perDay: intOr(o.perDay, EXT_DEFAULT_PER_DAY),
       maxOpen: intOr(o.maxOpen, EXT_DEFAULT_MAX_OPEN),
-      ...(typeof o.approvedAt === "number" ? { approvedAt: o.approvedAt } : {}),
-      ...(typeof o.approvedBy === "string" ? { approvedBy: o.approvedBy } : {}),
+      ...(typeof o.registeredAt === "number" ? { registeredAt: o.registeredAt } : {}),
     });
   });
   return { entries, badLines };
@@ -148,29 +140,18 @@ export const baseOfPrincipal = (p: string): string => {
 export const extReceptionTargetOf = (ownerPrincipal: string, name: string): string =>
   keyOf(baseOfPrincipal(ownerPrincipal), extReceptionTagOf(name));
 
-/** 登记的判定 (纯): 已登记 / 被禁用 / 已有待决卡 / 冷却中 / 待决满 / 该发卡。 */
+/** 登记的判定 (纯): 总开关 → 名字在不在生效名单 → 启用态; 都没拦住 = 该登记。 */
 export type ExtEnrollVerdict =
-  | { state: "enrolled" }
+  | { state: "enrolled"; principal: ExtPrincipal }
   | { state: "disabled"; reason: string }
-  | { state: "pending" }
-  | { state: "cooldown"; retryAt: number }
-  | { state: "cap" }
-  | { state: "card" };
+  | { state: "off"; reason: string }
+  | { state: "new" };
 
-export const judgeEnroll = (a: {
-  name: string;
-  principals: readonly ExtPrincipal[];
-  pending: readonly string[];
-  cooldownUntil: number;
-  now: number;
-  maxPending: number;
-}): ExtEnrollVerdict => {
-  const have = a.principals.find((x) => x.name === a.name);
-  if (have) return have.enabled ? { state: "enrolled" } : { state: "disabled", reason: "调用方 " + a.name + " 已被禁用 (external.principals 里那条 enabled 是 false)" };
-  if (a.pending.includes(a.name)) return { state: "pending" };
-  if (a.cooldownUntil > a.now) return { state: "cooldown", retryAt: a.cooldownUntil };
-  if (a.pending.length >= a.maxPending) return { state: "cap" };
-  return { state: "card" };
+export const judgeEnroll = (s: ExtSection, name: string): ExtEnrollVerdict => {
+  if (!s.enabled) return { state: "off", reason: "外部接入总开关 external.enabled 是关的" };
+  const have = s.principals.find((x) => x.name === name);
+  if (!have) return { state: "new" };
+  return have.enabled ? { state: "enrolled", principal: have } : { state: "disabled", reason: "调用方 " + name + " 已被禁用 (external.principals 里那条 enabled 是 false)" };
 };
 
 // ── 索引 (只追加; boot 重放) ─────────────────────────────────────────────
@@ -364,7 +345,7 @@ export const judgeExtAuth = (s: ExtSection, name: string, got: string, expected:
   const n = (name ?? "").trim();
   if (!n) return { ok: false, reason: "缺少 x-wezard-ext 头 (调用方名字)" };
   const p = s.principals.find((x) => x.name === n);
-  if (!p) return { ok: false, reason: "还没登记: " + n + " (先跑 wezard ext enroll — 直接 ask 时 CLI 会自动发登记卡给本机主人)" };
+  if (!p) return { ok: false, reason: "还没登记: " + n + " (首次连接会自动登记: 用 wezard ext --as <名字> ask …, 或先 wezard ext enroll --as <名字>)" };
   if (!p.enabled) return { ok: false, reason: "调用方 " + n + " 已禁用 (external.principals[].enabled)" };
   if (!expected) return { ok: false, reason: "调用方 " + n + " 还没有口令文件 (等 daemon 生成, 或 wezard ext rotate " + n + ")" };
   if (!secureEqual(expected, (got ?? "").trim())) return { ok: false, reason: "口令不对 (x-wezard-ext-token)" };
@@ -494,17 +475,7 @@ export const cancelText = (name: string, req: string): string =>
   "[wezard] 外部调用方 " + name + " 已撤回 " + req + ", 不用再做; 用 chat_reply status canceled 关掉它";
 
 export const roomTitle = (name: string, reception: string): string => "外部 · " + name + " → " + reception;
-/** 登记卡正文 (发到审批人私聊): 名字 / 首次连接时间 / 来源 / 批准后的接待与额度 / 边界说明。 */
-export const enrollCardText = (a: {
-  name: string; at: number; reception: string; quota: ExtQuota; owner: string;
-}): string => [
-  "外部调用方 " + a.name + " 第一次连本机 (wezard ext, 经本机控制面 socket), 要你批准才登记。",
-  "首次连接: " + dayTextOf(a.at) + " " + clockOf(a.at),
-  "批准后: 它能向接待 wizard ." + a.reception + " 提请求; 额度 " + a.quota.perMinute + "/分, " + a.quota.perDay + "/天, 同时未结 " + a.quota.maxOpen + " 件; 告警落 " + a.owner + "。",
-  "边界: 批准 = 它能提请求。接待 wizard 的非 wezard 工具仍逐次发卡给你, 它不能改配置 / 往绑定 room 发话。",
-].join("\n");
-
-/** 批准后写给 owner 私聊的一行 system。 */
+/** 登记后写给 owner 私聊的一行 system (留痕: 谁连进来了、是谁在接)。 */
 export const enrolledSysText = (name: string, reception: string): string =>
-  "[wezard] 已登记外部调用方 " + name + ", 接待 ." + reception + " (它的请求都落它自己的 adhoc room)";
+  "[wezard] 已自动登记外部调用方 " + name + ", 接待 ." + reception + " (它的请求都落它自己的 adhoc room; 要停用就在 external.principals 里把它 enabled 设为 false)";
 

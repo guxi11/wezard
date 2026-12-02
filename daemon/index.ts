@@ -1553,40 +1553,9 @@ const main = async (): Promise<void> => {
         const rec = wizards.byName(name);
         return rec?.uid ? { uid: rec.uid, name: rec.name || name, target: rec.target } : undefined;
       },
-      // 首连登记 (第 3 步): 卡发审批人私聊 (频道 home 发卡会 93006), 批准后才落登记表与接待 wizard。
+      // 首连登记免审批 (第 4 步): 登记 = 建身份 + 发口令, 由下面的 daemon 口令闸把关。
       approver: () => wxAdmins(cfg)[0] ?? "",
-      confirm: async (a) => {
-        // 演练口子: WEZARD_TEST_ENROLL_DECIDE 指向一个决定文件 ("yes" / "no"), 读到就消费掉;
-        // 生产不设这个环境变量, 走的就是 requestConfirm, 行为不变。
-        const decideFile = process.env.WEZARD_TEST_ENROLL_DECIDE?.trim() || "";
-        if (decideFile) {
-          const decided = new Promise<boolean>((resolve) => {
-            const t0 = Date.now();
-            const tick = (): void => {
-              let v = "";
-              try { v = readFileSync(decideFile, "utf8").trim(); } catch { v = ""; }
-              if (v === "yes" || v === "no") {
-                try { unlinkSync(decideFile); } catch { /* 已不在 */ }
-                resolve(v === "yes");
-                return;
-              }
-              if (Date.now() - t0 > a.timeoutMs) { resolve(false); return; }
-              const t = setTimeout(tick, 200);
-              t.unref?.();
-            };
-            tick();
-          });
-          return { decided };
-        }
-        return requestConfirm({ client: ws.client, principal: a.principal, who: "wezard", title: a.title, body: a.body, timeoutMs: a.timeoutMs });
-      },
-      // 卡面要写「批准后是谁接」: 只做名字预告, 不落记录。
-      receptionPlan: (name) => {
-        const taken = wizards.all().map((w) => w.name).filter(Boolean);
-        const reserved = wizards.classes ? wizards.classes.all().map((c) => c.name) : [];
-        return pickName(extReceptionTagOf(name), taken, reserved);
-      },
-      // 批准时落接待 wizard 记录: 会话 target 在审批人私聊上 (它的审批卡也落私聊), 不预起 pane。
+      // 首次登记时落接待 wizard 记录: 会话 target 在主人私聊上 (它的审批卡也落私聊), 不预起 pane。
       ensureReception: (name, owner) => {
         const target = extReceptionTargetOf(owner, name);
         const prev = wizards.get(target);
@@ -1608,7 +1577,8 @@ const main = async (): Promise<void> => {
     });
     externalPrincipalsNow = () => external.principals();
     for (const [key, handler] of Object.entries(external.routes())) http.register(key, handler);
-    // 重写口令是一条能力: 单独过 daemon 口令闸 (同 /config/set), 不让 socket 上任何进程替调用方换口令。
+    // 登记 (建身份 + 发口令) 与 rotate 都是「一条能力」: 单独过 daemon 口令闸, 不让 socket 上任何进程替调用方登记 / 换口令。
+    http.register("POST /external/enroll", guarded(external.enrollRoute()));
     http.register("POST /external/rotate", guarded(external.rotateRoute()));
     http.register("GET /external/status", guarded(external.statusRoute()));
     external.syncTokens();

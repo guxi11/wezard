@@ -414,7 +414,7 @@ const Models = z.object({
 });
 
 // 外部 agent (CoC) 接入 (docs/evolve/external-gateway.md): 每个调用方一个名字 + 一个接待 wizard。
-// 口令不在这里 (在 <wezard home>/external/<名字>.token, 0600), 配置只决定谁能进、进多少。
+// 口令不在这里 (在 <wezard home>/external/<名字>.token, 0600), 配置只决定谁能进、进多少; 登记免审批 (首连凭 daemon 口令自动登记, 见 external-gateway.md 第 4 步)。
 const ExternalPrincipal = z.object({
   name: z.string().regex(/^[\w.-]+$/, "只许字母数字 _ - .").describe("调用方名字 (账本里的作者 = ext:<名字>, 也是口令文件名)"),
   reception: z.string().min(1).describe("接待 wizard 的实例名: 外部请求只在这一个 wizard 名下开 duty, 它再自己 delegate"),
@@ -425,8 +425,8 @@ const ExternalPrincipal = z.object({
   maxOpen: z.number().int().min(1).default(5).describe("同时未结 (open / need) 的请求上限 (超出 429)"),
 });
 const External = z.object({
-  enabled: z.boolean().default(true).describe("外部接入总开关 (缺省开): 没登记的调用方只能触发登记卡, 所以缺省开不放权; 关 = 所有 /external 路由 403 (口令 / 索引 / 登记表保留)"),
-  principals: z.array(ExternalPrincipal).default([]).describe("允许接入的外部 agent: 名字 / 接待 wizard / 额度"),
+  enabled: z.boolean().default(true).describe("外部接入总开关 (缺省开): daemon 起来后外部调用方首次连接即自动登记 (凭 daemon 口令), 不需要人点卡; 关 = 所有 /external 路由 403 (口令 / 索引 / 登记表保留)"),
+  principals: z.array(ExternalPrincipal).default([]).describe("手写名单 (可选): 平时留空, 走首连自动登记; 写了就压过登记表里的同名项 —— 把某个调用方 enabled 设为 false 即停用它"),
 }).superRefine((v, ctx) => {
   const names = v.principals.map((x) => x.name);
   names.forEach((n, i) => { if (names.indexOf(n) !== i) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["principals", i, "name"], message: "调用方名字重复: " + n }); });
