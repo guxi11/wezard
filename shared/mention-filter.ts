@@ -16,6 +16,11 @@
 //      群成员名里没有点与斜杠。
 //   ④ 「全员」(`@all` / `@everyone` / `@here` / `@所有人`) 也冲着本机器人, 当作艾特了机器人。
 //   ⑤ 围栏代码块 (```…```) 与行内代码 (`…`) 里的 @ 不算 (`@Override`、`@Component` 之类注解)。
+//   ⑥ 企微选中式 @ 的零宽分隔: 渲染成 `@名字` + U+200B (常翻倍) + 人接着打的字 (频道帖 / 评论
+//      实录 `@项目助手​/log`)。JS 的 `\s` 不认 U+200B —— 不归一, 名字会与后面的字黏成一个
+//      token: 人给那个机器人打的 `/log` 让 token 成路径形状, 被 ③ 的资源判据剔掉, 门便以为
+//      没叫任何人而放行 (2026-12-01 三条 `@项目助手​/log` 照此进了 monitor)。归一成空格 =
+//      名字止于零宽处, 后面的字另起一词。
 // 艾特本机器人 = token 以某个机器人名开头, 且其后不是名字字符 (中文紧贴 `@wezard请看` 仍认, `@wezardx` 不认)。
 
 import { nameTokenRe, unlinkTags } from "./session-label.js";
@@ -32,9 +37,12 @@ export const looksLikeResource = (token: string): boolean => /[/\\]/u.test(token
 
 const stripCode = (text: string): string => text.replace(/```[\s\S]*?```/gu, " ").replace(/`[^`\n]*`/gu, " ");
 
+/** 企微选中式 @ 后面的零宽分隔 (⑥): 名字与人在其后打的字之间的 U+200B 一族。 */
+const ZW_SEP = /[\u200b-\u200d\u2060\ufeff]/gu;
+
 /** 正文里每个「像在叫人」的 @token (已去尾标点, 未剔资源)。 */
 const atTokens = (text: string): string[] =>
-  stripCode(text).split(/\s+/u).filter((w) => w && !URL_WORD.test(w)).flatMap((w) =>
+  stripCode(text.replace(ZW_SEP, " ")).split(/\s+/u).filter((w) => w && !URL_WORD.test(w)).flatMap((w) =>
     [...w.matchAll(/@/gu)]
       .filter((m) => !((m.index ?? 0) > 0 && BEFORE_BLOCK.test(w[(m.index ?? 0) - 1] ?? "")))
       .map((m) => (w.slice((m.index ?? 0) + 1).split("@")[0] ?? "").replace(TRAIL_PUNCT, ""))

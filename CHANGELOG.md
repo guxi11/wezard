@@ -5,6 +5,9 @@
 ## [Unreleased]
 
 ### Fixed
+- **频道里 @ 了非 wezard 目标、且后面跟着斜杠命令的消息仍进 monitor (2026-12-01 实录三条 `@项目助手​/log`)** — 企微把选中式 @ 渲染成 `@名字` + 零宽分隔 U+200B (常翻倍) + 人接着打的字; JS 的 `\s` 不认 U+200B, 名字与 `/log` 黏成一个 token, 整体成路径形状被 `looksLikeResource` 当资源剔掉 → 门判「没叫任何人」放行, 落行唤醒 perceptron、host 白答一轮 (daemon.log e9efdfe3 / a3236749 / d9b94f63; 运行中的 daemon 已含 d38c919, 非漏 reload)。`shared/mention-filter.ts` 的 `atTokens` 先把零宽一族 (U+200B–U+200D / U+2060 / U+FEFF) 归一成空格再分词: 名字止于零宽处, 后面的字另起一词 —— 该形态按「艾特别人」丢弃, 正常 @ 本机器人 (零宽后接命令也算) / 无 @ / 喂路径照旧放行。群入站门 (`addressedElsewhere`) 与频道 ingest 门 (`mentionedOthers`) 共用此判据。测试 `tests/mention-filter.test.ts` / `tests/channel-mention-filter.test.ts` (实录字节级复现)。
+
+### Fixed
 - **频道帖 room 里的审批卡发不出去 (40058 chatid 超长), 失败时还被当成人拒绝** — `targetChatId` 把 `topic:<频道>/<帖子>` 剥成 `<频道>/<帖子>` (>64 字符) 直送企微, 回 40058; `channel.ts` 的 topic 分支认不出无前缀的串, 卡从未到人。现在 topic room id 整串保留, 出站补丁按 `channel-posts` 配对表投到该帖的 native 群 chatid (裸 `opk…`, 落盘/reload 后仍在), 配不上对才退问话人私聊 (`lastAsker`); 两者都没有时显式抛错而不是静默丢弃。approval 发卡失败且目标是帖子 room 时, 在帖子评论区留一行「投递失败、未被放行、不是有人拒绝」, 不再把投递失败伪装成审批超时。测试 `tests/channel-topic-card.test.ts`。
 
 ## [3.0.7] - 2026-12-01

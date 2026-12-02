@@ -61,6 +61,12 @@ for (const kind of ["post", "reply"] as const) {
   assert.equal(self.length, 1, kind + ": 结构化 @ 本机器人 → 放行");
   assert.equal(self[0]?.mention, "bot", kind + ": 结构化 @ 本机器人 → mention:bot (直达 host)");
   assert.equal((await run(B, ["请 ${inline_mention:aibOther0001} 看下"], kind)).length, 0, kind + ": 结构化 @ 别的机器人 → 丢弃");
+  // 企微选中式 @ 的真实渲染 (2026-12-01 实录 e9efdfe3 / a3236749 / d9b94f63, 三条都进了 monitor):
+  // `@名字` + U+200B (常翻倍) + 人给那个机器人打的斜杠命令。名字与 `/log` 黏成一个路径形状
+  // token 被资源判据剔掉 → 门以为没叫任何人 → 落行唤醒 monitor。零宽归一后按「艾特别人」丢弃。
+  assert.equal((await run(B, ["@项目助手​/log", "@项目助手​/loh", "@项目助手​​/sync template"], kind)).length, 0,
+    kind + ": 零宽分隔的艾特别人 + 斜杠命令 → 丢弃 (实录形态)");
+  assert.equal((await run(B, ["@weSingapore​/log"], kind)).length, 1, kind + ": 零宽分隔的艾特本机器人 → 放行");
   // 别的 wezard 机器人的回复 (出站收尾 `[✦](…/role?id=…)`) 不是人话 → 不激活任何 wizard。
   assert.equal((await run(B, ["结论 [✦](https://bubble.top/role?id=x&role=chat%3AG%23x)"], kind)).length, 0, kind + ": 其他机器人回复 (wezard link) → 丢弃");
   assert.equal((await run([], ["结论 [✦](https://bubble.top/role?id=x&role=chat%3AG%23x)"], kind)).length, 0, kind + ": 其他机器人回复 → 丢弃 (botNames 未配也拦)");
