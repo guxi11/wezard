@@ -116,8 +116,19 @@ const report = (r: Resp): never | void => {
   die("HTTP " + r.status + ": " + reason);
 };
 
+const COMMANDS = new Set(["enroll", "ask", "wait", "inbox", "ack", "cancel", "status", "rotate"]);
+/** 带值的 flag —— 它的值不是一个子命令 (调用方可以就叫 wait)。 */
+const VALUE_FLAGS = new Set(["--as", "--re", "--thread", "--wait", "--timeout"]);
+
+/** 子命令不必在第一位: `ext --as CoC ask …` 与 `ext ask --as CoC …` 同义 (文档写的是前者)。
+ *  取第一个是子命令、且不是某个带值 flag 的值的词; 一个都没有 = 第一位当子命令 (照旧报用法)。 */
+const splitCommand = (argv: string[]): [string, string[]] => {
+  const i = argv.findIndex((a, k) => COMMANDS.has(a) && !(k > 0 && VALUE_FLAGS.has(argv[k - 1]!)));
+  return i < 0 ? [argv[0] ?? "", []] : [argv[i]!, [...argv.slice(0, i), ...argv.slice(i + 1)]];
+};
+
 const main = async (): Promise<void> => {
-  const [cmd, ...tail] = process.argv.slice(2);
+  const [cmd, tail] = splitCommand(process.argv.slice(2));
   if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
     process.stdout.write([
       "wezard ext <子命令>",
@@ -152,6 +163,14 @@ const main = async (): Promise<void> => {
       die(on.length ? "有多个已启用的调用方, 用 --as <名字> 指定: " + on.map((x) => x.name).join(", ") : "要 --as <名字> 说明是哪个调用方 (还没有已登记 / 启用的)", 2);
     })();
     report(await enrollOnce(want));
+    return;
+  }
+
+  // 诊断面看的是全部调用方: 不需要指定调用方 (一个都没登记时也能问)。
+  if (cmd === "status") {
+    // 同 rotate: 要 daemon 口令。
+    const headers = { [DAEMON_TOKEN_HEADER]: readDaemonToken() };
+    report(await withRetry(() => once("GET", "/external/status", undefined, headers, 20_000)));
     return;
   }
   const name = resolveName(p);
@@ -192,13 +211,6 @@ const main = async (): Promise<void> => {
         await sleep(300);
       }
     }
-  }
-
-  if (cmd === "status") {
-    // 诊断面要 daemon 口令 (同 rotate); 不需要调用方口令 —— 它看的是全部调用方。
-    const headers = { [DAEMON_TOKEN_HEADER]: readDaemonToken() };
-    report(await withRetry(() => once("GET", "/external/status", undefined, headers, 20_000)));
-    return;
   }
 
   if (cmd === "inbox") {

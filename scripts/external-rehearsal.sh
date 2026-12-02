@@ -474,6 +474,8 @@ code12=$(curl -sS --noproxy '*' --unix-socket "$SOCK" -m 30 -o /dev/null -w '%{h
   -X POST -H 'content-type: application/json' -d '{"name":"Neo"}' "http://wezard/external/enroll")
 check "$code12" "403" "⑫ 不带 daemon 口令的 enroll 被拒"
 [ -f "$STATE/external/principals.json" ] && bad "⑫ 被拒的请求也写了登记表" || pass "⑫ 被拒的请求没留痕"
+st12=$(HOME="$H" WEZARD_CONFIG="$CFG" WEZARD_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" status)
+check "$(printf '%s' "$st12" | jget principals.length)" "0" "⑫ 一个调用方都没登记时 ext status 也能问 (回 0 个)"
 
 out12=$(extas Neo ask "第一次连: 在吗" 2>"$T/n12.err")
 rc12=$?
@@ -538,6 +540,11 @@ grep -q "已禁用" "$T/n15.err" && pass "⑫ stderr 写明已禁用" || bad "�
 
 out16=$(HOME="$H" WEZARD_CONFIG="$CFG" WEZARD_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" ask "不点名")
 check "$(printf '%s' "$out16" | jget state)" "open" "⑫ 不带 --as 时按登记表里唯一启用的调用方 (Neo)"
+
+out17=$(HOME="$H" WEZARD_CONFIG="$CFG" WEZARD_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" --as Neo ask "flag 写在子命令前面")
+check "$(printf '%s' "$out17" | jget state)" "open" "⑫ --as 写在子命令前面也行 (文档的写法)"
+st16=$(HOME="$H" WEZARD_CONFIG="$CFG" WEZARD_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" status)
+check "$(printf '%s' "$st16" | jget principals.length)" "2" "⑫ ext status 不需要指定调用方 (Neo + 被停用的 Morpheus)"
 
 echo "-----"
 if [ "$FAIL" -eq 0 ]; then
