@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Added
+- **rolepage 的 duty 看板 (admin 678 经 `.wezard-1`)** — 左栏标题行新增「看板」开关 (与列表 / 图并列, 点亮后主区换成看板, 点卡片跳到那条消息、看板收起)。账本里的一条 duty = 一张卡, 分四列: **已超时 / 开着 / 已完成 / 已取消·passed**; 卡片带题 (开账那行的摘要)、asker → holder、room / 频道、开了多久·静默多久 (已关的: 关账时刻·用时)。顶部时间范围 今天 / 7 天 / 30 天 / 自定义起止, 已关的按「开账或关账落在范围内」收, **开着的无论多久都在**, 开账早于范围起点的标「跨期」; 缺省只看当前 role 相关 (它是 asker 或 holder), 一键切「全部」, 另可按 room / 频道过滤; 每列默认 30 张, 「显示更多」逐页加 (上限 200); 窄屏列横向滑动吸附。数据来自新路由 `GET /api/duties` (`shared/chat-http.ts`, daemon 与独立 svr 共用; 无账本的 svr 回 503), 分列 / 过滤 / 排序是纯函数 `shared/duty-board.ts`, **不新增账本语义、不改 daemon 写路径**。「已超时」口径与 daemon 催办同一套判定 (`shared/room-overdue.ts` 新增稳定谓词 `overdueStateOf`: 下游子件还开着 / 球在人那边 / holder 查无此人都不算; 与 `overdueDue` 的区别是不看已落的提醒行, 所以落过提醒后仍是超时); 阈值经 `WorldFacts.overdueMin` 随快照带给 svr (改 `rooms.overdue.*` 后看板跟着变)。性能: 只载入「有未决 duty 或最近动静够新」的 room (`loadCut`: min(范围起点, now − groupMin) 之前的 room 既出不了已关卡片也改不了超时判定), 冷归档 room 不在 `ids()` 里、从不触发归档恢复, 页脚只报「另有 N 个冷归档 room 未载入」; 看板开着时前端 15s 刷新一次。`dutyFacts` 的摘要抽成 `dutySummary` 供两处共用。测试: `tests/duty-board.test.ts` (分列 / 与催办同口径 / 只催叶子 / 时间范围 / 过滤 / 限条数 / 预筛), `tests/room-view-api.test.ts` 增 `/api/duties` 一节。
+
 ### Fixed
 - **频道帖 room 里的审批卡发不出去 (40058 chatid 超长), 失败时还被当成人拒绝** — `targetChatId` 把 `topic:<频道>/<帖子>` 剥成 `<频道>/<帖子>` (>64 字符) 直送企微, 回 40058; `channel.ts` 的 topic 分支认不出无前缀的串, 卡从未到人。现在 topic room id 整串保留, 出站补丁按 `channel-posts` 配对表投到该帖的 native 群 chatid (裸 `opk…`, 落盘/reload 后仍在), 配不上对才退问话人私聊 (`lastAsker`); 两者都没有时显式抛错而不是静默丢弃。approval 发卡失败且目标是帖子 room 时, 在帖子评论区留一行「投递失败、未被放行、不是有人拒绝」, 不再把投递失败伪装成审批超时。测试 `tests/channel-topic-card.test.ts`。
 

@@ -120,6 +120,8 @@ export interface WorldFacts {
   channels?: ReadonlyArray<{ id: string; name: string; host?: { identity: string; name: string } }>;
   /** 名字表: who.id → 显示名 (wizard 是 uid, 人是 userid)。room 成员只有 id, 名字走这里。 */
   names?: Readonly<Record<string, string>>;
+  /** 催办阈值 (分钟; rooms.overdue.remindMin / groupMin): 看板的「已超时」列与 daemon 催办同口径, svr 靠它与 daemon 对齐。老快照没有 = 60 / 120。 */
+  overdueMin?: { remind: number; group: number };
   /** 这份不是注册表给的, 是「没拿到」的占位 —— 显式信号: 空名册 ≠ 注册表不可达。 */
   absent?: true;
 }

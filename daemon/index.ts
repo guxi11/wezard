@@ -3421,6 +3421,7 @@ const main = async (): Promise<void> => {
         // 已知频道 (没有 room 的绑定频道也要有一个框): 种子, /api/world 再并上 rooms 里归并出的。
         channels: knownChannels(cfg).map((id) => ({ id, name: channelNameOf(cfg, id) || "chat:" + id, ...((h) => (h ? { host: h } : {}))(hostOfChannel(id)) })),
         classes: classes.all().map((c) => ({ id: c.id, name: c.name, role: c.role, workspace: c.workspace })),
+        overdueMin: { remind: cfg.rooms?.overdue?.remindMin ?? 60, group: cfg.rooms?.overdue?.groupMin ?? 120 },
       };
     };
     // 一次采集失败 (某个 pane 的 tmux 抖了一下) 不等于注册表没了: 退回上一份好的,

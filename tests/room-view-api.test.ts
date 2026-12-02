@@ -163,9 +163,25 @@ const run = async (): Promise<void> => {
   const s0 = await get(routes.search, "id=t-ticket&q=");
   assert.deepEqual([s0.rooms.length, s0.members.length, s0.msgs.length], [0, 0, 0]);
 
+  // ── /api/duties: 看板 (已关的 duty 按 who 过滤, 带名字与 room 标签; 无账本的 svr 503) ──
+  const duties = await get(routes.duties, "id=t-ticket&role=alice&who=" + B.id);
+  assert.equal(duties.ok, true);
+  assert.equal(duties.columns.done.total, 1, "bob 只在 alice 派的那条上当 holder");
+  assert.equal(duties.columns.done.cards[0].holderName, "bob");
+  assert.equal(duties.columns.done.cards[0].roomLabel, "群G");
+  assert.equal(duties.columns.open.total + duties.columns.overdue.total, 0, "没有开着的账");
+  assert.equal((await get(routes.duties, "id=t-ticket&who=" + A.id)).columns.done.total, 2, "alice: 人话 duty + 她派出的那条");
+  assert.equal((await get(routes.duties, "id=t-ticket&room=dm:none")).columns.done.total, 0, "room 过滤");
+  assert.equal((await get(routes.duties, "id=t-ticket&since=" + (Date.now() + 86_400_000))).columns.done.total, 0, "范围在未来 → 已关的都不在");
+  const svrDuties = await new Promise<number>((resolve) => {
+    const res = { setHeader() {}, statusCode: 0, end() { resolve((res as { statusCode: number }).statusCode); } } as unknown as ServerResponse;
+    svr.duties({ headers: {} } as IncomingMessage, res, new URL("http://x/?id=t-ticket"));
+  });
+  assert.equal(svrDuties, 503);
+
   // ── 路由表: 旧接口不再存在 ──────────────────────────────────────────
   const table = chatRouteTable(routes);
-  assert.ok(table["GET /api/room"] && table["GET /api/wizard"]);
+  assert.ok(table["GET /api/room"] && table["GET /api/wizard"] && table["GET /api/duties"]);
   assert.equal(table["GET /api/msgs"], undefined, "旧会话列表接口已删");
   assert.equal(table["GET /api/role"], undefined);
   assert.equal(table["GET /api/role-events"], undefined);

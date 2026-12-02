@@ -87,6 +87,7 @@ export const renderChatPage = (): string =>
       <div class="wscroll" id="wscroll"><div class="wmap" id="wmap"></div></div>
     </div>
     <div class="pane" id="pane-plan" hidden><div class="plan-in" id="plan-in"></div></div>
+    <div class="pane" id="pane-board" hidden><div class="board-in" id="board-in"></div></div>
     <footer class="usage" id="ch-usage" hidden></footer>
   </main>
   <aside class="gside" id="gside" hidden aria-label="成员"></aside>

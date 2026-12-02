@@ -11,7 +11,7 @@
 // 一样 —— 名字只是把 uid 换成给人看的写法。
 import {
   holderOf, openDuties, roomHost, sameWho, whoKey,
-  renderMsgLine, roomHash, rowText, type FileRef, type MemberEvent, type JoinVia, type MsgKind, type MsgOrigin, type MsgRow,
+  renderMsgLine, roomHash, rowText, type Duty, type FileRef, type MemberEvent, type JoinVia, type MsgKind, type MsgOrigin, type MsgRow,
   type ReplyStatus, type RenderNames, type RoomKind, type RoomState, type SpeakBasis, type Who,
   isBoundRoom,
 } from "./room.js";
@@ -427,16 +427,21 @@ export const renderRoomRead = (
 };
 
 
+/** 开这条 duty 的那一行的一行摘要 (成员栏 / 看板卡片的「题」)。 */
+export const dutySummary = (s: RoomState, d: Duty): string => {
+  const row = s.byId.get(d.msg);
+  const text = row ? stripMd(rowText(row)) : "";
+  return clipLine(text || (d.kind === "join-req" ? "申请入群" : row?.files?.length ? "📎 " + row.files.map((f) => f.name).join(", ") : ""), 60);
+};
+
 /** duty 的归一化形状 (rolepage 的成员栏「待交代」/ room 头部的待办数)。
  *  holderName / summary 只读展示用: 谁手上、开它的那一行的一行摘要 —— 不进账本, 不改任何语义。 */
 export const dutyFacts = (s: RoomState, n: RenderNames) => openDuties(s).map((d) => {
   const holder = holderOf(s, d);
-  const row = s.byId.get(d.msg);
-  const text = row ? stripMd(rowText(row)) : "";
   return {
     key: d.key, msg: d.msg, seq: d.seq, kind: d.kind, at: d.at,
     asker: d.asker, askerName: n.nameOf(d.asker), holder, holderName: holder ? n.nameOf(holder) : "", slot: d.slot,
-    summary: clipLine(text || (d.kind === "join-req" ? "申请入群" : row?.files?.length ? "📎 " + row.files.map((f) => f.name).join(", ") : ""), 60),
+    summary: dutySummary(s, d),
     ...(d.last ? { last: d.last } : {}),
   };
 });
