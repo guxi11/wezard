@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Added
+- **rolepage 的 duty 看板 (admin 678 经 `.wezard-1`)** — 左栏标题行新增「看板」开关 (与列表 / 图并列, 点亮后主区换成看板, 点卡片跳到那条消息、看板收起)。账本里的一条 duty = 一张卡, 分四列: **已超时 / 开着 / 已完成 / 已取消·passed**; 卡片带题 (开账那行的摘要)、asker → holder、room / 频道、开了多久·静默多久 (已关的: 关账时刻·用时)。顶部时间范围 今天 / 7 天 / 30 天 / 自定义起止, 已关的按「开账或关账落在范围内」收, **开着的无论多久都在**, 开账早于范围起点的标「跨期」; 缺省只看当前 role 相关 (它是 asker 或 holder), 一键切「全部」, 另可按 room / 频道过滤; 每列默认 30 张, 「显示更多」逐页加 (上限 200); 窄屏列横向滑动吸附。数据来自新路由 `GET /api/duties` (`shared/chat-http.ts`, daemon 与独立 svr 共用; 无账本的 svr 回 503), 分列 / 过滤 / 排序是纯函数 `shared/duty-board.ts`, **不新增账本语义、不改 daemon 写路径**。「已超时」口径与 daemon 催办同一套判定 (`shared/room-overdue.ts` 新增稳定谓词 `overdueStateOf`: 下游子件还开着 / 球在人那边 / holder 查无此人都不算; 与 `overdueDue` 的区别是不看已落的提醒行, 所以落过提醒后仍是超时); 阈值经 `WorldFacts.overdueMin` 随快照带给 svr (改 `rooms.overdue.*` 后看板跟着变)。性能: 只载入「有未决 duty 或最近动静够新」的 room (`loadCut`: min(范围起点, now − groupMin) 之前的 room 既出不了已关卡片也改不了超时判定), 冷归档 room 不在 `ids()` 里、从不触发归档恢复, 页脚只报「另有 N 个冷归档 room 未载入」; 看板开着时前端 15s 刷新一次。`dutyFacts` 的摘要抽成 `dutySummary` 供两处共用。测试: `tests/duty-board.test.ts` (分列 / 与催办同口径 / 只催叶子 / 时间范围 / 过滤 / 限条数 / 预筛), `tests/room-view-api.test.ts` 增 `/api/duties` 一节。
+
 ### Fixed
 - **频道里 @ 了非 wezard 目标、且后面跟着斜杠命令的消息仍进 monitor (2026-12-01 实录三条 `@项目助手​/log`)** — 企微把选中式 @ 渲染成 `@名字` + 零宽分隔 U+200B (常翻倍) + 人接着打的字; JS 的 `\s` 不认 U+200B, 名字与 `/log` 黏成一个 token, 整体成路径形状被 `looksLikeResource` 当资源剔掉 → 门判「没叫任何人」放行, 落行唤醒 perceptron、host 白答一轮 (daemon.log e9efdfe3 / a3236749 / d9b94f63; 运行中的 daemon 已含 d38c919, 非漏 reload)。`shared/mention-filter.ts` 的 `atTokens` 先把零宽一族 (U+200B–U+200D / U+2060 / U+FEFF) 归一成空格再分词: 名字止于零宽处, 后面的字另起一词 —— 该形态按「艾特别人」丢弃, 正常 @ 本机器人 (零宽后接命令也算) / 无 @ / 喂路径照旧放行。群入站门 (`addressedElsewhere`) 与频道 ingest 门 (`mentionedOthers`) 共用此判据。测试 `tests/mention-filter.test.ts` / `tests/channel-mention-filter.test.ts` (实录字节级复现)。
 

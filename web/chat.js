@@ -1257,17 +1257,20 @@
       items: WINS.map(function (w) { return { v: String(w[0]), on: w[0] === WIN, html: '<span class="id">' + w[1] + '</span>' }; }),
     });
   };
+  var BOARD_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="3.2" height="10" rx="1"/><rect x="6.4" y="3" width="3.2" height="6.5" rx="1"/><rect x="10.8" y="3" width="3.2" height="8.2" rx="1"/></svg>';
   var sideTools = function () {
     var graph = S.view === 'graph';
     return winSelect() +
       '<button class="vt" data-side="' + (graph ? 'list' : 'graph') + '" title="' + (graph ? '换成聊天列表' : '换成关系图') + '">' +
-      (graph ? LIST_SVG + '列表' : TREE_SVG + '图') + '</button>';
+      (graph ? LIST_SVG + '列表' : TREE_SVG + '图') + '</button>' +
+      '<button class="vt' + (S.pane === 'board' ? ' on' : '') + '" data-board="1" title="duty 看板: 按状态与时间范围看每一条账 (开着 / 已超时 / 已完成 / 已取消)">' + BOARD_SVG + '看板</button>';
   };
   var sideHead = function (label) {
     return '<div class="convs-h"><h2><span>' + esc(label) + '</span>' + sideTools() + '</h2></div>';
   };
   var bindHead = function () {
     convsEl.querySelectorAll('[data-side]').forEach(function (b) { b.onclick = function () { setSide(b.getAttribute('data-side')); }; });
+    convsEl.querySelectorAll('[data-board]').forEach(function (b) { b.onclick = function () { setReading(true); setPane(S.pane === 'board' ? 'msgs' : 'board'); }; });
     bindDropdown(convsEl, 'win', function (v) {
       WIN = +v;
       try { localStorage.setItem(WIN_KEY, String(WIN)); } catch (e) { /* 隐私模式 */ }
@@ -1453,7 +1456,7 @@
   // </group-break>
   var renderGraphSide = function () {
     if (!gside) return;
-    if (!D.roomId || S.pane === 'plan' || !(D.members || []).length) { gside.hidden = true; gside.innerHTML = ''; S.gsSheet = false; gside.classList.remove('sheet'); return; }
+    if (!D.roomId || S.pane === 'plan' || S.pane === 'board' || !(D.members || []).length) { gside.hidden = true; gside.innerHTML = ''; S.gsSheet = false; gside.classList.remove('sheet'); return; }
     gside.hidden = false;
     var duties = D.duties || [], byHolder = {};
     duties.forEach(function (d) { if (d.holder) (byHolder[d.holder.kind + ':' + d.holder.id] = byHolder[d.holder.kind + ':' + d.holder.id] || []).push(d); });
@@ -1816,16 +1819,180 @@
     S.pane = 'msgs';
     thread.hidden = false;
     if (planEl && planEl.parentNode) planEl.parentNode.hidden = true;
+    if (boardEl && boardEl.parentNode) boardEl.parentNode.hidden = true;
     if (taskDetail && taskDetail.classList.contains('on')) hideTaskDetail();
   };
   var setPane = function (v) {
-    if (v === 'plan') {
-      S.pane = 'plan'; thread.hidden = true;
-      if (planEl && planEl.parentNode) planEl.parentNode.hidden = false;
+    if (v === 'plan' || v === 'board') {
+      S.pane = v; thread.hidden = true;
+      if (planEl && planEl.parentNode) planEl.parentNode.hidden = v !== 'plan';
+      if (boardEl && boardEl.parentNode) boardEl.parentNode.hidden = v !== 'board';
     } else resetPane();
-    if (D.roomId && S.pane !== 'plan') renderRoom(); else renderWizard(true);
+    if (S.pane === 'board') renderBoardPane();
+    else if (D.roomId && S.pane !== 'plan') renderRoom(); else renderWizard(true);
+    renderSide();   // 侧栏标题行的「看板」开关跟着亮灭
   };
   if (planEl) planEl.parentNode.hidden = true;
+  var boardEl = $('#board-in');
+  if (boardEl) boardEl.parentNode.hidden = true;
+
+  // ══ duty 看板 ═════════════════════════════════════════════════════
+  // 房账本里的 duty 分四列 (已超时 / 开着 / 已完成 / 已取消·passed): 一张卡 = 一条 duty, 不新增任何账本语义。
+  // 数据 /api/duties (服务端 shared/duty-board.ts 分列; 「已超时」与 daemon 催办同口径); 前端只管范围 / 过滤控件与绘制。
+  // 时间范围按「开账或关账落在范围内」收已关的; 开着的 (含超时) 无论多久都在, 开账早于范围起点的标「跨期」。
+  // 范围缺省只看当前 role 相关 (它是 asker 或 holder), 一键切「全部」。冷归档 room 服务端不载入, 页脚只报个数。
+  var BD_KEY = 'wezard.role.boardRange';
+  var BD_REFRESH_MS = 15000;
+  var BD_DAY = 86400000;
+  var BD_RANGES = [['today', '今天'], ['7d', '7 天'], ['30d', '30 天'], ['custom', '自定义']];
+  var BD_COLS = [
+    ['overdue', '已超时', '开着, 且距最后一次活动超过催办阈值 (与 daemon 的催办同口径)'],
+    ['open', '开着', '开着, 没到超时'],
+    ['done', '已完成', '处理人以 done 关账'],
+    ['dropped', '已取消 / passed', '处理人以 canceled / passed 关账 (没做, 不算交付)'],
+  ];
+  var BD_CLOSE = { canceled: '已取消', passed: 'passed', done: '已完成' };
+  var B = { who: '', range: '7d', from: '', to: '', scope: 'role', room: '', channel: '', limit: 30, data: null, err: '', loading: false, gen: 0, at: 0 };
+  try { var bdSaved = localStorage.getItem(BD_KEY); if (bdSaved && BD_RANGES.some(function (x) { return x[0] === bdSaved && x[0] !== 'custom'; })) B.range = bdSaved; } catch (e) { /* 隐私模式 */ }
+  var bdSpan = function () {
+    var now = srvNow(), d0 = new Date(now);
+    d0.setHours(0, 0, 0, 0);
+    if (B.range === 'today') return { since: d0.getTime(), until: 0 };
+    if (B.range === '7d') return { since: now - 7 * BD_DAY, until: 0 };
+    if (B.range === '30d') return { since: now - 30 * BD_DAY, until: 0 };
+    var f = B.from ? new Date(B.from + 'T00:00:00').getTime() : 0;
+    var t = B.to ? new Date(B.to + 'T00:00:00').getTime() + BD_DAY : 0;
+    return { since: f || 0, until: t || 0 };
+  };
+  // 当前 role 的账本身份: wizard = uid, 人 = human:<id>; 认不出 (名册还没到) 就没有「仅我相关」。
+  var bdWho = function () { return D.uid || (/^human:/.test(D.role || '') ? D.role : ''); };
+  var bdDur = function (ms) {
+    var m = Math.floor(Math.max(0, ms) / 60000);
+    if (m < 1) return '不到 1 分钟';
+    if (m < 60) return m + ' 分钟';
+    if (m < 1440) return Math.floor(m / 60) + ' 小时';
+    return Math.floor(m / 1440) + ' 天' + (Math.floor((m % 1440) / 60) ? ' ' + Math.floor((m % 1440) / 60) + ' 小时' : '');
+  };
+  var loadBoard = function (quiet) {
+    var sp = bdSpan(), gen = ++B.gen, who = B.scope === 'role' ? bdWho() : '';
+    B.at = Date.now(); B.who = who;
+    if (!quiet) { B.loading = true; paintBoard(); }
+    return api('api/duties', { since: sp.since || '', until: sp.until || '', who: who, room: B.room, channel: B.channel, limit: B.limit }).then(function (r) {
+      if (gen !== B.gen) return;
+      B.loading = false;
+      if (r && r.ok) { B.data = r; B.err = ''; } else { B.data = null; B.err = (r && r.error) || '看板加载失败'; }
+      paintBoard();
+    }).catch(function () { if (gen === B.gen) { B.loading = false; B.err = '看板加载失败 (网络)'; paintBoard(); } });
+  };
+  var bdCard = function (c, now) {
+    var who = esc(safeName(c.askerName || '?')) + ' <span class="bd-arr">→</span> ' + esc(safeName(c.holderName || '?'));
+    var when = c.closedAt
+      ? (c.column === 'done' ? '✓ ' : '✕ ') + esc((BD_CLOSE[c.closeStatus] || c.closeStatus || '') + ' ' + fmtDay(c.closedAt)) + ' · 用时 ' + esc(bdDur(c.closedAt - c.openedAt))
+      : '开了 ' + esc(bdDur(now - c.openedAt)) + (c.idleMs >= 60000 ? ' · 静默 ' + esc(bdDur(c.idleMs)) : '');
+    var tip = '#' + c.seq + ' · ' + (DUTY_KIND[c.kind] || c.kind) + ' · 开于 ' + fmtDay(c.openedAt) + ' · ' + c.roomLabel + ' · 点击跳到这条消息';
+    return '<button type="button" class="bd-card ' + c.column + '" data-room="' + esc(c.room) + '" data-msg="' + esc(c.msg) + '" title="' + esc(tip) + '">' +
+      '<span class="bd-t">' + (esc(c.summary) || '<i>(无正文)</i>') + '</span>' +
+      '<span class="bd-who">' + who + '<span class="bd-kind">' + esc(DUTY_KIND[c.kind] || c.kind) + '</span></span>' +
+      '<span class="bd-meta"><span class="rv-chip">' + esc(c.roomLabel) + '</span>' +
+      (c.channel ? '<span class="rv-chip go">' + esc(c.channel.name) + '</span>' : '') +
+      (c.carried ? '<span class="rv-chip warn" title="开账早于所选时间范围, 只因还开着才在 (开着的账不受时间范围约束)">跨期</span>' : '') +
+      '<span class="bd-age' + (c.column === 'overdue' ? ' bad' : '') + '">' + when + '</span></span></button>';
+  };
+  var bdBar = function () {
+    var segs = '<span class="bd-seg" role="group" aria-label="时间范围">' + BD_RANGES.map(function (x) {
+      return '<button type="button" data-bd-range="' + x[0] + '"' + (B.range === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>';
+    }).join('') + '</span>';
+    var custom = B.range === 'custom'
+      ? '<span class="bd-dates"><input type="date" id="bd-from" value="' + esc(B.from) + '" aria-label="起"> – <input type="date" id="bd-to" value="' + esc(B.to) + '" aria-label="止"></span>' : '';
+    var me = bdWho();
+    var scope = me ? '<span class="bd-seg" role="group" aria-label="范围">' +
+      '<button type="button" data-bd-scope="role"' + (B.scope === 'role' ? ' class="on"' : '') + ' title="只看 ' + esc(roleNodeName()) + ' 当 asker 或 holder 的账">仅 ' + esc(roleNodeName()) + '</button>' +
+      '<button type="button" data-bd-scope="all"' + (B.scope === 'all' ? ' class="on"' : '') + '>全部</button></span>' : '';
+    var sp = bdSpan(), rooms = (W.rooms || []).filter(function (r) { return r.openDuties > 0 || !sp.since || (r.last && r.last.at >= sp.since); })
+      .sort(function (a, b) { return (b.last ? b.last.at : 0) - (a.last ? a.last.at : 0); }).slice(0, 80);
+    if (B.room && !rooms.some(function (r) { return r.id === B.room; })) { var cur = roomById(B.room); if (cur) rooms.unshift(cur); }
+    var roomDd = dropdown('bdroom', {
+      ic: '💬', title: '只看一个 room 里的账', label: B.room ? (roomTitle(roomById(B.room)) || B.room) : '全部 room',
+      items: [{ v: '', on: !B.room, html: '<span class="id">全部 room</span>' }].concat(rooms.map(function (r) {
+        return { v: r.id, on: r.id === B.room, html: '<span class="id">' + esc(roomTitle(r)) + '</span>' + (r.openDuties ? '<span class="n">' + r.openDuties + ' 开</span>' : '') };
+      })),
+    });
+    var chs = (W.channels || []);
+    var chDd = chs.length ? dropdown('bdch', {
+      ic: '📣', title: '只看一个频道名下 (帖子 room) 的账', label: B.channel ? ((chs.filter(function (c) { return c.id === B.channel; })[0] || {}).name || B.channel) : '全部频道',
+      items: [{ v: '', on: !B.channel, html: '<span class="id">全部频道</span>' }].concat(chs.map(function (c) {
+        return { v: c.id, on: c.id === B.channel, html: '<span class="id">' + esc(c.name || c.id) + '</span>' };
+      })),
+    }) : '';
+    return '<div class="bd-bar">' + segs + custom + scope + roomDd + chDd + '</div>';
+  };
+  var paintBoard = function () {
+    if (!boardEl || S.pane !== 'board') return;
+    var d = B.data, now = srvNow();
+    var body;
+    if (B.err) body = '<div class="rv-note">' + esc(B.err) + '</div>';
+    else if (!d) body = LOADING_HTML;
+    else {
+      var cols = BD_COLS.map(function (c) {
+        var v = d.columns[c[0]] || { total: 0, cards: [] };
+        var more = v.total > v.cards.length ? '<button type="button" class="rv-older bd-more" data-bd-more="1">显示更多 (还有 ' + (v.total - v.cards.length) + ')</button>' : '';
+        return '<section class="bd-col ' + c[0] + '"><h3 title="' + esc(c[2]) + '"><span>' + c[1] + '</span><b>' + v.total + '</b></h3>' +
+          '<div class="bd-cards">' + (v.cards.length ? v.cards.map(function (x) { return bdCard(x, now); }).join('') : '<div class="bd-none">没有</div>') + more + '</div></section>';
+      }).join('');
+      var foot = '<div class="bd-foot">已载入 ' + d.loaded + ' 个 room' + (d.archived ? ' · 另有 ' + d.archived + ' 个冷归档 room 未载入 (其中的账已不在看板里)' : '') +
+        (B.loading ? ' · 刷新中…' : '') + '</div>';
+      body = '<div class="bd-cols">' + cols + '</div>' + foot;
+    }
+    var html = bdBar() + body;
+    if (boardEl._html === html) return;
+    // 重画会蹭掉滚动: 外层与每一列各记一份, 画完补回。
+    var tops = Array.prototype.map.call(boardEl.querySelectorAll('.bd-cards'), function (e) { return e.scrollTop; });
+    var top = boardEl.scrollTop;
+    boardEl._html = html;
+    boardEl.innerHTML = html;
+    boardEl.scrollTop = top;
+    Array.prototype.forEach.call(boardEl.querySelectorAll('.bd-cards'), function (e, i) { if (tops[i]) e.scrollTop = tops[i]; });
+    bindBoard();
+  };
+  var bdRefetch = function () { B.limit = 30; B.data = null; boardEl._html = ''; loadBoard(); };
+  var bindBoard = function () {
+    boardEl.querySelectorAll('[data-bd-range]').forEach(function (b) {
+      b.onclick = function () {
+        B.range = b.getAttribute('data-bd-range');
+        if (B.range === 'custom' && !B.from && !B.to) {
+          var t = new Date(srvNow()), p = function (n) { return n < 10 ? '0' + n : '' + n; };
+          B.to = t.getFullYear() + '-' + p(t.getMonth() + 1) + '-' + p(t.getDate());
+          var f = new Date(srvNow() - 6 * BD_DAY); B.from = f.getFullYear() + '-' + p(f.getMonth() + 1) + '-' + p(f.getDate());
+        }
+        if (B.range !== 'custom') { try { localStorage.setItem(BD_KEY, B.range); } catch (e) { /* 隐私模式 */ } }
+        bdRefetch();
+      };
+    });
+    var fi = $('#bd-from'), ti = $('#bd-to');
+    if (fi) fi.onchange = function () { B.from = fi.value; bdRefetch(); };
+    if (ti) ti.onchange = function () { B.to = ti.value; bdRefetch(); };
+    boardEl.querySelectorAll('[data-bd-scope]').forEach(function (b) { b.onclick = function () { B.scope = b.getAttribute('data-bd-scope'); bdRefetch(); }; });
+    bindDropdown(boardEl, 'bdroom', function (v) { B.room = v; bdRefetch(); });
+    bindDropdown(boardEl, 'bdch', function (v) { B.channel = v; bdRefetch(); });
+    boardEl.querySelectorAll('.bd-more').forEach(function (b) { b.onclick = function () { B.limit += 30; loadBoard(true); }; });
+    boardEl.querySelectorAll('.bd-card').forEach(function (b) {
+      b.onclick = function () { jumpRow({ id: b.getAttribute('data-msg'), room: b.getAttribute('data-room') }); };
+    });
+  };
+  var renderBoardPane = function () {
+    var me = B.scope === 'role' && bdWho();
+    header('<span class="rv-lb">📋</span> duty 看板',
+      me ? esc(roleNodeName()) + ' 相关的账' : '全部 room 的账',
+      '<button class="rv-act" id="rv-back">‹ 对话</button>');
+    rolebar();
+    renderGraphSide();
+    renderUsage();
+    paintBoard();
+    // 名片 (D.uid) 比第一次取数晚到: 当事人变了就按新的取, 不拿「全部」冒充「仅我相关」。
+    if ((B.scope === 'role' ? bdWho() : '') !== B.who) bdRefetch();
+    else if (!B.data && !B.loading) loadBoard();
+    else if (Date.now() - B.at > BD_REFRESH_MS) loadBoard(true);
+  };
 
   // ══ 日程视图 ═══════════════════════════════════════════════════════
   // 定时任务与 plans 提供各自 owner 的只读状态。
@@ -2261,6 +2428,7 @@
     setFavicon(w.label);
   };
   var renderRoom = function () {
+    if (S.pane === 'board') return renderBoardPane();
     if (S.pane === 'plan') return renderWizard(true);   // 日程是 role 的另一面: 选中着 room 也照样画它
     var r = D.room || { id: D.roomId, kind: 'wecom-group', members: [], openDuties: 0 };
     var label = roomTitle(r);
@@ -2280,6 +2448,7 @@
   };
   var LOADING_HTML = '<div class="rv-none rv-loading">加载中…</div>';
   var renderWizard = function (skipBody) {
+    if (S.pane === 'board') return renderBoardPane();
     var w = D.wizard || { name: D.role, label: '🧙' };
     var plan = S.pane === 'plan';
     // 顶栏只有标题与视角切换: 模型 / 在线 / 职责都属于这个 role, 在左上名片 (模型在底部用量条上)。
@@ -2860,6 +3029,7 @@
   }
   var tick = function () {
     if (document.hidden || Date.now() - scrollAt < 1200) return;
+    if (S.pane === 'board') { if (Date.now() - (B.at || 0) > BD_REFRESH_MS || (B.scope === 'role' ? bdWho() : '') !== B.who) renderBoardPane(); return; }
     if (D.mode === 'room') loadRoom(D.roomId, Math.max(60, D.msgs.length), false, true);
     else if (D.mode === 'wizard' && !S.wizBusy) loadWizard(D.role, true, true);
   };

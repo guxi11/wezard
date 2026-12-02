@@ -107,7 +107,7 @@ export const buildClosedDone = (states: Iterable<RoomState>): ((msg: string) => 
 
 /** 球在别处: 催 holder 没有意义 (它在等别人)。"human" = 那句 need 在人名下开的账还开着 (人那条自己会到 groupMs 在群里报一行,
  *  holder 不再重复报); "wizard" = 在等同伴 (need 对 wizard 提问者 / 前置 after 未满足) —— 这一类只抑制 remind, group 照旧。 */
-const ballElsewhere = (s: RoomState, d: Duty, holder: Who, closedDone: (msg: string) => boolean): "human" | "wizard" | false => {
+export const ballElsewhere = (s: RoomState, d: Duty, holder: Who, closedDone: (msg: string) => boolean): "human" | "wizard" | false => {
   if (d.after?.length && !afterSatisfied(d.after, closedDone)) return "wizard"; // 前置没满足: holder 还没轮到
   if (d.last?.status !== "need") return false;
   const row = s.msgs.find((r) => r.seq === d.last!.seq);
@@ -172,3 +172,25 @@ export const overdueDue = (
     if (o.groupMs > 0 && idleMs >= groupAt && delivered && !given) hits.push({ duty, holder, level: "group", idleMs, ...(exhausted ? { exhausted: true, reminds: n } : {}) });
     return hits;
   });
+
+/** 看板的「已超时」口径: 与 `overdueDue` 同一套 holder / 子件 / 球在别处判定, 但不看已落的提醒行 ——
+ *  `overdueDue` 是「这一刻该不该落一行」(落过就不再命中), 看板要的是「这条账此刻是不是超时状态」, 所以单独一个稳定谓词。
+ *  阈值: wizard 名下过 remindMs (球在同伴手里时只认 groupMs); 人名下过 groupMs; 子件还开着 / 球在人那边 / 没有可催的 holder = 不超时。
+ *  退避与连催上限不进来 (那是「要不要再催一次」, 不是「超没超时」)。idleMs = 距最后一次活动多久 (无 holder 时从开账算)。 */
+export const overdueStateOf = (
+  s: RoomState, duty: Duty, now: number, o: OverdueThresholds, known: (uid: string) => boolean = () => true,
+  descendantActivity: DescendantActivity = () => 0, openChild: OpenChildDuties = () => false,
+  closedDone: (msg: string) => boolean = () => true,
+): { overdue: boolean; idleMs: number } => {
+  const holder = holderOf(s, duty);
+  if (duty.kind === "join-req" || !holder || !s.members.has(whoKey(holder))) return { overdue: false, idleMs: now - duty.at };
+  const idleMs = now - lastActivity(s, duty, holder, descendantActivity);
+  const past = (ms: number): boolean => ms > 0 && idleMs >= ms;
+  if (holder.kind === "human") {
+    return { overdue: !(duty.asker.kind === "wizard" && !s.members.has(whoKey(duty.asker))) && past(o.groupMs), idleMs };
+  }
+  if (holder.kind !== "wizard" || !known(holder.id) || openChild(duty.msg)) return { overdue: false, idleMs };
+  const ball = ballElsewhere(s, duty, holder, closedDone);
+  if (ball === "human") return { overdue: false, idleMs };
+  return { overdue: past(o.groupMs) || (ball === false && past(o.remindMs)), idleMs };
+};

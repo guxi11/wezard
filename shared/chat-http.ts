@@ -13,6 +13,7 @@
 //   GET /api/tool         → 一次工具调用的展开正文 —— 过程框的第二级, 展开时才取
 //   GET /api/charter      → 一个 wizard 出生时被压进系统提示的宪章
 //   GET /api/search       → ⌘K: 搜 room 名 / 成员 / 消息正文 (账本全量)
+//   GET /api/duties       → 看板: duty 分四列 (超时 / 开着 / 完成 / 取消·passed), 带时间范围与当事人 / room / 频道过滤
 //
 // 资源路由不校验 ?id= —— 它们是纯静态前端代码, 不含任何会话数据。
 //
@@ -35,6 +36,7 @@ import { renderToolBody } from "./detail-render.js";
 import { streamPage } from "./stream-page.js";
 import { isInjection, noteRow, renderTurnBox, roomDeco, spokenTurn, wireMsg, withNotes, wizardStream } from "./role-render.js";
 import { searchRooms } from "./room-search.js";
+import { buildDutyBoard, loadCut, roomWorthLoading, whoOfRef } from "./duty-board.js";
 import { chatScript, chatStyles, chatVendor, renderChatPage } from "./chat-render.js";
 import type { Asset } from "./web-assets.js";
 import type { DetailRecord, DetailStore, TurnDetailRecord } from "./detail-store.js";
@@ -67,6 +69,7 @@ export interface ChatRoutes {
   tool: SimpleHandler;
   charter: SimpleHandler;
   search: SimpleHandler;
+  duties: SimpleHandler;
 }
 
 /** 注册表侧的事实 (wizard 身份 / 家谱 / plans / 日程 / room 快照) —— 只有 daemon 给得出。
@@ -533,7 +536,36 @@ export const createChatRoutes = (store: DetailStore, facts?: WorldFactsProvider,
     });
   });
 
-  return { page, styles: asset(chatStyles), script: asset(chatScript), vendor: asset(chatVendor), world, room, wizard, turn, tool, charter, search };
+  /** 看板: 房账本里的 duty 分四列 (超时 / 开着 / 完成 / 取消·passed), 按时间范围与当事人 / room / 频道收。
+   *  只读已载入的 room: 先用快照的轻状态预筛 (loadCut), 冷归档 room 不在 ids() 里、也不会被 get 恢复。 */
+  const duties: SimpleHandler = withTicket((ticket, url, res) => {
+    const ledger = liveRooms(ticket);
+    if (!ledger) { json(res, 503, { ok: false, error: "这个部署没有 room 账本 (只在 daemon 侧可读)" }); return; }
+    const num = (k: string): number | undefined => { const v = url.searchParams.get(k); return v !== null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined; };
+    void getFacts(ticket).then((f) => {
+      const now = Date.now();
+      const since = num("since") ?? 0, until = num("until");
+      const thresholds = { remindMs: (f.overdueMin?.remind ?? 60) * 60_000, groupMs: (f.overdueMin?.group ?? 120) * 60_000 };
+      const cut = loadCut(since, now, thresholds.groupMs);
+      const snap = new Map((f.rooms ?? []).map((r) => [r.id, r] as const));
+      // 快照里没有的 room (快照比账本旧) 照载: 宁可多读一个, 不漏一条账。
+      const ids = ledger.ids().filter((id) => { const r = snap.get(id); return !r || roomWorthLoading(r, cut); });
+      const states = ids.flatMap((id) => { try { const s = ledger.get(id); return s ? [s] : []; } catch { return []; } });
+      const n = namesOf(f);
+      const ch = chFrom(f);
+      const uids = new Set(f.wizards.flatMap((w) => (w.uid ? [w.uid] : [])));
+      const who = whoOfRef(url.searchParams.get("who") ?? "");
+      const board = buildDutyBoard(states, {
+        since, ...(until !== undefined ? { until } : {}), ...(who ? { who } : {}),
+        ...(url.searchParams.get("room") ? { room: url.searchParams.get("room")! } : {}),
+        ...(url.searchParams.get("channel") ? { channel: url.searchParams.get("channel")! } : {}),
+        ...(num("limit") !== undefined ? { limit: num("limit")! } : {}),
+      }, { names: n, now, thresholds, known: (uid) => uids.has(uid) || !!f.names?.[uid], channelOf: ch, channelName: (id) => n.roomLabel("chat:" + id) });
+      json(res, 200, { ok: true, at: now, ...board, loaded: states.length, archived: (ledger.archived?.() ?? []).length });
+    });
+  });
+
+  return { page, styles: asset(chatStyles), script: asset(chatScript), vendor: asset(chatVendor), world, room, wizard, turn, tool, charter, search, duties };
 };
 
 /** Path → handler map; the daemon registers each, svr dispatches through it. */
@@ -549,10 +581,11 @@ export const chatRouteTable = (routes: ChatRoutes): Record<string, SimpleHandler
   "GET /api/tool": routes.tool,
   "GET /api/charter": routes.charter,
   "GET /api/search": routes.search,
+  "GET /api/duties": routes.duties,
 });
 
 /** Route keys, single-sourced so the daemon's registration can't drift. */
 export const CHAT_ROUTE_KEYS = [
   "GET /role", "GET /chat/app.css", "GET /chat/app.js", "GET /chat/vendor.js",
-  "GET /api/world", "GET /api/room", "GET /api/wizard", "GET /api/turn", "GET /api/tool", "GET /api/charter", "GET /api/search",
+  "GET /api/world", "GET /api/room", "GET /api/wizard", "GET /api/turn", "GET /api/tool", "GET /api/charter", "GET /api/search", "GET /api/duties",
 ] as const;

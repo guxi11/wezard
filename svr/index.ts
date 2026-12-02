@@ -161,6 +161,8 @@ const mergeFacts = (fresh: readonly FactsPush[]): WorldFacts => {
     // room 快照按 id 去重: 同一个 room 只可能由它所在的那台机器推出来。
     ...(fresh.some((p) => p.facts.rooms?.length) ? { rooms: uniq(fresh.flatMap((p) => [...(p.facts.rooms ?? [])]), (r) => r.id) } : {}),
     ...(fresh.some((p) => p.facts.names) ? { names: Object.assign({}, ...fresh.map((p) => p.facts.names ?? {})) } : {}),
+    // 催办阈值: 看板的「已超时」口径; 多台 daemon 合并时取最后一台的 (票据带 src 时本来就只有一份)。
+    ...(fresh.some((p) => p.facts.overdueMin) ? { overdueMin: fresh.flatMap((p) => (p.facts.overdueMin ? [p.facts.overdueMin] : [])).at(-1)! } : {}),
     ...(fresh.some((p) => p.facts.classes?.length) ? { classes: uniq(fresh.flatMap((p) => [...(p.facts.classes ?? [])]), (c) => c.id) } : {}),
   };
 };
