@@ -2,6 +2,8 @@
 
 状态: 人已拍板 (2026-11-25, 群消息 ea7cafaf.188), lead = KateTaylor。复核全文见 adhoc:081262d5 的 eda63820.2。
 
+**当前口径 = 第 4 步 (人 2026-12-02 改口径: 首连免审批)**: `wezard start` 之后外部调用方即可连接 —— 不手工 enroll、不点卡; 接待 wizard 经它自己的 adhoc room 上 rolepage。下文「模型 / 接口 / 配置与口令 / CLI / CoC 侧调用约定」五节已按第 4 步改写; 第 3 步 (首连审批登记) 只作历史记录。
+
 ## 背景与已定口径
 
 外部 agent「CoC」是大圆平台上建、绑本机 wecom-bridge 的 agent。bridge 收到大圆任务后在本机以 bypassPermissions 起一个短命 CLI 会话 (run), 方向只有大圆 → 本机, 没有推送。CoC 要找 wizard 办事, 只能在自己的 run 里调本机接口; 答案要么同一 run 里等到, 要么大圆下一轮续接时取回。
@@ -40,7 +42,7 @@
 
 ## 接口 (只挂在控制面 socket 上; TCP 视图端口按现有规则一律 410)
 
-鉴权头: `x-wezard-ext: <名字>` + `x-wezard-ext-token: <口令>`, 用常数时间比较。总开关关 / 还没登记 / 被禁用 / 口令不对 → 403, 正文写明原因。**只有 `POST /external/enroll` 不要口令** —— 它就是「第一次连上来要人批」那一步; socket 上任何进程都能打它, 所以有全机待决上限与拒后冷却。这些路由不读 pane / session 身份头, 也不接受 wizard 的 daemon-token 代替。
+鉴权头: `x-wezard-ext: <名字>` + `x-wezard-ext-token: <口令>`, 用常数时间比较。总开关关 / 还没登记 / 被禁用 / 口令不对 → 403, 正文写明原因。**`/external` 下没有无鉴权路由**: `POST /external/enroll` 认 daemon 口令 (`x-wezard-token`, 即控制面的 `guarded` 闸), `rotate` / `status` 同 (第 4 步)。这些路由不读 pane / session 身份头, 也不接受 wizard 的 daemon-token 代替调用方口令 —— daemon 口令只在登记那一步用 (它是「本机这个用户」的凭据), 之后每个调用方用自己的口令。
 
 | 路由 | 请求 | 回包 |
 | --- | --- | --- |
@@ -49,7 +51,7 @@
 | GET /external/inbox | `?all=1` 可选 | 本调用方全部「非 open 且未送达」的请求 (`all` 时含 open 与已送达, 最多最近 50 条): `[{ req, state, answer?, askedAt, answeredAt?, re? }]` |
 | POST /external/ack | `{ req: string[] }` | 只认自己的、非 open 的; 回 `{ ok, acked: [...] }` |
 | POST /external/cancel | `{ req }` | 只认自己的 open / need: 落一条 DAEMON system 行 (re 该请求, to 接待 wizard): `[wezard] 外部调用方 <名字> 已撤回 <req>, 不用再做; 用 chat_reply status canceled 关掉它`, 索引记 canceled |
-| POST /external/enroll | `{ name }` (**不要口令**) | 首连登记: `{ state: "enrolled" \| "pending" }`; 被禁用 403; 冷却中 / 待决满 429 (`retryAt`); 发卡后先在后台 settle, 批准落登记表 + 接待 wizard + 口令文件, 拒绝冷却 1 小时 |
+| POST /external/enroll | `{ name }` (**要 daemon 口令**) | 首连自动登记 (幂等): 已登记且启用 → 200 `{ state: "enrolled", reception }`; 没登记 → 当场落接待 wizard 记录 + 登记表 + 口令, 200 并带 `created: true`; 总开关关 / 被禁用 → 403 (`state: "off"` / `"disabled"`); 没有本机主人 → 503 |
 
 额度 (每个调用方, 配置可改): 每分钟新请求 10、自然日 50、同时 open+need 5。超了 429, 正文写哪一条超了、何时恢复。正文上限 8000 字, 超长 400。
 
@@ -61,17 +63,17 @@ wait 实现: 按账本的追加事件唤醒, 或每 500ms 重读一次房间状�
 
 ```jsonc
 "external": {
-  "enabled": true,       // 缺省就是 true —— 没登记的调用方只能触发登记卡, 所以缺省开不放权; 要整体关才写 false
-  "principals": []       // 可选的「手写名单」: 平时留空, 走首连审批登记; 写了就压过登记表里的同名项
+  "enabled": true,       // 缺省就是 true —— daemon 起来后外部调用方首次连接即自动登记 (凭 daemon 口令); 要整体关才写 false
+  "principals": []       // 可选的「手写名单」: 平时留空, 走首连自动登记; 写了就压过登记表里的同名项 (enabled:false = 停用该调用方)
 }
 ```
 
-- **登记表 (主路径)**: `<stateDir>/external/principals.json` (目录 0700、文件 0600、原子写), 每项 `{name, reception, owner, perMinute, perDay, maxOpen, enabled, approvedAt, approvedBy}`。外部 agent 第一次连上来 (`POST /external/enroll`, 或 CLI 自动发) 时 daemon 给**审批人私聊**发一张审批卡, 人点了才写这一项 + 生成口令 + 建接待 wizard。
-- **生效名单 = 配置 `external.principals` ∪ 登记表, 同名以配置为准**。鉴权 / 口令生成与脱敏 / `ext status` / rotate / 逾期落点 / 接待 wizard 的审批判定读的都是这一份合并名单。
+- **登记表 (主路径)**: `<stateDir>/external/principals.json` (目录 0700、文件 0600、原子写), 每项 `{name, reception, owner, perMinute, perDay, maxOpen, enabled, registeredAt}`。外部 agent 第一次连上来 (`POST /external/enroll`; CLI 的 `ask` 读不到口令时会自动打) 时 daemon 凭 daemon 口令**自动登记**: 落接待 wizard 记录 + 写这一项 + 生成口令, 并往本机主人私聊写一行 system 留痕。不需要人点卡 (第 4 步)。
+- **生效名单 = 配置 `external.principals` ∪ 登记表, 同名以配置为准**。鉴权 / 口令生成与脱敏 / `ext status` / rotate / 逾期落点 / 接待 wizard 的审批判定读的都是这一份合并名单。要停用某个调用方: 在配置里手写它的那一项、`enabled: false` (改 `external` 要过放权卡) —— 配置压过登记表, 自动登记也救不回它。
 - 口令文件: `<wezard home>/external/<名字>.token` (目录 0700、文件 0600; 路径从现有 home 推导函数取, 别本地拼 ~/.wezard)。登记时 / daemon 启动 / 配置热载时对其名单里缺口令的调用方生成 32 字节随机口令。轮换 = CLI `wezard ext rotate <名字>` (经 socket 让 daemon 重写), 旧口令立即失效。daemon 每次校验时现读文件, 不常驻旧值。
-- **接待 wizard 由 daemon 自建**: 名字 `ext-<名字小写>` (撞名退 -N), 会话 target = 审批人私聊 base 上的槽 `<审批人私聊>#ext-<名字小写>`, 工作区 = wezard 配置根, 只落记录不预起 pane; ask 落在它名下、它还没有活会话时顺手起一个。它的审批卡也落审批人私聊 —— 频道 home 发卡会 93006, 所以登记卡与接待卡都走人的私聊。
-- **登记卡缺省值**: `owner` = 审批人私聊 `user:<id>` (逾期与额度告警落这里); 额度 每分钟 10 / 自然日 50 / 同时未结 5; 接待 wizard 见上一条。
-- 登记卡的护栏: 全机同时待决 ≤ 3 张; 被拒 (或点了「不要」) 后同名冷却 1 小时 (内存记, 重启清零); 超时不算拒绝, 可以再发。
+- **接待 wizard 由 daemon 自建**: 名字 `ext-<名字小写>` (撞名退 -N), 会话 target = 本机主人私聊 base 上的槽 `<主人私聊>#ext-<名字小写>`, 工作区 = wezard 配置根, 只落记录不预起 pane; ask 落在它名下、它还没有活会话时顺手起一个。它的审批卡也落主人私聊 —— 频道 home 发卡会 93006。
+- **登记缺省值**: `owner` = 本机主人私聊 `user:<id>` (逾期与额度告警落这里); 额度 每分钟 10 / 自然日 50 / 同时未结 5; 接待 wizard 见上一条。
+- 护栏: 登记 = 建身份 + 发口令, 是「一条能力」, 过 daemon 口令闸 (同 rotate / status) —— socket 上任何进程都能连, 但只有本机这个用户的进程 / CLI 读得到口令文件, 模型要 `cat` 它得先过审批卡。被禁用的调用方登记也 403。
 - 接待 wizard 按实例名在名册里现查 uid; 查不到 → ask 回 409 「接待 wizard <名> 不在名册」, 不落行。
 ## 索引与审计
 
@@ -82,19 +84,19 @@ wait 实现: 按账本的追加事件唤醒, 或每 500ms 重读一次房间状�
 
 `cli/ext.ts` → `dist/cli/ext.js`; `cli/wezard.sh` 加 `ext)` 分支转给它。走 `shared/daemon-client.ts` 的 socket 请求, socket 路径用 `shared/daemon-addr.ts` 现有解析 (CoC 的环境里没有 WEZARD_DAEMON_SOCK, 回落默认路径)。
 
-- 身份: `--as <名字>`, 缺省读 env `WEZARD_EXT_NAME`, 再缺省 = 生效名单里唯一启用的那个。口令从口令文件现读 (CLI 也读登记表, 所以刚登记的调用方不用等配置)。
-- 子命令: `enroll [--as <名字>] [--wait <秒≤60>]`、`ask [--re <id>] [--wait <秒≤60>] [--thread <t>] <正文 | - 读 stdin>`、`wait <req> [--timeout <秒≤60>]`、`inbox [--all]`、`ack <req…>`、`cancel <req>`、`rotate <名字>`、`status`。
-- **自动登记**: 读不到口令文件、且名字来自 `--as` / env 时, `ask / wait / inbox / ack / cancel` 会先打一次 `/external/enroll` (不等待), 回 `{ok:false, state:"pending", reason:"已向本机主人发登记审批卡, 批准后再试"}` 并**退 3**。名字不是明确给的 (从名单推的) 就按老样子报「读不到口令」。
-- 输出: 每次一行 JSON 到 stdout (给 agent 读)。退出码: 0 = 调用成功 (哪怕 state=open); 1 = 鉴权 / 额度 / 连不上; 2 = 用法; **3 = 等本机主人点登记卡**。原因写 stderr。
+- 身份: `--as <名字>`, 缺省读 env `WEZARD_EXT_NAME`, 再缺省 = 生效名单里唯一启用的那个 (登记之后才推得出, 所以**首次连接必须带 `--as`**)。口令从口令文件现读 (CLI 也读登记表, 所以刚登记的调用方不用等配置)。
+- 子命令: `enroll [--as <名字>]`、`ask [--re <id>] [--wait <秒≤60>] [--thread <t>] <正文 | - 读 stdin>`、`wait <req> [--timeout <秒≤60>]`、`inbox [--all]`、`ack <req…>`、`cancel <req>`、`rotate <名字>`、`status`。
+- **自动登记**: 读不到口令文件 (这个调用方还没登记) 时, `ask / wait / inbox / ack / cancel` 会先打一次 `/external/enroll` (带 daemon 口令, 连不上按 15 秒预算重试), 登记完接着办本次命令 —— 不需要人点任何东西 (第 4 步; 此前的「发登记卡退 3」已去掉)。
+- 输出: 每次一行 JSON 到 stdout (给 agent 读)。退出码: 0 = 调用成功 (哪怕 state=open); 1 = 鉴权 / 禁用 / 额度 / 连不上; 2 = 用法。原因写 stderr。
 - 连不上 socket 时退避重试至多 15 秒再报错 (覆盖 reload 空窗); wait 中途断开同样重试, 不把断开报成失败。
 - thread 缺省: env `CODEBUDDY_SESSION_ID` (第 0 步实测: codebuddy 给 Bash 子进程注入, 等于 ACP sessionId, session/load 续接后不变); 读不到再试 `CLAUDE_SESSION_ID`, 都没有就不带。bridge 层跨轮是否复用同一会话未定 (待大圆两轮实测), 所以 thread 只记录, v1 不按它过滤。
 ## CoC 侧调用约定 (写进大圆平台上 CoC 的提示词, lead 负责交给人)
 
-0. **首次连接先登记**: `ext --as CoC enroll --wait 60`。state=enrolled 就继续; state=pending / 退出码 3 就告诉用户「本机主人在私聊里收到一张审批卡, 点了才放行」, 不要反复重试。
+0. **不用先登记**: 第一条命令就可以是 `ext --as CoC ask …` (或设 env `WEZARD_EXT_NAME=CoC`) —— 首次连接时 CLI 自动登记, 不需要人点任何东西。首次连接必须带名字 (`--as` / env); 登记之后本机只有它一个启用的调用方时才可以省略。
 1. 每轮开头先 `<仓库>/cli/wezard.sh ext inbox`; 有结果就转述给用户, 然后 `ext ack <req…>`。
 2. 要找 wizard 办事: `ext ask --wait 60 "<要点>"`。state=answered 直接用; open 就告诉用户「已转交, 下次跟我说一声我去取」; need 就把问题转给用户, 用户答了再 `ext ask --re <req> …`。
 3. 用户说不要了: `ext cancel <req>`。
-4. 命令退 3 = 还没登记 / 等点卡, 把这句话转给用户, 不要原地重试刷屏。
+4. 命令退非 0: 原因在 stderr (被停用 / 额度超限 / 连不上 daemon), 原样转给用户, 不要原地重试刷屏。
 ## 第 1 步实现任务 (执行者按此做, 以本文件为准)
 
 范围: 上面「模型 / 接口 / 配置与口令 / 索引与审计 / CLI」五节。第 2 步 (审批收紧、禁往绑定 room 发话、答复脱敏、逾期通知 owner、用量归属) **不在本步**。
@@ -146,6 +148,8 @@ wait 实现: 按账本的追加事件唤醒, 或每 500ms 重读一次房间状�
 
 ## 第 3 步实现任务: 首连审批登记 (人 2026-11-26 改口径, 执行者按此做, 以本文件为准)
 
+> **已被第 4 步取代 (2026-12-02)**: 登记卡 / 待决 / 冷却 / 待决上限 / 退出码 3 全部去掉, 本节只作历史记录 (它定下的登记表文件、合并名单、接待 wizard 自建与冷启动这几样保留了下来)。
+
 人原话 (wcd ea7cafaf.202): 「不用这样吧，可以在第一次 agent 连的时候发审批，不用配置到 ext 里」。即: **不预先写 external 配置**; 外部 agent 第一次连上来时发一张审批卡, 人点了就登记启用。注意: 放权卡发不进频道 (93006), 卡一律发到**人的私聊**。
 
 ### 口径 (lead 定的缺省)
@@ -189,4 +193,47 @@ wait 实现: 按账本的追加事件唤醒, 或每 500ms 重读一次房间状�
 - [x] CLI enroll + 自动登记
 - [x] 单测 + 演练 ⑫ + 回归
 - [x] 文档三节改写
+
+## 第 4 步: 通用化 —— 首连免审批, 接待 wizard 上 rolepage (人 2026-12-02 改口径)
+
+人原话 (帖 b5636bda.4): 「预期是要让接待wizard 有rolepage, 不是要看外部agent的. 按照标准的通用流程来修改并支持, 另外 ext 这个命令不要这么特殊吧, 最好在 wezard start 之后就支持 ext 的连接」。lead = LeoNash。
+
+### 口径
+
+1. **不需要人点卡就能建立连接。** 第 3 步的登记卡 / 待决表 / 拒后冷却 / 待决上限 / CLI 退出码 3 全部去掉。`wezard start` (daemon 起来) 之后, 外部调用方第一条命令就可以是 `wezard ext --as <名字> ask …`。
+2. **身份怎么落定 —— 首次连接自动登记 + 幂等, 凭据分两层**:
+   - 登记那一步 (`POST /external/enroll { name }`) 认 **daemon 口令** (`x-wezard-token`, 即 `~/.wezard/daemon-token`)。它是控制面已有的「本机这个用户」凭据 (`guarded` 闸: /config/set、rotate、status、claim/start 都认它) —— 不新造凭据, 也不要求人先配置什么。控制面 socket 本来就只放同 uid 进程进来; 加上口令后, 模型要 `cat` 那个文件得先过审批卡, 所以「一个 wizard 悄悄给自己登记一个外部身份」会被审批层看见。
+   - 登记时 daemon 当场做三件事: 落**接待 wizard 记录** (名字 `ext-<名字小写>`, 撞名退 -N; 会话 target = 本机主人私聊上的槽 `<主人私聊>#ext-<名字小写>`; 工作区 = wezard 配置根 —— 与 `.me` 同一套) + 写登记表 (`<stateDir>/external/principals.json`, 记 `registeredAt`) + 生成这个调用方**自己的口令** (`<wezard home>/external/<名字>.token`, 0600)。
+   - 之后每次调用 (`ask / wait / inbox / ack / cancel`) 认调用方自己的口令 (`x-wezard-ext` + `x-wezard-ext-token`), 与以前一样 —— 审计身份 `ext:<名字>`、额度、禁用、轮换都是按调用方算的, 所以 daemon 口令只在登记那一步用。已登记再登记是幂等的 200; 同名的并发登记不会写重 (body 读完后全是同步步骤)。
+   - 幂等还自愈: 登记表写盘失败而名册已落时, 下一次登记重新补上那一项 (接待记录按 target 认, 不会建第二个)。
+   - 往本机主人私聊写一行 system 留痕 (`[wezard] 已自动登记外部调用方 X, 接待 .ext-x …`): 自动登记不该是无声的 —— 人看得到谁连进来了、是谁在接、怎么停用。那一间房还没开就只记日志。
+3. **安全边界**:
+   - `/external` 下不再有任何无鉴权路由。第 3 步里唯一不要口令的 `enroll` (靠人点卡兜底) 现在过 daemon 口令闸 —— **比以前更紧**: 以前 socket 上任何进程都能发起登记请求, 现在没有口令连请求都不成立。
+   - 不改 judge、不改放权模型: `external.*` 配置仍是 `gate: "card"` (改它要人点卡); 现有 guarded 路由一条没动, `rotate` / `status` 照旧。
+   - 人的控制点: `external.enabled: false` 整体关; 配置里手写某个调用方 `enabled: false` 停用它 (配置压过登记表, 自动登记也救不回, 登记回 403 `disabled`); 接待 wizard 的禁用表 / 审批收紧 / 答复脱敏 / 额度 / 逾期告警全部照旧。没有本机主人 (`wxAdmins(cfg)[0]` 为空: 没人认领过本机) 时登记回 503 —— 没有主人就没有接待 wizard 的住处。
+   - 没有保留任何一次性人确认, 所以第 3 步「卡发不进频道」的问题在这条路上不再存在。
+4. **接待 wizard 怎么上 rolepage —— 走 room, 不豁免 72h 地平线**:
+   - 请求落进**调用方自己的 adhoc room** (title `外部 · <名字> → <接待名>`; 本来就是第 1 步的设计, 现在首次 ask 与登记是同一拍发生的): 接待 wizard 是这间房唯一的 wizard 成员。rolepage 的两条裁剪都以「在不在 room 里」放行 —— `withData` 的 `inRoom`、`recentFacts` 的 `inRoom` —— 所以它没有轮次记录、超过 72h 没动过也照样是节点, 房在侧栏「会话」里, 点进去是账本, 再点它是它的名片 + 过程框。冷 room 归档后归档索引里仍带成员, 线不悬空。
+   - 为什么不给接待者在 `/api/world` 里开特例: 「注册了但 72h 没活动、又不在任何 room 的身份退场」是 rolepage 对**所有** wizard 的一致规则 (画出来只是一张空卡), 为一种身份开后门就是又一条特殊流程 —— 人这次要的恰恰是别特殊。`.NoahWhite` 那种「登记了接待者却从没接过请求、也不在任何 room」的身份, 在新口径下不会再产生: 接待 wizard 与它的第一间房是同一次请求带出来的。只显式 `enroll` 而不发请求的接待者要等第一条请求才出现 (不替没发过请求的调用方开空房, 与额度先判同一个理由)。
+   - 外部调用方自己**不是** rolepage 节点 (二部图只有 wizard / 人两类节点; 人原话: 「不是要看外部 agent 的」)。它在房里是作者为 `外部·<名字>` 的 ask 行。
+
+### 93006 的查证结论 (上一轮排查的「根因」不对)
+
+daemon.log 里 12-01 19:45:43 那条 `errcode=93006 invalid chatid` 不是登记卡: 它的上一行是 `onboarding: steward bound (guide tool)`, 是 `POST /onboarding/bind` 的兜底通知 `notifyChat(base, …)` —— 当时这个频道 (topic_id 里带 '/', `CiDryD4…/juKcYSCISBAB`) 的引导键被按 '/' 截成 `chat:CiDryD4…`, 截半的频道键被当成 chatid 发了消息。同一份日志 (11-30 起) 里 `/external/*` 路由调用 **0 次**: ext 从没被调用过, 登记卡根本没发过 —— 「ext 没开通」就是因为没人跑过它 (PATH 上的全局 `wezard` 还是 2.6.4, 没有 ext)。所以第 4 步不涉及给登记卡修 93006。引导兜底通知在「引导不在 room 里 (老流程) 且 base 是频道键」时仍会拿频道键发消息, 是 onboarding 的独立问题, 不在本步范围 (已作为遗留上报)。
+
+### 实现与验收
+
+- 改动面: `shared/external.ts` (`judgeEnroll` 简化为 总开关 → 名字 → 启用态, 登记表 `approvedAt / approvedBy` → `registeredAt`, 去掉卡面 / 待决 / 冷却常量)、`daemon/external.ts` (`enroll` 同步自动登记, 导出 `enrollRoute`; 去掉 `confirm` / `receptionPlan` 两个口子)、`daemon/index.ts` (登记套 `guarded`; 去掉 `WEZARD_TEST_ENROLL_DECIDE` 演练口子)、`cli/ext.ts` (未登记时自动登记, `enroll` 去掉 `--wait`, 退出码不再有 3)、`shared/config.ts` (describe 文案)。
+- 单测 `tests/external.test.ts`、演练 `scripts/external-rehearsal.sh` ⑫ (不带 daemon 口令的 enroll 403 → 没登记的 ask 直接成功 → 登记表 / 口令 / 接待 wizard 当场都有 → `enroll` 幂等 → 第二个调用方各有接待 wizard → 配置里 `enabled:false` 压过自动登记 → 不带 `--as` 按登记表里唯一启用的调用方)。
+- CLI 的两处顺带修正 (实测头一条命令就撞上): 文档与 CoC 约定写的是 `wezard ext --as <名字> ask …`, 但解析器只认子命令在第一位 —— flag 在前时把 `--as` 的值当成子命令, 报成「还没有登记的调用方」。现在子命令可以在任意位置 (跳过带值 flag 的值, 取第一个是子命令的词); `ext status` 是诊断面, 不再要求先指定调用方 (一个都没登记时回 200 空名单)。
+- **演练脚本的 tmux 隔离在 macOS 上是假的 (2026-12-02 事故)**: `TMUX_TMPDIR` 指的目录不存在时 tmux (3.6a) 不报错、静默回落到 `/tmp/tmux-<uid>` —— 演练 daemon 的 pane 开进人的真服务器, 收尾那句 `tmux kill-server` 收掉的是真服务器 (全机 wizard 的 pane 掉了两回; 服务器重启后 pane id 复用, 一个 wizard 的绑定还被带偏到别人的会话上)。现在 socket 目录在起 daemon 之前建好, 收尾按 socket 全路径 (`tmux -S …/tmux-<uid>/default`) 收。
+- 线上实测 (2026-12-02, `78ae11d` + CLI 修正, build + reload): 零登记冷启动下 `./cli/wezard.sh ext --as CoC ask --wait 60 "…"` 7 秒回 `state:"answered"`; 不带 daemon 口令的 enroll 403 且不留痕; 接待 `.ext-coc` 记录 / `adhoc:a7989090`「外部 · CoC → ext-coc」账本两行 / `/api/world` 里 `ext-coc` 节点与该 room 都在; 全程零审批卡, 人只在私聊收到一行「已自动登记外部调用方 CoC」。
+
+### 第 4 步进度
+
+- [x] 口径 + 取舍定稿 (本节)
+- [x] 实现落地 (`78ae11d` + CLI 修正)
+- [x] 单测 + 演练 ⑫ (ALL PASS 82 项, 隔离后的真服务器没再被动)
+- [x] 文档五节改写 + README / 技术说明 / CHANGELOG
+- [x] 线上实测 + /api/world + 截图
 

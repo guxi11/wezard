@@ -373,13 +373,13 @@ wizard 的名字由它自己起（对它说「以后你就叫 sanitizer」）；
 外部 agent 只用本机 CLI `wezard ext` 经 daemon 的 unix socket 说话：
 
 ```bash
-wezard ext enroll --as foo --wait 60          # 首次: 向你私聊推一张登记卡, 点了才启用
-wezard ext ask --wait 60 "帮我看下这个报错…"      # 发一条请求; --re <id> 续问
+wezard ext --as foo ask --wait 60 "帮我看下这个报错…"   # 首次连接: 自动登记 + 发一条请求, 不需要人点卡; --re <id> 续问
+wezard ext enroll --as foo                   # 只登记不发请求 (幂等, 平时用不到)
 wezard ext wait <req> · inbox · ack <req…> · cancel <req>
 wezard ext status · rotate <名字>              # 诊断 / 换口令 (需要 daemon 口令)
 ```
 
-登记后 daemon 自建一个专属的**接待 wizard**（`ext-<名>`），外部请求只在它名下开 duty，再由它自己 `delegate`。接待 wizard 被收紧：除 wezard 自家工具外的每个调用都单次发审批卡；改配置、绑 room、排日程、停别的 wizard 等一律拒绝；交还给外部的答案会抹掉口令、密钥形态的字符串；每个调用方有每分钟 / 每天 / 同时未结的额度（缺省 10 / 50 / 5）。配置在 `external.*`（缺省开，名单为空时只有 `enroll` 可用）。设计与安全模型见[技术说明](技术说明.md#外部-agent-接入wezard-ext)。
+`wezard start` 之后外部 agent 就能连：首次连接（带 `--as <名字>`）CLI 自动登记——凭本机的 daemon 口令，不推卡、不需要人点。登记时 daemon 自建一个专属的**接待 wizard**（`ext-<名>`），外部请求只在它名下开 duty，再由它自己 `delegate`；每个调用方的请求落进它自己的一间 room，接待 wizard 和这间 room 在 rolepage 上可见。接待 wizard 被收紧：除 wezard 自家工具外的每个调用都单次发审批卡；改配置、绑 room、排日程、停别的 wizard 等一律拒绝；交还给外部的答案会抹掉口令、密钥形态的字符串；每个调用方有每分钟 / 每天 / 同时未结的额度（缺省 10 / 50 / 5）。配置在 `external.*`（缺省开；在 `principals` 里手写某个调用方 `enabled: false` 即停用它）。设计与安全模型见[技术说明](技术说明.md#外部-agent-接入wezard-ext)。
 
 ---
 
