@@ -1153,8 +1153,9 @@ const tagSig = (html: string): string =>
 // 一个 turn 的切片: 渲染好的气泡、完成态与耗时。
 // keyPrefix 让线程页里多个 turn 的 data-key 不互撞。`lazy`: 工具正文留空壳 (见 renderToolBubble)。
 /** 气泡序列里的一段。`step` = 过程 (途中的话 / 工具 / 审批 / 子 agent) 而不是终句 ——
- *  连着的几段收进同一个虚线框; `call` = 这一段是一次工具调用, 给框头计数。 */
-interface Part { key: string; html: string; step: boolean; call?: boolean }
+ *  连着的几段收进同一个虚线框; `call` = 这一段是一次工具调用, 给框头计数; `at` = 它自己的时刻
+ *  (rolepage 的时间轴按它把过程段与消息行排进同一条流); `child` = 内联的子 agent 卡片。 */
+interface Part { key: string; html: string; step: boolean; call?: boolean; at: number; child?: boolean }
 
 /** `capped`: 隔着过程框的终句气泡头上带一行时刻 + 本轮的账 (rolepage 的消息要,
  *  自带 .tg-head 的独立片段不要)。 */
@@ -1200,15 +1201,16 @@ const turnParts = (r: TurnDetailRecord, keyPrefix = "", now = Date.now(), lazy =
     }
     return "";
   };
+  const stamps = paired.map((p) => (p.kind === "pair" ? p.use.ts : p.item.ts));
   const parts = paired.map((p, i): Part => {
     const key = `${keyPrefix}b${i}`;
     return {
       key, html: tagSig(body(p, key, i)),
       step: !isSay(p, i),
       call: p.kind === "pair",
+      at: stamps[i]!,
     };
   });
-  const stamps = paired.map((p) => (p.kind === "pair" ? p.use.ts : p.item.ts));
   return { parts, stamps, done, chips };
 };
 
@@ -1286,7 +1288,7 @@ const spliceChildren = (
 ): Part[] => {
   const between = (lo: number, hi: number): Part[] =>
     children.filter((c) => c.createdAt >= lo && c.createdAt < hi)
-      .map((c) => ({ key: `t:${escHtml(c.id)}`, html: c.html, step: true }));
+      .map((c) => ({ key: `t:${escHtml(c.id)}`, html: c.html, step: true, at: c.createdAt, child: true }));
   return parts.reduce<Part[]>(
     (acc, p, i) => [...acc, p, ...between(stamps[i] ?? 0, stamps[i + 1] ?? Infinity)],
     // stamps 之前就开跑的子 agent (父轮第一条 item 尚未落盘) 排在最前。
@@ -1318,6 +1320,25 @@ const foldSteps = (parts: readonly Part[], done: boolean): string[] =>
     // 过程段之间必隔着终句, 所以「后面还有一段」= 后面跟了终句。
     return head ? [head.step ? renderSteps(run, head.key, done || i < runs.length - 1) : head.html] : [];
   });
+
+/** 一轮按时间摊开的片段: step = 过程 (工具调用 / 审批 / 告示), say = 终句气泡, child = 子 agent 卡片。
+ *  这里只给段与时刻, 不决定它们合成几个框 —— rolepage 的时间轴还要按「中间有没有消息插入」
+ *  重新分组 (见 renderStepRun): 后到的消息不该被压在还在长的过程块下面。 */
+export type TurnAtom =
+  | { kind: "step"; key: string; at: number; html: string; call: boolean }
+  | { kind: "say" | "child"; key: string; at: number; html: string };
+
+export const turnAtoms = (r: TurnDetailRecord, now = Date.now(), children: readonly TurnFragment[] = [], deco?: HandoffDeco): TurnAtom[] => {
+  const { parts, stamps } = turnParts(r, `${r.id}:`, now, true, true, deco);
+  return spliceChildren(parts, stamps, children).map((p): TurnAtom =>
+    !p.step ? { kind: "say", key: p.key, at: p.at, html: p.html }
+      : p.child ? { kind: "child", key: p.key, at: p.at, html: p.html }
+        : { kind: "step", key: p.key, at: p.at, html: p.html, call: !!p.call });
+};
+
+/** 把连续的一段过程段合成一个紧凑框 (键取首段, 往里添调用时还是同一个节点)。 */
+export const renderStepRun = (atoms: readonly Extract<TurnAtom, { kind: "step" }>[], settled: boolean): string =>
+  renderSteps(atoms.map((a): Part => ({ key: a.key, html: a.html, step: true, call: a.call, at: a.at })), atoms[0]!.key, settled);
 
 /** `standalone=false`: 这一轮是 rolepage 的一条消息, 不是自成一体的一段 —— 问的那句
  *  由发话方那条气泡承载, 本轮的账 (`meta`) 由消息行的 .mwho 承载, 片段里都不再带。 */

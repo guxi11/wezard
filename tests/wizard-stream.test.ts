@@ -70,28 +70,31 @@ const run = async (): Promise<void> => {
   const late = await get(routes.wizard, "id=t1&role=alice");
   assert.equal(late.ledger, true, "账本开了之后路由要读得到 (闭包钉死是旧故障)");
 
-  assert.deepEqual(late.stream.map((r: { kind: string }) => r.kind), ["ledger", "ledger", "out", "in", "out"], "独立的账本行 / 唤醒行 / 出 / 入 / 出");
-  const woke = late.stream[1], out = late.stream[2];
+  assert.deepEqual(late.stream.map((r: { kind: string }) => r.kind), ["ledger", "ledger", "out", "out", "in", "out"], "独立的账本行 / 唤醒行 / 工具块 / 气泡 / 入 / 出");
+  const woke = late.stream[1], step = late.stream[2], saidRow = late.stream[3];
   assert.equal(woke.row.id, q1.id, "唤醒它的人话按账本画 (注入原文不再画一遍)");
   assert.equal(woke.row.text, "跑个测试", "账本行正文剥掉 reminder");
   assert.ok(!woke.row.rems, "老行末尾的信封 / 提醒尾巴读侧剥掉, 人话气泡里不再出现 <envelope> 标签 (新行本就不带)");
   assert.ok(!late.stream.some((r: { id: string }) => r.id === "t1:in"), "注入那一轮的入消息不重复画");
-  assert.match(out.html, /class="turn-group/, "出消息是过程框");
-  assert.match(out.html, /工具调用|Bash/, "工具调用必须在出消息里 (旧版的完整度)");
-  assert.match(out.html, /data-lazy-turn="t1"/, "工具正文懒加载 (展开时取 /api/tool)");
-  assert.ok(!/class="say"/.test(out.html), "与账本行同文的 CLI 终句并掉, 不当气泡");
-  assert.ok(out.meta && out.meta.length > 0, "出消息带本轮用量");
-  assert.equal(out.era, true, "账本时代的一轮");
-  assert.equal(out.said.length, 1, "写进账本的那一行挂在轮上");
-  assert.equal(out.said[0].id, replied.id);
-  assert.equal(out.said[0].status, "done");
-  assert.equal(out.said[0].text, "跑完了", "气泡是账本行全文");
-  assert.deepEqual(out.said[0].reTo, [H1], "没写 to 的 reply: 说给它答的那一行的作者");
-  const quietOut = late.stream[4];
+  assert.match(step.html, /class="steps/, "工具调用是一个紧凑过程块 (不再是整轮的过程框)");
+  assert.match(step.html, /工具调用|Bash/, "工具调用必须在出消息里 (旧版的完整度)");
+  assert.match(step.html, /data-lazy-turn="t1"/, "工具正文懒加载 (展开时取 /api/tool)");
+  assert.ok(!/class="say"/.test(step.html), "与账本行同文的 CLI 终句并掉, 不当气泡");
+  assert.equal(step.era, true, "账本时代的一轮");
+  assert.equal(step.headless, true, "有气泡时轮次头由气泡自己带, 过程块不再重复画");
+  assert.ok(step.ts <= saidRow.ts, "工具块排在前, 气泡按自己的时刻排在后");
+  assert.equal(saidRow.said.length, 1, "写进账本的那一行按自己的时刻成为流上的一行");
+  assert.equal(saidRow.said[0].id, replied.id);
+  assert.equal(saidRow.said[0].status, "done");
+  assert.equal(saidRow.said[0].text, "跑完了", "气泡是账本行全文");
+  assert.deepEqual(saidRow.said[0].reTo, [H1], "没写 to 的 reply: 说给它答的那一行的作者");
+  assert.ok(saidRow.headless === true, "气泡自己带头, 轮次头不重复画");
+  assert.ok(saidRow.meta && saidRow.meta.length > 0, "本轮的用量落在第一颗气泡上");
+  const quietOut = late.stream[5];
   assert.equal(quietOut.id, "t2:out");
   assert.match(quietOut.html, /note aside/, "没写进账本的 CLI 终句只进过程框");
   assert.ok(!/class="say"/.test(quietOut.html) && !quietOut.said, "没说出去就没有气泡");
-  assert.equal(late.stream[3].text, "[wezard] 你这一轮被唤醒处理的 x 还没交代", "不是 room 注入的入消息照常画");
+  assert.equal(late.stream[4].text, "[wezard] 你这一轮被唤醒处理的 x 还没交代", "不是 room 注入的入消息照常画");
   assert.equal(late.stream[0].kind, "ledger", "没有对应轮次的行仍独立成行");
   assert.equal(late.stream[0].row.id, far.id);
 
@@ -99,7 +102,7 @@ const run = async (): Promise<void> => {
   const w2 = await get(routes.wizard, "id=t1&role=alice&all=1");
   assert.equal(w2.stream.length, late.stream.length, "all=1 被忽略, 与默认视图同一份");
   assert.ok(!JSON.stringify(late.stream).includes("别人的话"), "别人不点名的话不进它的视图");
-  assert.equal(w2.stream.filter((r: { kind: string }) => r.kind === "out").length, 2, "别人的话不成轮次卡片 (只有它自己的 t1 / t2)");
+  assert.equal(new Set(w2.stream.filter((r: { kind: string }) => r.kind === "out").map((r: { id: string }) => r.id.split(":")[0])).size, 2, "别人的话不成轮次卡片 (只有它自己的 t1 / t2)");
 
   console.log("wizard-stream: 入/出 + 过程框 + 账本行挂轮 + 账本晚挂载可读");
 };

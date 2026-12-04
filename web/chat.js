@@ -1691,7 +1691,8 @@
       // 出一侧: 过程框在上, 写进账本的气泡在下, 每颗气泡头顶自带「我 → 群 → 说给谁」(见 spokenHTML)。
       // 过程框本身不挂头; 只有这一轮什么都没说出去时才在框上留一行头 (去向 = 私聊 / 谁), 否则框就无主了。
       var said = f.said || [];
-      var head = said.length ? '' : routeHead({
+      // 同一轮摊开成多段 (工具调用块 / 终句 / 气泡) 时, 轮次头只在最早那段画一次。
+      var head = said.length || f.headless ? '' : routeHead({
         au: auOf(f), room: room, to: toTagOf(f),
         tail: '<time>' + esc(fmtDay(f.ts)) + '</time>' + (f.era && !f.staleAt ? chip('未发言', '') : '') +
           (f.meta ? '<span class="mstat">' + f.meta + '</span>' : '')

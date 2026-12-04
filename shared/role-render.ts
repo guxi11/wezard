@@ -9,8 +9,8 @@
 //
 // room 模型下一句话是不是「说出去了」只看账本: 写进账本的行 (chat_reply / chat_say / notify /
 // send_file) 才是气泡; CLI 终句零语义, 只是过程框里的一段原话 (aside)。
-import { escHtml, hashStr, renderCutMark, renderTurnGroup, splitReminders, turnUsageChips, type HandoffDeco, type HandoffStatus, type TurnFragment } from "./detail-render.js";
-import { isTurn, staleAt } from "./chat-view.js";
+import { escHtml, hashStr, renderCutMark, renderStepRun, renderTurnGroup, splitReminders, turnAtoms, turnUsageChips, type HandoffDeco, type HandoffStatus, type TurnAtom, type TurnFragment } from "./detail-render.js";
+import { isTurn, staleAt, turnDone } from "./chat-view.js";
 import type { DetailRecord, TurnDetailRecord } from "./detail-store.js";
 import { blockRoom, expandIds, parseInjection } from "./inject-view.js";
 import { allMessages, inSpan, marksOf, SYSTEM, teammateOf, unwrapMates, type Directory, type Msg, type SessionSpan } from "./role-view.js";
@@ -171,6 +171,8 @@ export interface StreamRow {
   row?: StreamMsg;
   /** 内容指纹: 前端轮询时没变就不动 DOM (展开态 / 滚动位置)。 */
   sig?: string;
+  /** 同一轮摊开的后续片段 (工具调用块 / 终句 / 气泡): 轮次头只在第一段画一次。 */
+  headless?: boolean;
 }
 
 const sigOf = (r: StreamRow): string => hashStr([
@@ -278,6 +280,14 @@ export const wizardStream = (
     }));
     return rows.map((r, k) => ({ ...r, id: m.id + "#" + k, ts: m.ts + k / 1000 }));
   };
+  // 消息行 (入消息 / 这一 role 的账本行 / 唤醒行) 的时刻 —— 过程块在它们两侧断开:
+  // 严格按时间排, 后到的消息不会被一个还在长的工具调用块压在下面。
+  const cutTs = [...new Set([
+    ...msgs.map((x) => x.ts),
+    ...q.msgs.map((x) => x.at),
+    ...(q.woke ?? []).map((x) => x.at),
+  ])].sort((a, b) => a - b);
+  const cutBetween = (a: number, b: number): boolean => cutTs.some((t) => t > a && t < b);
   const turnRows = (m: Msg): StreamRow[] => {
     const r = m.turn;
     const ends = { from: m.from, fromName: dir.nameOf(m.from), fromLabel: dir.labelOf(m.from) };
@@ -303,15 +313,49 @@ export const wizardStream = (
     const spoken = spokenTurn(r, said, era);
     const live = !r.closed;
     const first = said[0];
-    return [{ id: m.id, kind: "out", ts: m.ts, ...ends,
+    const spot = first ? where(first.room, first.roomLabel) : where(injRoom ?? m.channel);
+    const meta = turnUsageChips(r, now);
+    // 出消息的公共半边: 谁 → 哪 → 说给谁 + 本轮的账。真正的碎片 (过程块 / 终句 / 气泡) 按自己的时刻排。
+    const common = {
+      kind: "out" as const, ...ends, ...spot,
       // 账本时代的出消息说给谁由气泡 (账本行) 自己交代; 老轮次照旧按派活链推。
       ...(era || said.length ? {} : toEnds),
-      ...(first ? where(first.room, first.roomLabel) : where(injRoom ?? m.channel)),
-      html: spoken.items.length || live ? renderTurnBox(spoken, records, now, deco) : "",
-      meta: turnUsageChips(r, now),
       ...(era ? { era: true } : {}),
       staleAt: r.closed ? 0 : staleAt(r),
-      ...(said.length ? { said } : {}) }];
+    };
+    // 一轮按时间摊开: 片段 (工具调用 / 终句 / 子 agent) 与这一轮写进账本的气泡各按自己的时刻
+    // 排进同一条流 —— 排序主键是时间, 不是「轮」: 还在长的过程块不能把后到的消息压在自己下面。
+    const children: TurnFragment[] = childrenOf(r, records).map((c) => renderTurnGroup(c, now, [], true, deco));
+    type Ev = { at: number; atom?: TurnAtom; said?: StreamMsg };
+    const evs: Ev[] = [
+      ...turnAtoms(spoken, now, children, deco).map((a): Ev => ({ at: a.at, atom: a })),
+      ...said.map((s): Ev => ({ at: s.at, said: s })),
+    ].sort((a, b) => a.at - b.at || (a.said ? 1 : 0) - (b.said ? 1 : 0));
+    if (!evs.length) {
+      return [{ ...common, id: m.id, ts: m.ts, html: live ? renderTurnGroup(spoken, now, [], false, deco).html : "", meta }];
+    }
+    // 相邻两段工具调用之间插过一条消息 (入消息 / 账本行) 就断开: 连续且中间无消息的才合成一个紧凑块。
+    const runs: Ev[][] = [];
+    for (const ev of evs) {
+      const last = runs[runs.length - 1];
+      const prev = last?.[last.length - 1];
+      const join = ev.atom?.kind === "step" && prev?.atom?.kind === "step" && !cutBetween(prev.at, ev.at);
+      if (join) last!.push(ev); else runs.push([ev]);
+    }
+    const done = turnDone(r, now);
+    return runs.map((run, k): StreamRow => {
+      const head = run[0]!;
+      // 一轮只画一次头: 有气泡时由气泡自己带头 (旧口径), 否则挂在按时间最早的那一段上;
+      // meta 同理 —— 有气泡就落在最早那颗上 (旧口径的第一颗), 没有就落在头那一行。
+      const headless = said.length > 0 || k > 0;
+      const withMeta = head.said?.id === first?.id || (!said.length && k === 0);
+      const base = { ...common, id: k === 0 ? m.id : `${m.id}:p${k}`, ts: head.at, headless, ...(withMeta ? { meta } : {}) };
+      if (head.said) return { ...base, id: `${m.id}:s${k}`, said: [head.said] };
+      const atom = head.atom!;
+      return atom.kind === "step"
+        ? { ...base, html: renderStepRun(run.map((e) => e.atom as Extract<TurnAtom, { kind: "step" }>), done || k < runs.length - 1) }
+        : { ...base, html: atom.html };
+    });
   };
   const marks: StreamRow[] = marksOf(records, role)
     .filter((mk) => inSpanTs(mk.createdAt))
