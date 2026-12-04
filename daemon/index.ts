@@ -1525,6 +1525,7 @@ const main = async (): Promise<void> => {
       mirror: roomMirror,
       live: (target) => m.paneAliveFor(target),
       idle: (target) => m.idleNow(target),
+      activeAt: (target) => m.lastRecordAt(target),
       interrupt: async (target) => {
         const r = await m.interruptPane(target);
         if (!r.ok) roomLog.warn({ target, reason: r.reason }, "room: Esc 打断失败 (照常投递本条)");

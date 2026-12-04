@@ -22,14 +22,17 @@ let busy = new Set<string>();
 // 有活 pane 的 target; 不在 = 冷 (reload 后没重挂 / pane 已死)
 let livePanes = new Set<string>(["chat:wrG", "chat:wrG#b"]);
 let next: PasteResult = "ok";
+let nowMs = 10_000;
+const activeMs = new Map<string, number>();
 const hub = createRoomHub({
-  store, now: () => 10_000,
+  store, now: () => nowMs,
   wizardOf: (u) => wiz[u],
   nameOf: (w: Who) => (w.kind === "wizard" ? "." + (wiz[w.id]?.name ?? w.id) : w.id),
   roomLabel: (r) => r,
   mirror: async (row, cover) => { mirrored.push({ row, cover: cover?.id }); },
   live: async (t) => livePanes.has(t),
   idle: async (t) => !busy.has(t),
+  activeAt: (t) => activeMs.get(t) ?? 0,
   interrupt: async (t) => { escs.push(t); busy.delete(t); },
   paste: async (target, text) => { pasted.push({ target, text }); return next; },
 });
@@ -329,6 +332,43 @@ const settle = () => hub.pump();
   assert.match(t, /你要交代/, "手上有 duty: 注入里点明要交代的那条");
   assert.ok(openDuties(store.get(roomP)!).some((d) => d.msg === msg), "duty 仍开着 (重建不关账)");
   livePanes.add("chat:wrG#b");
+}
+// 判忙升级带 transcript 进度判据: 忙但 transcript 仍在前进 → 一直等, 不告警不 Esc;
+// 进度冻结 ≥ 5 分钟 → 走原升级路径 (告警行 + 强制 Esc 后投递)。
+{
+  const roomB = "chat:wrB";
+  store.ensure(roomB, { at: 1, kind: "wecom-group", by: DAEMON });
+  hub.write(roomB, [
+    { op: "join", at: 1, room: roomB, who: { kind: "wizard", id: A }, ord: 1, via: "founder", by: DAEMON },
+    { op: "join", at: 2, room: roomB, who: { kind: "wizard", id: B }, ord: 2, via: "spawn", by: { kind: "wizard", id: A } },
+  ]);
+  await hub.onIdle(B);
+  const n0 = pasted.length;
+  const e0 = escs.length;
+  nowMs = 100_000;
+  activeMs.set("chat:wrG#b", 1_000);
+  busy = new Set(["chat:wrG#b"]);
+  hub.append(roomB, { author: { kind: "wizard", id: A }, kind: "ask", origin: "tool", to: [{ kind: "wizard", id: B }], text: "长活" });
+  await settle();
+  assert.equal(pasted.length, n0, "忙 → 不投");
+  // 每 2 分钟 transcript 前进一次: 判忙远超 5 分钟也不升级
+  for (let i = 0; i < 4; i++) {
+    nowMs += 120_000;
+    activeMs.set("chat:wrG#b", activeMs.get("chat:wrG#b")! + 60_000);
+    await settle();
+  }
+  assert.equal(pasted.length, n0, "transcript 在前进 → 继续等, 不投");
+  assert.equal(escs.length, e0, "长回合不被强制 Esc");
+  assert.equal(store.get(roomB)!.msgs.filter((m) => m.kind === "system").length, 0, "不写判忙告警行");
+  // 进度冻结 ≥ 5 分钟 → 现有升级路径
+  nowMs += 5 * 60_000 + 1;
+  await settle();
+  assert.equal(escs.length, e0 + 1, "真卡住 → 强制 Esc");
+  assert.equal(pasted.length, n0 + 1, "Esc 之后投递");
+  assert.ok(store.get(roomB)!.msgs.some((m) => m.kind === "system" && /判忙已/.test(m.text ?? "")), "先写告警行");
+  activeMs.delete("chat:wrG#b");
+  busy = new Set();
+  nowMs = 10_000;
 }
 // 重开 store (模拟 reload): 账本状态一致
 {

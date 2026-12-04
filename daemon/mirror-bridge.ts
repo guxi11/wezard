@@ -2751,6 +2751,10 @@ export interface MirrorBridge {
   /** Transcript mtime of the session bound to `target`; 0 = no session / not
    *  written yet. One statSync, no tmux — no pane probe. */
   lastActivity: (target: string) => number;
+  /** Transcript 里最后一条真记录 (带 timestamp) 的时刻; 0 = 没有会话 / 还没写过 / 读不到。
+   *  这是「这一轮还在前进」的判据 (room-hub 判忙升级); 不要改用 mtime —— 闲置会话的 jsonl
+   *  会被外部碰新 (见 peers.ts `lastRecordMs`)。 */
+  lastRecordAt: (target: string) => number;
   /** Pane cap: when more than `max` session panes are alive, kill the least
    *  recently active ones (transcript mtime) until the count fits, but KEEP
    *  the persisted binding — the next inbound resurrects it via the dead-pane
@@ -8138,6 +8142,11 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     lastActivity: (target) => {
       const jsonl = jsonlOf(target);
       try { return jsonl ? statSync(jsonl).mtimeMs : 0; } catch { return 0; }
+    },
+    lastRecordAt: (target) => {
+      const jsonl = jsonlOf(target);
+      if (!jsonl) return 0;
+      try { return lastRecordMs(jsonl); } catch { return 0; }
     },
     reapIdle: async (idleMs, skip) => {
       const now = Date.now();

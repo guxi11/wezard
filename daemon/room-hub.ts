@@ -47,6 +47,10 @@ export interface HubPorts {
    *  贴进去时 injectText 会为它重生, 所以缺省 live 视为 true 的老行为。 */
   live?: (target: string) => Promise<boolean>;
   idle: (target: string) => Promise<boolean>;
+  /** 判忙时的**进度**判据: 目标绑定的 transcript 最后一条真记录的时刻 (0 = 没有 / 读不到)。
+   *  判忙期间它比上次观测大 = 这一轮还在调工具前进, 判忙起点重置、不升级; 连续
+   *  BUSY_ESCALATE_MS 也不前进才是真卡住。缺省不给 = 老行为 (纯 5 分钟超时)。 */
+  activeAt?: (target: string) => number;
   interrupt: (target: string) => Promise<void>;
   /** `tail` = 这次唤醒要挂的提醒尾巴 (见 tailOf); pane 放行之后才由 injectText 渲染。 */
   paste: (target: string, text: string, tail?: WakeTail) => Promise<PasteResult>;
@@ -100,7 +104,8 @@ export const createRoomHub = (p: HubPorts) => {
   const reminded = new Set<string>();              // duty key: 已提醒过 (轮终贴提醒 / Stop hook 拦一次)
   const stopChecked = new Map<string, number>();   // uid → 它的 Stop hook 最近一次来问的时刻
   const busyNoted = new Set<string>(); // 已打过「目标忙」info 的 uid, 投成功或不忙时清掉
-  const busySince = new Map<string, number>(); // uid → 连续判忙的起点 (升级判据)
+  // uid → 连续判忙的起点 + 上次观测到的 transcript 进度记号 (升级判据)
+  const busySince = new Map<string, { since: number; mark: number }>();
   const escalated = new Set<string>();         // uid → 这一场卡忙已写过告警行 (投成功/不忙时清掉)
   const replyHintGiven = new Set<string>(); // uid → 已随投递附过「用 chat_reply 交代」半句 (本进程内不再附; 重启重给一次)
   const failedAs = new Map<string, PasteResult>(); // uid → 上次投递失败的结果 (只在状态变化时打 warn, 30s 重踢不刷屏)
@@ -332,8 +337,11 @@ export const createRoomHub = (p: HubPorts) => {
     // 只有活着的 pane 才需要等它闲 (或按 interrupt 先 Esc)。
     const live = p.live ? await p.live(w.target) : true;
     if (live && !(await p.idle(w.target))) {
-      const since = busySince.get(uid) ?? now();
-      busySince.set(uid, since);
+      // transcript 还在前进 = 长回合在调工具, 不是卡死: 起点随每次前进重置。
+      const active = p.activeAt ? p.activeAt(w.target) : 0;
+      const prev = busySince.get(uid);
+      const since = prev && active <= prev.mark ? prev.since : now();
+      busySince.set(uid, { since, mark: Math.max(prev?.mark ?? 0, active) });
       const stuckMs = now() - since;
       if (!wantsInterrupt && stuckMs < BUSY_ESCALATE_MS) {
         if (!busyNoted.has(uid)) {
@@ -358,7 +366,7 @@ export const createRoomHub = (p: HubPorts) => {
           });
         }
       }
-      busySince.set(uid, now());
+      busySince.set(uid, { since: now(), mark: Math.max(prev?.mark ?? 0, active) });
       await p.interrupt(w.target); // 先 Esc 打断再投, 不拆 pane (§3b I-1); 被打断那一轮的 duty 不关
     }
     busyNoted.delete(uid);
