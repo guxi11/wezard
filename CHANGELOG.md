@@ -2,7 +2,7 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [3.0.8] - 2026-12-05
 
 ### Added
 - **rolepage 的 duty 看板 (admin 678 经 `.wezard-1`)** — 左栏标题行新增「看板」开关 (与列表 / 图并列, 点亮后主区换成看板, 点卡片跳到那条消息、看板收起)。账本里的一条 duty = 一张卡, 分四列: **已超时 / 开着 / 已完成 / 已取消·passed**; 卡片带题 (开账那行的摘要)、asker → holder、room / 频道、开了多久·静默多久 (已关的: 关账时刻·用时)。顶部时间范围 今天 / 7 天 / 30 天 / 自定义起止, 已关的按「开账或关账落在范围内」收, **开着的无论多久都在**, 开账早于范围起点的标「跨期」; 缺省只看当前 role 相关 (它是 asker 或 holder), 一键切「全部」, 另可按 room / 频道过滤; 每列默认 30 张, 「显示更多」逐页加 (上限 200); 窄屏列横向滑动吸附。数据来自新路由 `GET /api/duties` (`shared/chat-http.ts`, daemon 与独立 svr 共用; 无账本的 svr 回 503), 分列 / 过滤 / 排序是纯函数 `shared/duty-board.ts`, **不新增账本语义、不改 daemon 写路径**。「已超时」口径与 daemon 催办同一套判定 (`shared/room-overdue.ts` 新增稳定谓词 `overdueStateOf`: 下游子件还开着 / 球在人那边 / holder 查无此人都不算; 与 `overdueDue` 的区别是不看已落的提醒行, 所以落过提醒后仍是超时); 阈值经 `WorldFacts.overdueMin` 随快照带给 svr (改 `rooms.overdue.*` 后看板跟着变)。性能: 只载入「有未决 duty 或最近动静够新」的 room (`loadCut`: min(范围起点, now − groupMin) 之前的 room 既出不了已关卡片也改不了超时判定), 冷归档 room 不在 `ids()` 里、从不触发归档恢复, 页脚只报「另有 N 个冷归档 room 未载入」; 看板开着时前端 15s 刷新一次。`dutyFacts` 的摘要抽成 `dutySummary` 供两处共用。测试: `tests/duty-board.test.ts` (分列 / 与催办同口径 / 只催叶子 / 时间范围 / 过滤 / 限条数 / 预筛), `tests/room-view-api.test.ts` 增 `/api/duties` 一节。
@@ -16,8 +16,6 @@
 - **perceptron 判「要接待」时找不到本帖 room 的 host, 只能猜别的帖的实例名 (2026-12-04 人报: 「channel 里的 top 帖子, 就应该在判断要接待之后新建一个 room 和 host, 而不是找已有的 host」)** — 新帖 room 诞生时已领号开出**本 room** 的 host 实例 (`roomStewardOf` → `localManifestation`, 从不借用别的 room 的 host), 但它从没发过言: `room_read` 只给消息行, `wizard_roster` 在调用方 ctx 过交接线时被压成 L0「只列在场」(显式 `chat` 收窄也一起被压掉了), 于是 perceptron 看不到它的名字, 只能逐个试 `tpmt-100/101/…` (全是别的帖的实例) —— 全被 `judgeActivate` 拒 (「只能激活本 room 的 wizard 成员」), 最后空判决, 人那条新帖无人接待 (实录 `topic:CiBoUO…/CiD4Ndsmo…` 20:55 的新帖; 20:58 人改发 @ 机器人的版本才被 host 接住)。现在 `room_activate` 的 `to` 接受保留地址 **`host`** = 本 room 此刻的 host (读时求值; 频道帖子 room 还没有 host 时就地领号新开**本 room** 的实例, 与 room 诞生 / boot 自愈同一条路, 绝不跨 room 借用); perceptron 宪章与工具描述写明「本 room 的 host 直接写 `host`, 不猜实例名」。名册分层也修正: 显式 `chat` 收窄在 ctx 超线时仍给 L1 (`rosterLayerOf`; 降级行自己就建议「query/chat 收窄」), 且 L1 的 base 优先取被问的那个聊天 —— 否则 topic room 里会拿频道那侧的 base 把本 room 成员全滤掉。测试 `tests/room-assign.test.ts` (⑥) / `tests/roster-pyramid.test.ts` (5b)。
 - **`scripts/external-rehearsal.sh` 在 macOS 上没有隔离 tmux, 收尾的 `kill-server` 打掉人的真服务器** — `TMUX_TMPDIR` 指向的目录不存在时 tmux (macOS 3.6a 实测) 不报错、静默回落到 `/tmp/tmux-<uid>`: 演练 daemon 的 pane 开进真服务器, 收尾那句 `tmux kill-server` 收掉的是真服务器 (2026-12-02 全机 wizard 的 pane 掉了两回; tmux 服务器重启后 pane id 复用, 还把一个 wizard 的绑定带偏到别人的会话上)。现在 socket 目录在起 daemon 之前建好, 收尾按 socket 全路径 (`tmux -S …/tmux-<uid>/default`) 收: 目录万一没建成也打不到真服务器。
 - **频道里 @ 了非 wezard 目标、且后面跟着斜杠命令的消息仍进 monitor (2026-12-01 实录三条 `@项目助手​/log`)** — 企微把选中式 @ 渲染成 `@名字` + 零宽分隔 U+200B (常翻倍) + 人接着打的字; JS 的 `\s` 不认 U+200B, 名字与 `/log` 黏成一个 token, 整体成路径形状被 `looksLikeResource` 当资源剔掉 → 门判「没叫任何人」放行, 落行唤醒 perceptron、host 白答一轮 (daemon.log e9efdfe3 / a3236749 / d9b94f63; 运行中的 daemon 已含 d38c919, 非漏 reload)。`shared/mention-filter.ts` 的 `atTokens` 先把零宽一族 (U+200B–U+200D / U+2060 / U+FEFF) 归一成空格再分词: 名字止于零宽处, 后面的字另起一词 —— 该形态按「艾特别人」丢弃, 正常 @ 本机器人 (零宽后接命令也算) / 无 @ / 喂路径照旧放行。群入站门 (`addressedElsewhere`) 与频道 ingest 门 (`mentionedOthers`) 共用此判据。测试 `tests/mention-filter.test.ts` / `tests/channel-mention-filter.test.ts` (实录字节级复现)。
-
-### Fixed
 - **频道帖 room 里的审批卡发不出去 (40058 chatid 超长), 失败时还被当成人拒绝** — `targetChatId` 把 `topic:<频道>/<帖子>` 剥成 `<频道>/<帖子>` (>64 字符) 直送企微, 回 40058; `channel.ts` 的 topic 分支认不出无前缀的串, 卡从未到人。现在 topic room id 整串保留, 出站补丁按 `channel-posts` 配对表投到该帖的 native 群 chatid (裸 `opk…`, 落盘/reload 后仍在), 配不上对才退问话人私聊 (`lastAsker`); 两者都没有时显式抛错而不是静默丢弃。approval 发卡失败且目标是帖子 room 时, 在帖子评论区留一行「投递失败、未被放行、不是有人拒绝」, 不再把投递失败伪装成审批超时。测试 `tests/channel-topic-card.test.ts`。
 
 ## [3.0.7] - 2026-12-01
@@ -1715,7 +1713,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.7...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.8...HEAD
+[3.0.8]: https://github.com/guxi11/wezard/compare/v3.0.7...v3.0.8
 [3.0.7]: https://github.com/guxi11/wezard/compare/v3.0.6...v3.0.7
 [3.0.6]: https://github.com/guxi11/wezard/compare/v3.0.5...v3.0.6
 [3.0.5]: https://github.com/guxi11/wezard/compare/v3.0.4...v3.0.5
