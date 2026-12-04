@@ -207,6 +207,16 @@ const Wrc = z.object({
     })
     .default({})
     .describe("主机内存闸 (仅 Linux): 可用内存不足时不再起新的 CLI"), { gate: "card", apply: "hot" }),
+  // CLI 一起来就退 / 起不来时, respawn 会被每条入站消息和 room pump 的 30s 重投反复触发,
+  // 每轮一块新 pane (一个 pty) —— macOS 默认只有 511 个 pty, 被占满后 iTerm 新窗口一开就退。
+  spawnGuard: knob(z
+    .object({
+      maxRespawns: z.number().int().nonnegative().default(4).describe("同一个 wizard 在 windowMin 分钟内最多 respawn (--resume 重生 pane) 几次; 超出暂停重生、群里提示一次, 窗口滑出后自动恢复; 0 = 不设防"),
+      windowMin: z.number().int().positive().default(10).describe("respawn 熔断的滑动窗口 (分钟)"),
+      hardMaxPanes: z.number().int().nonnegative().default(120).describe("tmux 全机 pane 总数 (list-panes -a) 达到此值就不再新建 pane (领暖 shell / 备用不受限); 0 = 不设防"),
+    })
+    .default({})
+    .describe("pane 启动失败 / 崩退循环的熔断: 限 respawn 频率与 pane 总数, 保护本机 pty"), { gate: "card", apply: "hot" }),
   // 机器人显示名由建机器人的人自己取, 我们无法从消息里读到。群里 @ 它 / 引用它的
   // 气泡时, WeCom 会把 `@<显示名>` 塞进正文; 配上真名才能把它从 prompt 里剥干净。
   botNames: z.array(z.string()).default([]).describe("机器人在企微里的显示名 (可多个业务别名), 用于剥掉 @; 内置 wezard 恒生效"),
