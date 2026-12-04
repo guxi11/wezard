@@ -1,6 +1,7 @@
 // 频道的非 @ 帖子 / 评论 (topic_event / topic_reply_event) 里 @ 了别人而非本机器人 → ingest 前丢弃。
 // 放行: 开头点 .name、艾特了本机器人 (内置名 + botNames)、只有路径 / 扩展名形状、代码里的 @、topic_at_bot 兜底行。
 // 不 fail-open: botNames 没配也拦; 只有 `${inline_mention}` 结构化标记 (正文被剥空) 也拦。
+// 帖级闩锁: 本帖出现过明确 @ 别人后, 之后没有明确 @ wezard 的消息都不进 monitor; 明确 @ wezard 才解除。
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +13,8 @@ import { installChannelEvents, type ChannelHuman } from "../daemon/channel.js";
 // channel.ts 的 seen 去重表是模块级的: id 跨 run 要全局唯一。
 let n = 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const run = async (botNames: string[], contents: string[], kind: "post" | "reply" = "post"): Promise<ChannelHuman[]> => {
+
+const setup = (botNames: string[]) => {
   const ROOT = mkdtempSync(join(tmpdir(), "channel-mention-"));
   const cfg = ConfigSchema.parse({
     bot: { botId: "test", secret: "test" },
@@ -31,16 +33,39 @@ const run = async (botNames: string[], contents: string[], kind: "post" | "reply
     },
   };
   installChannelEvents(client as never, cfg, pino({ level: "silent" }), { nativeWaitMs: 50, ingest: (e) => ingested.push(e) });
+  return { ingested, bodyOf, client: client as never };
+};
+
+const frameOf = (kind: "post" | "reply", post: string, id: string) => ({
+  cmd: "aibot_topic_event_callback",
+  body: {
+    topic_id: "topicT", msgid: "m-" + id, from: { userid: "tester" }, create_time: 1700000000,
+    event: kind === "post"
+      ? { eventtype: "topic_event", topic_event: { type: 1, post_id: post } }
+      : { eventtype: "topic_reply_event", topic_reply_event: { type: 1, post_id: post, reply_id: id } },
+  },
+});
+
+const run = async (botNames: string[], contents: string[], kind: "post" | "reply" = "post"): Promise<ChannelHuman[]> => {
+  const { ingested, bodyOf, client } = setup(botNames);
   for (const content of contents) {
     const id = "x" + ++n;
     bodyOf.set(id, content);
-    client.wsManager.handleFrame({
-      cmd: "aibot_topic_event_callback",
-      body: { topic_id: "topicT", msgid: "m-" + id, from: { userid: "tester" }, create_time: 1700000000,
-        event: kind === "post"
-          ? { eventtype: "topic_event", topic_event: { type: 1, post_id: id } }
-          : { eventtype: "topic_reply_event", topic_reply_event: { type: 1, post_id: "P", reply_id: id } } },
-    });
+    client.wsManager.handleFrame(frameOf(kind, kind === "post" ? id : "P", id));
+  }
+  await sleep(400);
+  return ingested;
+};
+
+/** 同一帖内的连续事件 (闩锁按 room 记): 缺省都用本帖的 post id, 也可显式给另一帖验隔离。 */
+const runSeq = async (botNames: string[], steps: Array<{ kind: "post" | "reply"; content: string; post?: string }>): Promise<ChannelHuman[]> => {
+  const { ingested, bodyOf, client } = setup(botNames);
+  const firstPost = "P" + ++n;
+  for (const step of steps) {
+    const id = "s" + ++n;
+    const post = step.post ?? firstPost;
+    bodyOf.set(step.kind === "post" ? post : id, step.content);
+    client.wsManager.handleFrame(frameOf(step.kind, post, id));
   }
   await sleep(400);
   return ingested;
@@ -71,4 +96,58 @@ for (const kind of ["post", "reply"] as const) {
   assert.equal((await run(B, ["结论 [✦](https://bubble.top/role?id=x&role=chat%3AG%23x)"], kind)).length, 0, kind + ": 其他机器人回复 (wezard link) → 丢弃");
   assert.equal((await run([], ["结论 [✦](https://bubble.top/role?id=x&role=chat%3AG%23x)"], kind)).length, 0, kind + ": 其他机器人回复 → 丢弃 (botNames 未配也拦)");
 }
+
+// ── 帖级闩锁 ────────────────────────────────────────────────────────────
+// 2026-12-04 实录: 首条帖文 `@项目助手 当前频道的创建人是谁` 只 @ 了别的机器人, 后续消息也不该被感知。
+// 首条帖文 (结构化 @ 别人) → 闩上; 闩锁期内无 @ 的消息丢弃; 明确 @ wezard 解除, 之后恢复。
+assert.equal((await runSeq(B, [
+  { kind: "post", content: "@张三 首帖" },
+  { kind: "reply", content: "看下" },
+  { kind: "reply", content: "再补一句" },
+])).length, 0, "首条帖文 @ 别人 → 闩锁; 期内无 @ 的评论 → 丢弃");
+
+assert.equal((await runSeq(B, [
+  { kind: "post", content: "请 ${inline_mention:aibOther0001} 看下" },
+  { kind: "reply", content: "看下" },
+  { kind: "reply", content: "还有这个" },
+])).length, 0, "首条帖文结构化 @ 别人 → 闩锁; 期内无 @ 的评论 → 丢弃");
+
+assert.equal((await runSeq(B, [
+  { kind: "post", content: "@张三 首帖" },
+  { kind: "reply", content: "看下" },
+  { kind: "reply", content: "@wezard 处理下" },
+  { kind: "reply", content: "补充" },
+])).length, 2, "明确 @ wezard → 解除闩锁, 之后普通消息放行");
+
+assert.equal((await runSeq(B, [
+  { kind: "post", content: "请 ${inline_mention:aibOther0001} 看下" },
+  { kind: "reply", content: "@weSingapore 处理下" },
+  { kind: "reply", content: "补充" },
+])).length, 2, "结构化 @ 别人后, @ 配置的机器人名同样解除");
+
+assert.equal((await runSeq(B, [
+  { kind: "post", content: "@张三 首帖" },
+  { kind: "reply", content: "@all 都看下" },
+  { kind: "reply", content: "补充" },
+])).length, 2, "@全员 = 明确点本机器人 → 解除");
+
+// .name 寻址闩锁期内照常放行, 但不算「明确 @ wezard」: 不解除, 后面的普通消息仍丢。
+assert.equal((await runSeq(B, [
+  { kind: "post", content: "@张三 首帖" },
+  { kind: "reply", content: ".wezardd-53 看下" },
+  { kind: "reply", content: "普通消息" },
+])).length, 1, ".name 放行但不解除闩锁");
+
+// 闩锁按 room 记: 另一帖 (另一个 post id) 不受影响。
+assert.equal((await runSeq(B, [
+  { kind: "post", content: "@张三 首帖" },
+  { kind: "post", content: "看下", post: "P-other" },
+])).length, 1, "另一帖的普通消息不受本帖闩锁影响");
+
+// 同时 @ 别人与本机器人 → 明确点了我: 放行 (且不闩锁)。
+assert.equal((await runSeq(B, [
+  { kind: "post", content: "@张三 @weSingapore 一起看下" },
+  { kind: "reply", content: "看下" },
+])).length, 2, "@别人 + @本机器人 → 放行, 不闩锁");
+
 console.log("channel mention filter ok");

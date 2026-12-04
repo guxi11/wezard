@@ -65,6 +65,11 @@ export const mentionedOthers = (botNames: readonly string[], text: string): stri
 /** 这句话是说给别人的 (有人被艾特, 且没有一个是本机器人)。 */
 export const addressesOthers = (botNames: readonly string[], text: string): boolean => mentionedOthers(botNames, text).length > 0;
 
+/** 这句话里明确点了本机器人 (token 是机器人名 / 全员)。与 `addressedElsewhere` 的区别:
+ *  它回答「有没有冲我来的 @」而不是「该不该拦」—— 帖级闩锁靠它认「明确 @ wezard」这条解除信号。 */
+export const mentionsSelf = (botNames: readonly string[], text: string): boolean =>
+  atTokens(text).some((t) => isBot(botNames, t));
+
 /** 内置机器人名 (恒生效, 与 `wrc.botNames` 合并后才拿来比)。 */
 export const BUILTIN_BOT_NAMES = ["wezard"] as const;
 

@@ -14,7 +14,7 @@ import { generateReqId, type WSClient, type WsFrame } from "@wecom/aibot-node-sd
 import type { Logger } from "pino";
 import type { Config } from "../shared/config.js";
 import { sleep } from "../shared/std.js";
-import { BUILTIN_BOT_NAMES, hasBareMention, leadsWithName, mentionIds, mentionedOthers } from "../shared/mention-filter.js";
+import { BUILTIN_BOT_NAMES, hasBareMention, leadsWithName, mentionIds, mentionedOthers, mentionsSelf } from "../shared/mention-filter.js";
 import { endsWithBotFooter } from "../shared/message-footer.js";
 import { learnChannel, learnChannelPost, postBaseOf, topicRoomOf } from "./channel-posts.js";
 import { parseTopicRoomId, type TopicRoomRef } from "../shared/topic-room.js";
@@ -537,6 +537,16 @@ export const installChannelEvents = (client: WSClient, cfg: Config, log: Logger,
     return;
   }
 
+  /** 帖级闩锁 (topic room / post → 已闩锁): 本帖出现过明确 @ 别人 (非本机器人) 的消息后, 之后没明确
+   *  @ 本机器人的消息都不进 monitor, 直到出现明确 @ wezard 的消息才解除。内存态 (与 `seen` 同口径):
+   *  daemon 重启后从「未闩锁」重新积累 —— 跨重启的持久化不做, 见 CHANGELOG 遗留。 */
+  const latched = new Set<string>();
+  const latchOf = (room: string, on: boolean): void => {
+    if (on) latched.add(room);
+    else latched.delete(room);
+    if (latched.size > 3000) latched.delete(latched.values().next().value!);
+  };
+
   /** 落一行人话; 没有 ingest (旧接线 / 测试桩) 就只记日志 —— 静默丢话是不允许的。 */
   const ingest = (e0: ChannelHuman, rawContent = ""): void => {
     // 别的 wezard 机器人的回复 (每条出站气泡都以 `[✦](…/role?id=…)` 收尾) 不是人说的话: 不落行、
@@ -552,16 +562,28 @@ export const installChannelEvents = (client: WSClient, cfg: Config, log: Logger,
     // 频道正文里的 `${inline_mention:<id>}` 结构化标记 (cleanContent 已剥成空) 带着 id: 点的是本机器人
     // (cfg.bot.botId) = 目标明确, 等同 mention:"bot" —— 直达 host, 不再交给 perceptron 判「指不指向自己」;
     // 只有别人的 id = 说给别人的, 丢弃; 裸标记 (没 id) 说不清点的是谁, 照旧丢弃。
+    // 帖级闩锁: 明确 @ 别人 → 闩上; 之后无明确 @ 本机器人的消息一律丢, 只有明确 @ wezard (或 @全员)
+    // 才解除。`.name` / @别人 / 裸标记都不解除; 首条帖文与后续评论同一个 room, 所以闩锁按 room 记。
+    const botNames = [...BUILTIN_BOT_NAMES, ...(cfg.wrc.botNames ?? [])];
     const ids = mentionIds(rawContent);
     const selfMention = !!cfg.bot.botId && ids.includes(cfg.bot.botId);
     const e: ChannelHuman = selfMention && e0.mention !== "bot" ? { ...e0, mention: "bot" } : e0;
-    if (e.mention !== "bot" && !leadsWithName(e.text)) {
+    const lead = leadsWithName(e.text);
+    if (e.mention === "bot" || (!lead && (selfMention || mentionsSelf(botNames, e.text)))) {
+      // 明确 @ 了本机器人: 放行, 并解除本帖闩锁。
+      latchOf(e.room, false);
+    } else if (!lead) {
       const others = ids.length
         ? ids.filter((id) => id !== cfg.bot.botId)
         : hasBareMention(rawContent) ? ["<inline_mention>"]
-          : mentionedOthers([...BUILTIN_BOT_NAMES, ...(cfg.wrc.botNames ?? [])], e.text);
+          : mentionedOthers(botNames, e.text);
       if (others.length) {
-        log.info({ room: e.room, msgid: e.msgid, others, structured: ids.length > 0 }, "channel: @ 了别人而非本机器人, 不进 monitor (丢弃)");
+        latchOf(e.room, true);
+        log.info({ room: e.room, msgid: e.msgid, others, structured: ids.length > 0 }, "channel: @ 了别人而非本机器人, 不进 monitor (丢弃, 本帖闩锁)");
+        return;
+      }
+      if (latched.has(e.room)) {
+        log.info({ room: e.room, msgid: e.msgid }, "channel: 本帖已闩锁 (曾 @ 别人), 无 @ 本机器人的消息不进 monitor (丢弃)");
         return;
       }
     }
@@ -607,6 +629,8 @@ export const installChannelEvents = (client: WSClient, cfg: Config, log: Logger,
         // 配上的这一对就是「帖子 → 频道」的唯一判据 (原生帧里没有频道标识)。
         if (learnChannelPost(cfg, native, topicId, postId)) log.info({ topicId, post: native }, "channel post learned");
         log.info({ topicId, postId, msgid, nativeChat: native }, "channel at_bot: carried by native frame, bridge skip");
+        // 人明确 @ 了本机器人 —— 即便这句话不走 ingest, 也要解除本帖闩锁 (否则之后的普通消息继续被丢)。
+        latchOf(roomFor(topicId, postId), false);
         await record(cfg, topicId, postMsg(await fetchPost(client, topicId, postId, log)));
         if (replyId) await record(cfg, topicId, replyMsg(await fetchReply(client, topicId, postId, replyId, log), postId));
         return;

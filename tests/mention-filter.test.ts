@@ -1,6 +1,6 @@
 // 群消息「艾特了别人」判定 (shared/mention-filter.ts): 有 @ 但没一个冲着本机器人、且剩下的不是资源 → 拦。
 import assert from "node:assert/strict";
-import { addressedElsewhere, addressesOthers, leadsWithName, looksLikeResource, mentionedOthers } from "../shared/mention-filter.js";
+import { addressedElsewhere, addressesOthers, leadsWithName, looksLikeResource, mentionedOthers, mentionsSelf } from "../shared/mention-filter.js";
 
 const BOT = ["wezard", "weSingapore"];
 const others = (t: string): boolean => addressesOthers(BOT, t);
@@ -80,6 +80,14 @@ assert.deepEqual(addressedElsewhere(["weSingapore"], "@wezard @张三"), [], "�
 assert.deepEqual(addressedElsewhere(["weSingapore"], ".fix 请 @张三 看下"), [], "开头 .name 放行");
 assert.equal(leadsWithName(".fix 请看"), true);
 assert.equal(leadsWithName("请 .fix 看"), false, "不在开头只是提及");
+
+// 帖级闩锁的解除信号: 这句里有没有明确点本机器人 (无 @ / 只有别人都不算)。
+assert.equal(mentionsSelf(BOT, "@weSingapore 看下"), true, "点名机器人");
+assert.equal(mentionsSelf(BOT, "@wezard请看下"), true, "内置名紧贴中文");
+assert.equal(mentionsSelf(BOT, "@all 开会"), true, "@全员");
+assert.equal(mentionsSelf(BOT, "@张三 看下"), false, "只点了别人");
+assert.equal(mentionsSelf(BOT, "看下"), false, "没 @");
+assert.equal(mentionsSelf(BOT, "@src/foo.ts 看下"), false, "路径不是点名");
 
 console.log("mention-filter ok");
 
