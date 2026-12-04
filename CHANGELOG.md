@@ -2,6 +2,11 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.0.9] - 2026-12-05
+
+### Fixed
+- **rolepage chatdetail 里消息与工具调用按时间排成一条流 (2026-12-04 人报: 别人后发的消息被压在还在长的工具调用块下面)** — 出侧不再把一轮画成一块锚在轮次起点的过程框: 工具调用节点与消息行 (入消息 / 账本气泡 / 唤醒行) 以各自时刻为排序主键排进同一条有序流, 中间插过消息就把工具块断开; 连续且中间无消息的调用仍合成一个可展开的紧凑块, 轮次头只在按时间最早的一段画一次。时间取 CLI 记录里的 `TurnItem.ts` / 账本行 `at`, 缺失才回落到 chatdetail 的展示时刻; 只改渲染与折叠顺序 (`shared/detail-render.ts` 的 `turnAtoms` / `renderStepRun`, `shared/role-render.ts` 的 `wizardStream`, `web/chat.js` 的 `headless`), 不动账本行语义、不改 turn 存储格式、不重写已落盘的 jsonl。测试 `tests/wizard-stream-order.test.ts` / `tests/wizard-stream.test.ts`。
+
 ## [3.0.8] - 2026-12-05
 
 ### Added
@@ -1713,7 +1718,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.8...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.9...HEAD
+[3.0.9]: https://github.com/guxi11/wezard/compare/v3.0.8...v3.0.9
 [3.0.8]: https://github.com/guxi11/wezard/compare/v3.0.7...v3.0.8
 [3.0.7]: https://github.com/guxi11/wezard/compare/v3.0.6...v3.0.7
 [3.0.6]: https://github.com/guxi11/wezard/compare/v3.0.5...v3.0.6
