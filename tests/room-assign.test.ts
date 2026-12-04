@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRoomHub } from "../daemon/room-hub.js";
 import { openRoomStore } from "../daemon/rooms.js";
-import { applyOp, DAEMON, foldRoom, judgeActivate, openDuties, wasActivated, type AssignOp, type PerceiveOp, type RoomOp, type Who } from "../shared/room.js";
+import { activateRefOf, applyOp, DAEMON, foldRoom, isHostRef, judgeActivate, openDuties, roomHost, wasActivated, type AssignOp, type PerceiveOp, type RoomOp, type Who } from "../shared/room.js";
 import { room as mkRoom, uid, W } from "./room-fixture.js";
 
 const A = W(uid(1)), B = W(uid(2)), M = W(uid(9)), H1: Who = { kind: "human", id: "u1" };
@@ -161,4 +161,22 @@ const humanRow = (s: ReturnType<typeof withMonitor>, text = "谁来接") => {
   assert.equal(openDuties(s).length, 2, "重复 perceive 不加开");
 }
 
-console.log("room-assign ok (assign/perceive 开 duty / 注入无 perceptron 痕迹 / 存量兼容 / 已读行补唤醒)");
+// ⑥ `host` 保留地址 (2026-12-04 人报: 新帖 room 的 host 刚领号诞生、从没发过言, 账本 / 名册里
+//    都看不到它的名字 —— perceptron 只能猜别的帖的实例名, 全被拒 → 空判决)。写 `host` 直接落到本
+//    room 的 host; 别的 room 的实例名照旧被拒 (绝不跨 room 借用 host)。
+{
+  const s = withMonitor(); // A = founder (host), M = monitor (不当 host)
+  const h = humanRow(s);
+  assert.equal(roomHost(s)!.id, A.id, "host 跳过 monitor");
+  assert.equal(activateRefOf("host", () => roomHost(s), () => undefined).who?.id, A.id);
+  assert.equal(activateRefOf(".host", () => roomHost(s), () => undefined).who?.id, A.id, "带点名记号也认");
+  assert.equal(activateRefOf("HOST", () => roomHost(s), () => undefined).who?.id, A.id, "大小写不敏感");
+  assert.ok(!isHostRef("tpmt-102"), "实例名不是 host 保留字");
+  const none = activateRefOf("host", () => undefined, () => undefined);
+  assert.ok("error" in none, "没有 host = 报错 (调用方决定要不要就地补座位)");
+  const other = W(uid(7)); // 别的 room 的实例
+  assert.equal(judgeActivate(s, M, [h.id], [other]).ok, false, "跨 room 的实例名照旧被拒");
+  assert.equal(activateRefOf("B", () => roomHost(s), (r) => (r === "B" ? B : undefined)).who?.id, B.id, "成员名照旧能用");
+}
+
+console.log("room-assign ok (assign/perceive 开 duty / 注入无 perceptron 痕迹 / 存量兼容 / 已读行补唤醒 / host 保留地址)");

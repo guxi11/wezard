@@ -564,10 +564,10 @@ export const createWezardServer = (): McpServer => {
     {
       title: "Perceive who should answer the last human message (perceptron only)",
       description:
-        "perceptron 的感知判决: 把本 room 最后一条人话在 `to` 名单里**每个成员**名下开成 duty 并唤醒。**判决不写消息行** —— 被激活者只看到人的原话; 名单与理由落在判决记录 (perceive op), rolepage 可见。不给 `to` (或空) = 判不回应: 不开 duty、不投递、不落任何记录。同一条人话只能判一次。只有本 room 的 perceptron 能调, 别的 wizard 一律 403。",
+        "perceptron 的感知判决: 把本 room 最后一条人话在 `to` 名单里**每个成员**名下开成 duty 并唤醒。**判决不写消息行** —— 被激活者只看到人的原话; 名单与理由落在判决记录 (perceive op), rolepage 可见。不给 `to` (或空) = 判不回应: 不开 duty、不投递、不落任何记录。同一条人话只能判一次。只有本 room 的 perceptron 能调, 别的 wizard 一律 403。`to` 里的 `host` 是保留地址 = 本 room 此刻的 host（新帖 room 的 host 刚领号诞生、从没发过言, 账本和名册里都看不到名字: 写 `host`, 不要猜实例名, 更不要填别的 room 的实例）。",
       inputSchema: currentAddressSchema({
         re: z.string().describe("最后一条人话的消息 id (账本行首方括号里的 id)。"),
-        to: z.union([z.string(), z.array(z.string())]).optional().describe("应回应的成员名单 (wizard 名, 可多个); 省略 / 空 = 不回应。"),
+        to: z.union([z.string(), z.array(z.string())]).optional().describe("应回应的成员名单 (wizard 名, 可多个; `host` = 本 room 的 host); 省略 / 空 = 不回应。"),
         reason: z.string().optional().describe("一句话理由 (为什么是它们): 记在判决记录里, rolepage 可见。"),
       }),
     },

@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { expandHome } from "./paths.js";
 import { stripLegacyTail } from "./reminder.js";
 import { parseTopicRoomId } from "./topic-room.js";
+import { stripSigil } from "./session-label.js";
 
 // ── 身份 ───────────────────────────────────────────────────────────────
 
@@ -685,6 +686,27 @@ export const idList = (x: unknown): string[] =>
 export const wasActivated = (s: RoomState, msgId: string): boolean =>
   s.msgs.some((m) => m.kind === "trigger" && m.sys === "activate" && (m.re ?? []).includes(msgId))
   || [...s.duties.values()].some((d) => d.msg === msgId && d.via === "assign");
+
+/** room_activate 的 `to` 保留地址 `host` = 本 room 的 host 槽位 (读时求值, 由调用方解析成 roomHost)。
+ *  新帖 room 的 host 刚领号诞生、从没发过言, 账本 / 名册里都看不到它的名字 —— perceptron 写 `host`,
+ *  不猜实例名, 也不借用别的 room 的 host (2026-12-04 人报: 猜成了别的帖的 tpmt-N, 全被拒 → 空判决)。 */
+export const HOST_REF = "host";
+export const isHostRef = (ref: string): boolean => stripSigil(ref).toLowerCase() === HOST_REF;
+
+/** room_activate 的一条 `to` 地址: 保留字 `host` 交给调用方现算的本 room host (没有 = error, 调用方
+ *  决定要不要就地补座位); 其余交给 resolve (名字 / uid / 成员名)。纯函数。 */
+export const activateRefOf = (
+  ref: string,
+  host: () => Who | undefined,
+  resolve: (ref: string) => Who | undefined,
+): { who: Who } | { error: string } => {
+  if (isHostRef(ref)) {
+    const h = host();
+    return h ? { who: h } : { error: "本 room 还没有 host (写 host 之前先让本 room 落一个 host, 或点名成员)" };
+  }
+  const who = resolve(ref);
+  return who ? { who } : { error: "认不出这个地址: " + ref };
+};
 
 /** room_activate (感知判决) 的判定 (判决不写消息行): re 必须本 room 最后一条人话, to = 应回应名单
  *  (0..N, 逐个必须是本 room 的 wizard 成员; 去重后的空名单 = 判不回应, 调用方不落任何记录),

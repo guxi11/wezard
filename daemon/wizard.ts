@@ -925,6 +925,11 @@ export interface L0Args {
   members?: readonly L0Members[];
 }
 
+/** 名册的分层判决 (v3 §4 金字塔): 显式 `scope:"all"` 才是 L2 (ctx 超线压回 L0); 显式 `chat`
+ *  收窄是 L1 —— **ctx 超线也照给**, 降级行自己就建议「query/chat 收窄」; 其余 L0 在场。 */
+export const rosterLayerOf = (b: { scope?: "chat" | "all"; chat?: string }, degraded: boolean): "L0" | "L1" | "L2" =>
+  b.scope === "all" ? (degraded ? "L0" : "L2") : b.chat ? "L1" : "L0";
+
 /** L0 在场 (默认层): 自己 + 本群管家 + 学徒 (钉住, 截断也不丢) + 本聊天 ROSTER_L0_ACTIVE_MS
  *  内动过的化身 (按最近排, 填满剩余行), 每个一行 (不带职责/最近子行), 尾行全机普查 +
  *  至多一条提示 (降级 > miss > 截断), 总行数 ≤ ROSTER_L0_MAX_LINES。 */
@@ -1099,7 +1104,7 @@ export const renderMonitorCharter = (a: CharterArgs): string => {
     bullet([
       "1. **读**: 唤醒你的账本行已经在输入框里; 需要更多上下文就 `room_read` (本 room) / `read_channel` (频道历史, 频道 room 才用得上)。",
       "2. **判**: 只看**最后一条用户消息**。候选 = 本 room 的 wizard 成员 (不含你), 逐个结合**它自己的职责** (`wizard_roster`) 与账本近况, 判断它是否该回应 —— 只对候选做分析, 不用全量扫名册。",
-      "3. **给判决**: `room_activate({re: \"<那条人话的消息 id>\", to: [\"<名字>\", …], reason: \"<一句话理由>\"})` —— 名单里每个成员名下开成 duty 并唤醒; 名单与理由记在判决记录里 (rolepage 可见), 不写任何消息行。",
+      "3. **给判决**: `room_activate({re: \"<那条人话的消息 id>\", to: [\"<名字>\", …], reason: \"<一句话理由>\"})` —— 名单里每个成员名下开成 duty 并唤醒; 名单与理由记在判决记录里 (rolepage 可见), 不写任何消息行。**本 room 的 host 直接写 `\"host\"`** (保留地址, daemon 解析): 新帖 room 的 host 刚领号诞生、从没发过言, 账本和名册里看不到它的名字 —— 写 `host`, 不要猜实例名, 更不要拿别的 room 的实例",
     ]),
     "",
     "不需要任何人回应 (闲聊 / 与职责无关 / 别人已经在答 / 拿不准) → 不给 `to`: 不落任何记录。名单**少而准**: 通常 1 个, 确实横跨多个成员的职责才给多个。",
@@ -1107,7 +1112,7 @@ export const renderMonitorCharter = (a: CharterArgs): string => {
     "## 规矩",
     bullet([
       "**只有最后一条人话能判**; 更早的消息不要补判, 同一条人话只能判一次。",
-      "**只判本 room 的 wizard 成员** (名字从 wizard_roster / 账本里取); 帖子的 host、频道管家都在成员里。",
+      "**只判本 room 的 wizard 成员** (名字从 wizard_roster / 账本里取; 本 room 的 host 一律写 `host`); 帖子的 host、频道管家都在成员里。",
       "**不发言**: 你没有 chat_say / chat_reply; 被激活者按自己的游标读上下文, 不需要你转写或写意图。",
       "**判不了就不给 to** —— 不投递比乱点人好。",
       "**工具面是硬的**: room_read / read_channel / wizard_roster / room_activate / handoff, 其余一律被拒 (含 REPL 下钻、改文件、开子 agent)。",

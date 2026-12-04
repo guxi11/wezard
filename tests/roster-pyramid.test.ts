@@ -7,6 +7,7 @@ import {
   rosterL0,
   rosterL1,
   rosterL2,
+  rosterLayerOf,
   ROSTER_L0_ACTIVE_MS,
   ROSTER_L0_MAX_LINES,
   ROSTER_L1_MAX_LINES,
@@ -114,6 +115,17 @@ const lines = (s: string): string[] => s.split(String.fromCharCode(10));
   const t3 = rosterL0([row({ target: "chat:A#me", name: "me", self: true })], { ...base, missHint: "m", degraded: "d" });
   const hintLines = lines(t3).filter((l) => l.includes("m") && l.includes("不在") || l.includes("交接线"));
   assert.ok(hintLines.length <= 1, "提示至多一行 (不重复占预算)");
+}
+
+// ── 5b. 分层判决: 显式 chat 收窄在 ctx 超线时仍是 L1 (2026-12-04 人报:
+//       perceptron 查本帖成员被降级压成空 L0, 连本 room 的 host 都看不见)
+{
+  assert.equal(rosterLayerOf({}, false), "L0");
+  assert.equal(rosterLayerOf({}, true), "L0");
+  assert.equal(rosterLayerOf({ scope: "all" }, false), "L2");
+  assert.equal(rosterLayerOf({ scope: "all" }, true), "L0", "ctx 超线: 全团大表压回 L0");
+  assert.equal(rosterLayerOf({ chat: "topic:T/P" }, false), "L1");
+  assert.equal(rosterLayerOf({ chat: "topic:T/P" }, true), "L1", "显式 chat 收窄不受降级影响");
 }
 
 // ── 6. charter 出生名册: ROSTER_MAX 15 → 8 ───────────────────────────────

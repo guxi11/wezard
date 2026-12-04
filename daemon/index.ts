@@ -72,7 +72,7 @@ import { ensureMeRoom, isMeRoom, meChannelSay, meRoomId, meRowMirror, meUserOf, 
 import { autoAdhocTarget } from "./room-auto-adhoc.js";
 import { checkRoomTarget, seatThenAppend, type SeatResult } from "./room-spawn.js";
 import {
-  DAEMON, adhocRoomId, bubbleSourceOf, canRename, dmPeers, dmRoomId, expandMsgRefs as sharedExpandRefs, findPairAdhoc, hasMonitor, holderOf, idList, isUid, judgeActivate, judgeNotice, leaveOps, dutiesHeldBy, outboundSourceOf, perceptronCandidates, planDm, planOutbound, quotedRowIds, seatSeenOps, openDuties, roomHost, roomsArchiveDirOf, roomsDirOf, sameWho, whoKey,
+  DAEMON, activateRefOf, adhocRoomId, bubbleSourceOf, canRename, dmPeers, dmRoomId, expandMsgRefs as sharedExpandRefs, findPairAdhoc, hasMonitor, holderOf, idList, isUid, judgeActivate, judgeNotice, leaveOps, dutiesHeldBy, outboundSourceOf, perceptronCandidates, planDm, planOutbound, quotedRowIds, seatSeenOps, openDuties, roomHost, roomsArchiveDirOf, roomsDirOf, sameWho, whoKey,
   type Duty, type MsgRow, type ReplyStatus, type RoomOp, type RoomState, type Verdict, type Who,
 } from "../shared/room.js";
 import { CLASS_NAME_MAX, loadClassMerges, loadClassStore, migrateClasses, parseInstanceName, planClasses, renderClassReport, validClassName, type ClassMigration } from "./classes.js";
@@ -119,6 +119,7 @@ import {
   rosterL0,
   rosterL1,
   rosterL2,
+  rosterLayerOf,
   rosterCensus,
   handoffAt,
   memoryNudgeAt,
@@ -2193,11 +2194,22 @@ const main = async (): Promise<void> => {
         return;
       }
       // to = 应回应名单 (可多个, 2026-11-24 人定); 空 / 缺省 = 判不回应, 不落任何记录。
+      // `host` 是保留字 = 本 room 的 host 槽位 (读时求值, 2026-12-04 人报): 新帖 room 的 host 刚领号
+      // 诞生、从未发言, 账本 / 降级的名册里都看不到它的名字 —— perceptron 只能猜别的帖的实例名 (全被拒)
+      // 或空判决。频道帖子 room 还没有 host 时就地领号新开**本 room** 的实例 (绝不借用别的 room 的
+      // host, 与 room 诞生 / boot 自愈同一条路)。
+      const hostNow = (): Who | undefined => {
+        if (!roomHost(s)) {
+          const key = channelKeyOf(cfg, roomId);
+          if (key) seatChannelRoom(roomId, key);
+        }
+        return roomHost(roomState(roomId) ?? s);
+      };
       const tos: Who[] = [];
       for (const ref of idList(Array.isArray(b.to) ? b.to : b.to ?? [])) {
-        const t = whoRefOf(ref) ?? memberRefOf(s, ref);
-        if (!t) { json(res, 400, { ok: false, reason: "认不出这个地址: " + ref }); return; }
-        if (!tos.some((x) => sameWho(x, t))) tos.push(t);
+        const r = activateRefOf(ref, hostNow, (x) => whoRefOf(x) ?? memberRefOf(s, x));
+        if ("error" in r) { json(res, 400, { ok: false, reason: r.error }); return; }
+        if (!tos.some((x) => sameWho(x, r.who))) tos.push(r.who);
       }
       const v = judgeActivate(s, me, re, tos);
       if (!v.ok) { json(res, v.status, { ok: false, reason: v.reason }); return; }
@@ -3810,7 +3822,11 @@ const main = async (): Promise<void> => {
       };
       const census = rosterCensus(all);
       const now = Date.now();
-      const layer: "L0" | "L1" | "L2" = degraded ? "L0" : b.scope === "all" ? "L2" : b.chat ? "L1" : "L0";
+      // ctx 超线只挡「全机 / 全团」的大表; 显式 chat 收窄到本群 (L1, ≤40 行) 照旧给 —— 降级行自己
+      // 就写着「query/chat 收窄」, 不能反过来把收窄也压回 L0 (2026-12-04: perceptron 查本帖成员被
+      // 压成空 L0, 连本 room 的 host 都看不见, 只能猜别的帖的实例名, 全被拒 → 空判决)。
+      const chatWanted = (b.chat ?? "").trim().toLowerCase();
+      const layer = rosterLayerOf(b, degraded);
       // miss 提示: 按名字问了一个、本群在场名单里没有 —— 全机找得到就给升级提示。
       const missHint = b.query && layer === "L0" && !hit.some((r) => r.self || baseOfKey(r.target) === selfBase)
         ? `「${b.query}」不在本群在场名单 — 全机命中 ${hit.length} 个: wizard_roster({query}) 看全机命中, {scope:"all"} 看分群概览`
@@ -3824,8 +3840,10 @@ const main = async (): Promise<void> => {
         return;
       }
       if (layer === "L1") {
-        // chat 过滤已把 hit 收到那一个聊天; 取命中行的 base (无命中退回自己)。
-        const base = hit[0] ? baseOfKey(hit[0].target) : selfBase;
+        // chat 过滤已把 hit 收到那一个聊天; base 优先取「正好是问的那个聊天」的那条 (topic room 里
+        // 也坐着频道的 perceptron, hit[0] 可能是频道那侧的行 —— 按它取 base 会把本 room 的成员全滤掉)。
+        const chatBase = chatWanted ? hit.find((r) => baseOfKey(r.target).toLowerCase() === chatWanted) : undefined;
+        const base = chatBase ? baseOfKey(chatBase.target) : hit[0] ? baseOfKey(hit[0].target) : selfBase;
         const text = rosterL1(hit.map(enrich), { base, now, home: homedir() });
         json(res, 200, { ok: true, layer, total: all.length, matched: hit.length, text });
         return;
