@@ -335,14 +335,37 @@ export const wizardStream = (
       return [{ ...common, id: m.id, ts: m.ts, html: live ? renderTurnGroup(spoken, now, [], false, deco).html : "", meta }];
     }
     // 相邻两段工具调用之间插过一条消息 (入消息 / 账本行) 就断开: 连续且中间无消息的才合成一个紧凑块。
+    // 例外 = 这一轮末尾的 final text (无工具调用的纯文字片段): 中间只隔着本轮自己写进账本的
+    // 气泡时也并进前一个工具块 —— 气泡仍按自己的时刻独立成行, 过程块按块首时刻排序, 不会因为
+    // 晚到的文本被整体排到后面; 中间插过别人的消息 (foreign cut) 仍然断开。
+    const saidAts = new Set(said.map((s) => s.at));
+    const foreignCutBetween = (a: number, b: number): boolean => cutTs.some((t) => t > a && t < b && !saidAts.has(t));
+    const lastCallIdx = evs.reduce((n, e, i) => (e.atom?.kind === "step" && e.atom.call ? i : n), -1);
+    const tailIsText = lastCallIdx >= 0 && evs.slice(lastCallIdx + 1).every((e) => e.atom?.kind !== "step" || e.atom.text);
+    const lastAtomIdx = evs.reduce((n, e, i) => (e.atom ? i : n), -1);
+    const posOf = new Map(evs.map((e, i) => [e, i] as const));
     const runs: Ev[][] = [];
-    for (const ev of evs) {
+    // 最近的过程块 (可跨气泡并入的锚点); bridged = 自那个块之后只隔着气泡行。
+    let block: { run: Ev[]; end: number } | undefined;
+    let bridged = true;
+    for (const [i, ev] of evs.entries()) {
+      const atom = ev.atom;
       const last = runs[runs.length - 1];
       const prev = last?.[last.length - 1];
-      const join = ev.atom?.kind === "step" && prev?.atom?.kind === "step" && !cutBetween(prev.at, ev.at);
-      if (join) last!.push(ev); else runs.push([ev]);
+      const join = !!atom && atom.kind === "step" && prev?.atom?.kind === "step" && !cutBetween(prev.at, ev.at);
+      const tailText = tailIsText && atom?.kind === "step" && !!atom.text && i > lastCallIdx && !!block && bridged
+        && !foreignCutBetween(block.end, ev.at);
+      if (join) last!.push(ev);
+      else if (tailText) block!.run.push(ev);
+      else runs.push([ev]);
+      if (atom?.kind === "step") {
+        if (join || tailText) block!.end = ev.at;
+        else { block = { run: runs[runs.length - 1]!, end: ev.at }; bridged = true; }
+      } else if (!ev.said) bridged = false;
     }
     const done = turnDone(r, now);
+    // 收口判定: 块后面还有别的过程内容 (终句子 agent …) 才默认收起; 只跟着气泡行时保持展开。
+    const settledAt = (run: Ev[]): boolean => done || (posOf.get(run[run.length - 1]!) ?? 0) < lastAtomIdx;
     return runs.map((run, k): StreamRow => {
       const head = run[0]!;
       // 一轮只画一次头: 有气泡时由气泡自己带头 (旧口径), 否则挂在按时间最早的那一段上;
@@ -353,7 +376,7 @@ export const wizardStream = (
       if (head.said) return { ...base, id: `${m.id}:s${k}`, said: [head.said] };
       const atom = head.atom!;
       return atom.kind === "step"
-        ? { ...base, html: renderStepRun(run.map((e) => e.atom as Extract<TurnAtom, { kind: "step" }>), done || k < runs.length - 1) }
+        ? { ...base, html: renderStepRun(run.map((e) => e.atom as Extract<TurnAtom, { kind: "step" }>), settledAt(run)) }
         : { ...base, html: atom.html };
     });
   };

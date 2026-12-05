@@ -64,3 +64,66 @@ const run = async (): Promise<void> => {
 };
 
 await run();
+
+// ── 续篇: final text 并入前一个工具块 ──────────────────────────────────
+// 一轮以 chat_reply 收尾时, 现在的形状是「工具块 / 气泡 / final text 过程」三块;
+// 无工具调用的 final text 要并回前一个工具块 (块按块首时刻排序, 气泡仍独立成行)。
+const A2 = W(uid(3));
+const G2 = room("chat:wrM", [A2, H1], now - 6000);
+say(G2, { author: H1, kind: "say", text: "开个头", origin: "inbound" }, { now: now - 5000 });
+const t2: TurnDetailRecord = {
+  kind: "turn", id: "t2", createdAt: now - 3000, updatedAt: now - 2300, closed: false,
+  target: "chat:wrM#guide", sessionId: "s2", channel: "chat:wrM", userQuery: "[wezard] 干活",
+  items: [
+    { t: "tool_use", toolUseId: "c1", toolName: "Bash", toolInput: { command: "ls" }, ts: now - 2500 },
+    { t: "tool_result", toolUseId: "c1", body: "a", ts: now - 2450 },
+    { t: "text", body: "最后收尾", ts: now - 2400, final: true },
+  ],
+} as TurnDetailRecord;
+const replied2 = say(G2, { author: A2, kind: "say", text: "回复", origin: "tool" }, { now: now - 2420 });
+const facts2: WorldFacts = {
+  wizards: [{ target: "chat:wrM#guide", name: "alice", uid: A2.id, description: "", chat: "群M", cwd: "/w",
+    model: "deepseek-v4.1-flash", cli: "codebuddy", busy: true, alive: true, bornAt: now - 9000, lastActivity: now, summary: "" }],
+  rooms: buildRoomFacts([G2], NAMES), plans: [], schedules: [],
+  chatNames: { "chat:wrM": "群M" }, names: { [A2.id]: "alice" }, humanNames: { "human:U1": "张三" },
+} as WorldFacts;
+const store2 = { get: (id: string) => (id === "t2" ? t2 : undefined), list: () => [t2] } as unknown as DetailStore;
+
+// ── 反向: 工具块与 final text 之间插过别人的消息 → 仍断开 ────────────────
+const A3 = W(uid(4));
+const G3 = room("chat:wrN", [A3, H1], now - 6000);
+say(G3, { author: H1, kind: "say", text: "开个头", origin: "inbound" }, { now: now - 5000 });
+say(G3, { author: H1, kind: "say", text: "中途插一句", origin: "inbound" }, { now: now - 2430 });
+const t3: TurnDetailRecord = {
+  ...t2, id: "t3", target: "chat:wrN#guide", sessionId: "s3", channel: "chat:wrN",
+} as TurnDetailRecord;
+const facts3: WorldFacts = {
+  ...facts2,
+  wizards: [{ ...facts2.wizards[0]!, target: "chat:wrN#guide", uid: A3.id }],
+  rooms: buildRoomFacts([G3], NAMES),
+  chatNames: { "chat:wrN": "群N" }, names: { [A3.id]: "alice" },
+} as WorldFacts;
+const store3 = { get: (id: string) => (id === "t3" ? t3 : undefined), list: () => [t3] } as unknown as DetailStore;
+
+const runTail = async (): Promise<void> => {
+  const l2 = { ids: () => [G2.id], get: (id: string) => (id === G2.id ? G2 : undefined), ready: () => true };
+  const r2 = await get(createChatRoutes(store2, () => facts2, undefined, l2).wizard, "id=t2&role=alice");
+  const rows = r2.stream as Array<{ kind: string; id: string; ts: number; html?: string; said?: Array<{ id: string; text: string }> }>;
+  assert.deepEqual(rows.map((x) => x.kind), ["ledger", "in", "out", "out"], "开头的账本行 / 入 / 工具块 / 气泡");
+  const block = rows[2]!, bubble = rows[3]!;
+  assert.match(block.html!, /data-use="c1"/, "工具块里有那次调用");
+  assert.match(block.html!, /最后收尾/, "final text 并进前一个工具块");
+  assert.equal(block.ts, now - 2500, "合并块的排序时刻取前一个工具块的时刻, 不是 final text 的");
+  assert.equal(bubble.said![0]!.id, replied2.id, "账本气泡仍按自己的时刻独立成行");
+  assert.equal(bubble.ts, now - 2420);
+
+  const l3 = { ids: () => [G3.id], get: (id: string) => (id === G3.id ? G3 : undefined), ready: () => true };
+  const r3 = await get(createChatRoutes(store3, () => facts3, undefined, l3).wizard, "id=t3&role=alice");
+  const rows3 = r3.stream as Array<{ kind: string; ts: number; html?: string }>;
+  assert.deepEqual(rows3.map((x) => x.kind), ["ledger", "in", "out", "ledger", "out"], "中间插过消息: 工具块 / 消息 / final text 三块仍分开");
+  assert.ok(!/最后收尾/.test(rows3[2]!.html!), "foreign cut 之前的工具块不并入 final text");
+  assert.match(rows3[4]!.html!, /最后收尾/, "final text 单独成块");
+  console.log("wizard-stream-order: final text 并回前一个工具块 (跨气泡) / foreign cut 仍断开");
+};
+
+await runTail();

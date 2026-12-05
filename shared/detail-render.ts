@@ -1154,8 +1154,9 @@ const tagSig = (html: string): string =>
 // keyPrefix 让线程页里多个 turn 的 data-key 不互撞。`lazy`: 工具正文留空壳 (见 renderToolBubble)。
 /** 气泡序列里的一段。`step` = 过程 (途中的话 / 工具 / 审批 / 子 agent) 而不是终句 ——
  *  连着的几段收进同一个虚线框; `call` = 这一段是一次工具调用, 给框头计数; `at` = 它自己的时刻
- *  (rolepage 的时间轴按它把过程段与消息行排进同一条流); `child` = 内联的子 agent 卡片。 */
-interface Part { key: string; html: string; step: boolean; call?: boolean; at: number; child?: boolean }
+ *  (rolepage 的时间轴按它把过程段与消息行排进同一条流); `child` = 内联的子 agent 卡片;
+ *  `text` = 一段文字 (不是工具 / 审批), rolepage 据此把末尾的 final text 并回前一个工具块。 */
+interface Part { key: string; html: string; step: boolean; call?: boolean; at: number; child?: boolean; text?: boolean }
 
 /** `capped`: 隔着过程框的终句气泡头上带一行时刻 + 本轮的账 (rolepage 的消息要,
  *  自带 .tg-head 的独立片段不要)。 */
@@ -1209,6 +1210,7 @@ const turnParts = (r: TurnDetailRecord, keyPrefix = "", now = Date.now(), lazy =
       step: !isSay(p, i),
       call: p.kind === "pair",
       at: stamps[i]!,
+      text: p.kind === "solo" && p.item.t === "text",
     };
   });
   return { parts, stamps, done, chips };
@@ -1325,7 +1327,7 @@ const foldSteps = (parts: readonly Part[], done: boolean): string[] =>
  *  这里只给段与时刻, 不决定它们合成几个框 —— rolepage 的时间轴还要按「中间有没有消息插入」
  *  重新分组 (见 renderStepRun): 后到的消息不该被压在还在长的过程块下面。 */
 export type TurnAtom =
-  | { kind: "step"; key: string; at: number; html: string; call: boolean }
+  | { kind: "step"; key: string; at: number; html: string; call: boolean; text?: boolean }
   | { kind: "say" | "child"; key: string; at: number; html: string };
 
 export const turnAtoms = (r: TurnDetailRecord, now = Date.now(), children: readonly TurnFragment[] = [], deco?: HandoffDeco): TurnAtom[] => {
@@ -1333,7 +1335,7 @@ export const turnAtoms = (r: TurnDetailRecord, now = Date.now(), children: reado
   return spliceChildren(parts, stamps, children).map((p): TurnAtom =>
     !p.step ? { kind: "say", key: p.key, at: p.at, html: p.html }
       : p.child ? { kind: "child", key: p.key, at: p.at, html: p.html }
-        : { kind: "step", key: p.key, at: p.at, html: p.html, call: !!p.call });
+        : { kind: "step", key: p.key, at: p.at, html: p.html, call: !!p.call, ...(p.text ? { text: true } : {}) });
 };
 
 /** 把连续的一段过程段合成一个紧凑框 (键取首段, 往里添调用时还是同一个节点)。 */
