@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pino from "pino";
 import { ConfigSchema } from "../shared/config.js";
-import { installChannelTransport } from "../daemon/channel.js";
+import { installChannelTransport, rawReplyStream } from "../daemon/channel.js";
 import { learnChannelPost } from "../daemon/channel-posts.js";
 
 const ROOT = mkdtempSync(join(tmpdir(), "channel-no-stream-"));
@@ -62,5 +62,12 @@ calls.length = 0;
 const groupFrame = { headers: {}, body: { chatid: "wrGroup" } };
 await client.replyStream(groupFrame, "s2", "群里的流式正文", true);
 assert.equal(calls.filter((c) => c.via === "stream").length, 1, "普通群的 stream 行为不变");
+
+// ⑤ 原始通道: 已经开出去的残留流要靠它收口 (boot sweep), 拦截层会把 finish 改判成评论。
+calls.length = 0;
+const raw = rawReplyStream(client);
+assert.equal(typeof raw, "function", "installChannelTransport 留了原始 replyStream");
+await raw!(channelFrame, "s3", " ", true);
+assert.equal(calls.filter((c) => c.via === "stream").length, 1, "原始通道直达原生 stream (收残留流用)");
 
 console.log("channel-no-stream: ok");

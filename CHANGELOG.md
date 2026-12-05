@@ -2,6 +2,11 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.0.14] - 2026-12-05
+
+### Fixed
+- **频道里「三个点」残留的真机定位与收口 (人 2026-12-05 77f552a5.27: 3.0.13 之后仍然出现)** — 真机证据: `~/.wezard/state/bubble-frames.json` 里只有三条记录 (`fc92fbd4…` 09:26:25 / `5c04d6c3…` 09:27:00 / `c0f20064…` 09:30:20), 全部由 **pid 44927 = 3.0.11** 的 daemon 写入; 对应账本行 (`7fc6cc16.99` / `77f552a5.21` / `77f552a5.23`) 都带 `bubble`, 而 3.0.12 / 3.0.13 之后的人话行 (`77f552a5.27` 等) 都不带 —— 调用点就是 `daemon/index.ts` room 入站的 `withTagHeader(principal, "…")` + `replyStream(finish=false)` (3.0.12 已不挂)。aibot SDK (`@wecom/aibot-node-sdk` `replyStream`) 只是把 `{msgtype:"stream", stream:{id,finish,content}}` 原样经 WS 发出去, **不自行开 stream**。真正的残留原因是: 已经开出去的 `finish=false` 流气泡**在企微客户端不会自己消失** (我们自己的 `bubble.expires` 6 分钟只是账本 TTL, 与客户端无关), 所以旧进程挂的三条一直挂着 —— 3.0.12/3.0.13 只是不再新挂, 不会回收旧的。现在 daemon 首次 WS 认证时扫 `bubble-frames.json`: 帧来自频道帖 (`compat_info.source=channel`) 的残留流一律 `finish=true` 收口 (走 `installChannelTransport` 抓下的**原始** replyStream —— 频道拦截层会把 finish 改判成评论, 收不了流), 然后清表; 成功/失败各记一行日志。真机回执补一个硬约束: 企微对 stream 更新有 **10 分钟窗口** (`errcode=846608 stream message update expired (>10 minutes)`, 2026-12-05 三个残留流已过期, 收不了口) —— 所以回收必须在开出去 10 分钟内 (通常就是重启/重载时); 过期后的现存气泡只能由客户端自行回收。新气泡本身仍由 3.0.12/3.0.13 的两道闸挡住 (不挂 + 频道场景不做 stream)。测试 `tests/channel-no-stream.test.ts` ⑤ 节 (原始通道)。
+
 ## [3.0.13] - 2026-12-05
 
 ### Fixed
@@ -1738,7 +1743,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.13...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.14...HEAD
+[3.0.14]: https://github.com/guxi11/wezard/compare/v3.0.13...v3.0.14
 [3.0.13]: https://github.com/guxi11/wezard/compare/v3.0.12...v3.0.13
 [3.0.12]: https://github.com/guxi11/wezard/compare/v3.0.11...v3.0.12
 [3.0.11]: https://github.com/guxi11/wezard/compare/v3.0.10...v3.0.11

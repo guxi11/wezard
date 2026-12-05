@@ -436,6 +436,12 @@ export const sendTopicReplyOrPost = async (
   return "post";
 };
 
+/** installChannelTransport 抓下的**原始** replyStream (频道拦截层之下)。只给一个用途: 把频道帖里
+ *  已经开出去的残留流 (finish=false 的「…」) 收口 —— 拦截层会把收口帧改判成评论, 收不了流。 */
+const rawStreams = new WeakMap<object, (...args: any[]) => Promise<any>>();
+export const rawReplyStream = (client: WSClient): ((...args: any[]) => Promise<any>) | undefined =>
+  rawStreams.get(client as unknown as object);
+
 export const installChannelTransport = (client: WSClient, log: Logger, cfg?: Config): void => {
   log.info("channel transport installed");
   const origSend = client.sendMessage.bind(client);
@@ -506,6 +512,7 @@ export const installChannelTransport = (client: WSClient, log: Logger, cfg?: Con
   // 仍会走到这里)。凡 frame 来自频道帖子 (compat_info.source=channel): finish 的正文评论回根帖
   // (配对不上就发新帖), 中间帧 (ack / CoT 进度) 一律丢弃。群 / 微信 / 私聊不经过这个分支。
   const origStream = typeof (client as any).replyStream === "function" ? (client as any).replyStream.bind(client) : undefined;
+  if (origStream) rawStreams.set(client as unknown as object, origStream);
   (client as any).replyStream = (frame: any, streamId: string, content: string, finish?: boolean, ...rest: any[]): Promise<any> => {
     if (frame?.body?.compat_info?.source !== "channel") {
       if (!origStream) return Promise.resolve({ headers: { req_id: "" } } as WsFrame);

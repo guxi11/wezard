@@ -35,7 +35,7 @@ import { computeUsage, costOf, fmtCost, fmtTokens, sumTotal, type ModelTotals } 
 import { humanWakeTail, wakeInjectOpts, wakeTailPorts } from "./wake-tail.js";
 import { newStewardSpec } from "./steward-model.js";
 import { installInboundRouter, type GuideInbound, type InboundOpts } from "./inbound.js";
-import { installChannelTransport, installChannelEvents, readChannel, isTopicChat, channelOutboundOf, sendTopicPost, sendTopicPostRaw, sendTopicReply, sendTopicReplyOrPost, type ChannelHuman, type TopicMedia } from "./channel.js";
+import { installChannelTransport, installChannelEvents, rawReplyStream, readChannel, isTopicChat, channelOutboundOf, sendTopicPost, sendTopicPostRaw, sendTopicReply, sendTopicReplyOrPost, type ChannelHuman, type TopicMedia } from "./channel.js";
 import { channelNewPost, createSelfPostLog, newPostSeatOps, newPostTopicOfRef } from "./channel-newpost.js";
 import { channelNameOf, channelNameOfBase, channelOf, channelRefOf, knownChannels, learnChannel, postRefOf, postsOfChannel, topicRoomOf, topicRoomsOf } from "./channel-posts.js";
 import { isTopicRoomId, parseTopicRoomId, parseTopicRoomIdWith, topicRoomLabel } from "../shared/topic-room.js";
@@ -1349,6 +1349,30 @@ const main = async (): Promise<void> => {
       }
       return false;
     };
+    /** 频道帖里**已经开出去**的残留流 (3.0.11 及以前挂的「…」): 帖子原生 aibot 会话里的流气泡
+     *  不会自己消失 —— 真机 2026-12-05: 3.0.11 挂的三个「…」在帖下挂了几十分钟, 人反复报。
+     *  开机 (首次 WS 认证) 时把表里认得的频道流逐条 finish 掉再清表。必须走 installChannelTransport
+     *  抓下的**原始** replyStream: 频道拦截层会把 finish 改判成评论, 收不了流。 */
+    const reapStaleChannelStreams = (): void => {
+      const raw = rawReplyStream(ws.client);
+      if (!raw) return;
+      for (const [msgid, hit] of Object.entries(bubbleFrames.all())) {
+        const from = (hit?.frame as { body?: { compat_info?: { source?: string } } })?.body?.compat_info?.source;
+        if (from !== "channel") continue;
+        void raw(hit.frame, msgid, " ", true)
+          .then(() => log.info({ mod: "room", msgid }, "channel: 残留流已收口"))
+          .catch((e: unknown) => log.warn({ mod: "room", msgid, err: errText(e) }, "channel: 残留流收口失败 (流可能已过期)"))
+          .finally(() => { try { bubbleFrames.drop(msgid); } catch { /* 落盘失败下次再来 */ } });
+      }
+    };
+    let reapedStaleStreams = false;
+    const sweepStaleStreams = (): void => {
+      if (reapedStaleStreams) return;
+      reapedStaleStreams = true;
+      reapStaleChannelStreams();
+    };
+    ws.client.on("authenticated", sweepStaleStreams);
+    if ((ws.client as { isConnected?: boolean }).isConnected) sweepStaleStreams();
     // ── hub ports ────────────────────────────────────────────────────────
     /** uid → 现在的 target / 名字 / 直属 parent (投递与渲染那一刻现查, 改名跟着走)。 */
     const roomWizardOf = (uid: string): { target: string; name: string; parentUid?: string } | undefined => {
