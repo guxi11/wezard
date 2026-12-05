@@ -53,7 +53,7 @@ import { paneIdentityMatches, paneReclaimMatches, type MirrorAttachment, type Mi
 import { hasMirrorAskq, mootMirrorAskq, runMirrorAskqFlow, hasMirrorPlan, mootMirrorPlan, runMirrorPlanFlow, hasMirrorPicker, mootMirrorPicker, runMirrorPickerFlow, type PickerPress } from "./approval.js";
 import { replAskqInput } from "../shared/repl-script.js";
 import { isAutoWindowActive } from "./session-cache.js";
-import { noticeSuffixFor, type WakeTail } from "./notices.js";
+import { noticeCommitFor, noticeSuffixFor, type WakeTail } from "./notices.js";
 import { dispatchPickerPolicy, pickerPolicy, pressNoticeOf } from "./picker-policy.js";
 import { idleSkipReason, lastActiveOf, paneBornAt } from "./idle-reap.js";
 import { markManagedPane, renameWindow, runTmux, sparePoolFencedSids, spawnTmuxClaude } from "./spawn-tmux.js";
@@ -8098,12 +8098,15 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         sessionId: sid, eventId: opts?.eventId, jsonlPath: a.jsonlPath, tmuxTarget: a.tmuxPane, freshSpawn: fresh,
         physicalGuard: opts?.handoff ? async (phase) => { const ok = permission() && await verifyClearInput(target, opts.handoff!, phase, permission) && permission(); if (!ok) pinRejected = true; return ok; } : undefined,
         requireIdle: opts?.requireIdle ? () => idleNow(target) : undefined,
-        prepareText: () => (full = pre + text + renderTail(envelope, noticeSuffixFor(target, text, opts?.tail?.via, opts?.tail?.lead))),
+        // 交给尾巴的是 pre + text: 类公告据此跳过宪章 preamble 里已带的行 (斜杠判定不变, 见 noticeSuffixFor)。
+        prepareText: () => (full = pre + text + renderTail(envelope, noticeSuffixFor(target, pre + text, opts?.tail?.via, opts?.tail?.lead))),
         beforeInput,
       });
       if (pinRejected) return { ...r, ok: false, retryable: false, reason: "handoff process/session or continuation authority changed at physical input; carry withheld" };
       // 带进去的宪章随这一条落定; 失败可重试 (r.ok=false) 的不清 —— 重投的下一条接着带。
       if (r.ok) setCharterPending(a, undefined);
+      // 要确认才推进的提示 (类公告游标) 按真正贴进去的整段推进; 失败的这一次下次照挂。
+      if (r.ok) noticeCommitFor(target, full);
       if (r.ok && a.tmuxPane && permitted()) {
         if (preClearBaseline) {
           a.clearRebind = { baseline: preClearBaseline };

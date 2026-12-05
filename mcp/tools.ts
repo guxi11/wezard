@@ -1055,11 +1055,11 @@ export const createWezardServer = (): McpServer => {
     {
       title: "Write something into your long-term memory",
       description:
-        "写一条长期记忆。它不在对话里 —— 每次 wizard (重)开会话时重新压进系统提示, 所以能跨 /clear、跨交接、跨重启活下来。三种作用域: `self` (默认) 只属于你; `chat` 是**本群共享**的记忆 (这个群里人的习惯、约定), 在这个群出生的每个 wizard 都会读到; `workspace` 是**本工作区共享**的记忆 (这个仓库的硬约束、踩过的坑、'发版前必须更新 CHANGELOG' 这种规矩), 在这个目录下干活的每个 wizard 都会读到。后两者存成 markdown (`~/.wezard/memory/…`), 人也会直接改; 你写的只是一条**提议**, 由定时的记忆整理者去重、改写、合并 (半小时内), 所以不必先读全文查重, 也别为改一个字反复提交。一条一句话, 越具体越有用; 选对作用域 —— 属于群/仓库的别只记在自己身上。传 forget (子串匹配) 删掉 / 提议删掉过时的那条。别拿它存这次任务的临时状态 —— 那种东西属于交接简报。",
+        "写一条长期记忆。它不在对话里 —— 每次 wizard (重)开会话时重新压进系统提示, 所以能跨 /clear、跨交接、跨重启活下来。作用域: `self` (默认) 只属于你 —— 你若是某个类的实例 (宪章「我是谁」写着), self 就是**全类共享**的长期设定, 同类每个实例的宪章都带它; `chat` 是**本群共享**的记忆 (这个群里人的习惯、约定), 在这个群出生的每个 wizard 都会读到; `workspace` 是**本工作区共享**的记忆 (这个仓库的硬约束、踩过的坑、'发版前必须更新 CHANGELOG' 这种规矩), 在这个目录下干活的每个 wizard 都会读到; `class` 是**本类公告** (只限类实例): 不是长期记忆, 是要同类其他实例**下一条消息**就知道的事, 立即生效、随它们下一次收到的消息带到、新会话随宪章带到, 7 天后自动过期 (只用 note, 不支持 forget)。chat / workspace 存成 markdown (`~/.wezard/memory/…`), 人也会直接改; 你写的只是一条**提议**, 由定时的记忆整理者去重、改写、合并 (半小时内), 所以不必先读全文查重, 也别为改一个字反复提交。一条一句话, 越具体越有用; 选对作用域 —— 属于群/仓库的别只记在自己身上。传 forget (子串匹配) 删掉 / 提议删掉过时的那条。别拿它存这次任务的临时状态 —— 那种东西属于交接简报。",
       inputSchema: {
         note: z.string().optional().describe("要记住的一句话。"),
         forget: z.string().optional().describe("要忘掉的记忆里的一个子串, 命中的整条删除。"),
-        scope: z.enum(["self", "chat", "workspace"]).optional().describe("记在哪: self (默认, 只属于你) / chat (本群共享) / workspace (本工作区共享)。"),
+        scope: z.enum(["self", "chat", "workspace", "class"]).optional().describe("记在哪: self (默认, 只属于你; 类实例 = 全类共享设定) / chat (本群共享) / workspace (本工作区共享) / class (本类公告, 同类实例下一条消息收到, 7 天过期)。"),
       },
     },
     async ({ note, forget, scope }) =>

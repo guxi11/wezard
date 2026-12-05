@@ -56,6 +56,8 @@ export const REMINDER_KINDS = {
   chatlog: { chat: "M", from: "M", to: "M", owes: "M" },
   roster: {},
   pending: {},
+  /** 类公告栏 (daemon/class-bulletin.ts): 同类其他实例发的公告; 游标由 daemon 自己记, 不读回属性。 */
+  bulletin: {},
   /** 宪章 preamble: 只随一个 pane 的**首条注入**打头 (mirror-bridge charterPending),
    *  永远不在尾巴上 —— 所以 TAIL_ORDER 不收它。没有属性: 谁的宪章看正文,
    *  机器只认得出「这一行开头有一块宪章」并把它剥掉/折叠。 */
@@ -69,7 +71,7 @@ export type NoteAttrs = { [K in Kind]: KindAttrs<K> }[Kind];
 
 /** 尾巴上的固定顺序: 信封打头 (parseEnvelope 取最后一个信封, 而尾巴只有一个), 旁注按
  *  「这一轮怎么接 → 附件 → 环境」排。表外的 (codebuddy 自己的块、老种类) 排最后, 相对顺序不变。 */
-export const TAIL_ORDER: readonly string[] = ["envelope", "message-event", "hint", "lead", "after", "mention", "chatlog", "roster", "pending"];
+export const TAIL_ORDER: readonly string[] = ["envelope", "message-event", "hint", "lead", "after", "mention", "chatlog", "bulletin", "roster", "pending"];
 
 // 开标签容许属性: 我们自己的, 以及 codebuddy 的 `data-role="command-caveat"`。
 // 开标签锚定行首 (渲染方永远 `\n` 起头, 见 renderReminder): 正文里行中提及的

@@ -92,7 +92,8 @@ import { type ScheduledDispatchOptions, type ScheduledResult } from "./scheduled
 import { describeTrigger, nextFire, parseTrigger, WHEN_HELP } from "../shared/trigger.js";
 import { slugify, uniqueId } from "../shared/task-file.js";
 import { baseOfKey, bindTagLinker, headed, ownHead, isInternalKey, keyOf, linkTags, normalizeTag, stripSigil, tagOfKey, uniqueTag, withTagHeader } from "../shared/session-label.js";
-import { appendEpisode, clipForCharter, cwdOfMd, episodePath, inboxPath, mdsOf, proposedCwds, memoryPath, memoryRoot, proposeMemory, readMemory, workspaceRootOf, type MemoryScope } from "./wizard-memory.js";
+import { createBulletinBoard, type BulletinSeen } from "./class-bulletin.js";
+import { appendEpisode, bulletinPath, clipForCharter, cwdOfMd, episodePath, inboxPath, mdsOf, proposedCwds, memoryPath, memoryRoot, proposeMemory, readMemory, workspaceRootOf, type MemoryScope } from "./wizard-memory.js";
 import { startSteward, stewardEnvelope, STEWARD_ID, STEWARD_RUN_MS, STEWARD_TARGET, type RefsOf } from "./memory-steward.js";
 import { chatBaseOf, chatNameOf, chatPolicyOf, listChatNames, peerAddress, type CharterChange, type CharterGuard } from "./chat-name.js";
 import { appointedSteward, coldStartVerdict, isStewardTarget, localManifestation, markGlobalSteward, STEWARD_KINDS, stewardIdentityOf, stewardRoute, stewardsAt } from "./steward.js";
@@ -3221,7 +3222,18 @@ const main = async (): Promise<void> => {
         return `\`${plan.title}\` (${plan.state}; ${completed}/${plan.tasks.length} completed${inProgress ? `, ${inProgress} in progress` : ""})`;
       }).join("; ")}。plan 只记录与提醒进度；由你显式更新 DAG 和状态。`];
     };
+    // 类公告栏: 同类实例之间捎一句, 随下一次注入的尾巴到 (确认贴进去才推进游标), 新会话随宪章到。
+    const bulletins = createBulletinBoard({
+      classOf: (t) => {
+        const rec = wizards.get(t);
+        const cls = rec?.ordinal !== undefined ? wizards.classes?.get(identityOfRec(rec)) : undefined;
+        return cls ? { id: cls.id, name: cls.name } : undefined;
+      },
+      pathOf: (id) => bulletinPath(cfg.daemon.stateDir, id),
+      seen: loadJsonMap<BulletinSeen>(join(cfg.daemon.stateDir, "bulletin-seen.json")),
+    });
     const notices = bindNoticeBox(createNoticeBox({
+      bulletin: { tail: bulletins.tail, commit: bulletins.commit },
       probe: (t) => [...planDigest(t), ...handoffNudge(t), ...memoryNudge(t)],
       digest: pendingDigest,
       // 群况快照只给长住的 (没有 parent): 分身的协调人是生它的那位, 宪章里的出生快照够用。
@@ -3499,6 +3511,8 @@ const main = async (): Promise<void> => {
           .sort((x, y) => y[1] - x[1])
           .map(([t]) => briefOf(target, t)),
         memory: wizards.get(target)?.memory ?? [],
+        // config_set 的前后对比 (forDiff) 只看不暂存: 那份宪章不会贴进任何 pane。
+        bulletins: bulletins.charter(target, !forDiff),
         tiers: forDiff ? [] : TIERS.map((n) => { const s = tiersForBackend(cfg, o.cli ?? m.sessionInfo(target)?.cli)[n]; return `${n}=${s.model || "默认"}${s.effort ? `·${s.effort}` : ""}`; }),
         notice: roomState(baseOfKey(target))?.notice ?? "",
         chatMemory: sharedMemory("chat", baseOfKey(target)),
@@ -4071,6 +4085,14 @@ const main = async (): Promise<void> => {
       const note = (b.note ?? "").toString().trim();
       const forget = (b.forget ?? "").toString().trim();
       const scope = (b.scope ?? "self").toString();
+      if (scope === "class") {
+        // 类公告: 不进收件箱、不等整理者 —— 写进类账本, 兄弟实例下一次注入就带上。
+        if (!note) { json(res, 400, { ok: false, reason: "scope=class 要给 note (公告正文); 公告 7 天后自动过期, 不支持 forget" }); return; }
+        const posted = bulletins.post(self, selfAddress(self).replace(/^\./, ""), note);
+        if (!posted) { json(res, 400, { ok: false, reason: "你不是类实例, 没有同类可发公告; 要群 / 仓共享用 scope=chat / workspace" }); return; }
+        json(res, 200, { ok: true, scope, seq: posted.seq, hint: "已发到本类公告栏: 同类其他实例下一条消息随尾巴收到, 新会话随宪章收到; 7 天后过期" });
+        return;
+      }
       if (scope === "chat" || scope === "workspace") {
         const key = scope === "chat" ? baseOfKey(self) : memoryCwdOf(self);
         if (!key) { json(res, 400, { ok: false, reason: "这个 wizard 没有工作区, 记不了 workspace 记忆" }); return; }

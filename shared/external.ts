@@ -437,7 +437,7 @@ export const receptionDenial = (a: ReceptionAction, isBound: (room: string) => b
   const spawn = a.route === "POST /wizard/clone" && a.inherit === false;
   const what = RECEPTION_DENY[a.route];
   if (what && !selfOnly && !spawn) return deny(what);
-  if (a.route === "POST /wizard/remember" && (a.scope === "chat" || a.scope === "workspace"))
+  if (a.route === "POST /wizard/remember" && (a.scope === "chat" || a.scope === "workspace" || a.scope === "class"))
     return deny("写 " + a.scope + " 作用域的记忆");
   if (SPEAK_ROUTES.has(a.route)) {
     const bound = (a.rooms ?? []).filter(isBound);
