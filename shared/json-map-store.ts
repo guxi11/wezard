@@ -71,7 +71,10 @@ export const loadJsonMap = <T>(
   const same = (a: T | undefined, b: T): boolean => JSON.stringify(a) === JSON.stringify(b);
   return {
     get: (k) => map[k],
-    set: (k, v) => { if (!(k in map) || !same(map[k], v)) persist({ ...map, [k]: v }); return v; },
+    // 调用方常 get() 之后原地改、再把同一个对象 set() 回来 —— 它与 map 里的是同一个引用,
+    // 值比较永远相等, 去重会静默跳过落盘 (2026-12-06: restoreFromStore 把绑定文件停在幽灵
+    // sid 上)。同一个引用一律写: 判断不了改没改, 宁可多重写一次。
+    set: (k, v) => { if (!(k in map) || v === map[k] || !same(map[k], v)) persist({ ...map, [k]: v }); return v; },
     drop: (k) => { if (!(k in map)) return; const { [k]: _gone, ...rest } = map; persist(rest); },
     merge: (rows) => {
       const changed = Object.entries(rows).filter(([k, v]) => !(k in map) || !same(map[k], v));

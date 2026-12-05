@@ -5332,8 +5332,11 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   // 不传, 维持原来的逐个探活。
   const restoreFromStore = async (principal: string, panes?: PaneSnapshot, permitted?: () => boolean): Promise<AttachState | undefined> => {
     if (permitted && !permitted()) return undefined;
-    const rec = deps.store.get(principal);
-    if (!rec) return undefined;
+    const stored = deps.store.get(principal);
+    if (!stored) return undefined;
+    // 拷一份再改: 直接改 store 里的同一对象, set() 的值比较会看到「没变」, 落盘被跳过
+    // (2026-12-06: 幽灵 sid 就因此一直留在 mirror-attachments.json 里)。
+    const rec = { ...stored };
     let jsonlAbs = expandHome(rec.jsonlPath);
     // Prefer the stored pane id and validate via display-message. Pane ids
     // (`%N`) are monotonic per tmux server lifetime, so they're stable across
