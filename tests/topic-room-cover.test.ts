@@ -2,7 +2,7 @@
 // aibot 会话 —— 帖子评论区看不到答复, 而且那条 stream 回复会带上入站帧的整帖引用, 企微画不出来,
 // 正文尾部落一行「[不支持的内容]」。这里断言覆盖判据按 planOutbound 的目标源判定。
 import assert from "node:assert/strict";
-import { mayCoverPlaceholder, planOutbound, type MsgRow, type OutboundDeps } from "../shared/room.js";
+import { mayCoverPlaceholder, planOutbound, topicOutboundSource, type MsgRow, type OutboundDeps } from "../shared/room.js";
 
 const TOPIC = "topic:T1/P1";      // 新口径: 一个帖子一个 room, 企微侧 = 评论根帖
 const POST_ROOM = "chat:opkP";    // 存量帖子 room (channel-posts 有配对)
@@ -48,6 +48,16 @@ const reply = (room: string): MsgRow => ({
 {
   assert.equal(mayCoverPlaceholder(planOutbound(GROUP, reply(GROUP), deps)), true);
   assert.equal(mayCoverPlaceholder(planOutbound(WX, reply(WX), deps)), true);
+}
+
+// ⑤ 入站决定挂不挂占位气泡的判据: 帖子 / 频道源一律不挂 (挂了没人收口, 企微留一条不会消失的
+//    「…」——2026-12-05 人报的 🧙 tpmt-100: … 气泡); 群 / 微信照旧挂。
+{
+  assert.equal(topicOutboundSource(TOPIC, deps), true, "topic room 的占位气泡开不得");
+  assert.equal(topicOutboundSource(POST_ROOM, deps), true, "存量帖子 room 的占位气泡开不得");
+  assert.equal(topicOutboundSource(CHANNEL, deps), true, "频道 room 的占位气泡开不得");
+  assert.equal(topicOutboundSource(GROUP, deps), false, "群里的占位气泡照旧 (覆盖路径仍在)");
+  assert.equal(topicOutboundSource(WX, deps), false, "微信里的占位气泡照旧");
 }
 
 console.log("topic-room-cover: OK");

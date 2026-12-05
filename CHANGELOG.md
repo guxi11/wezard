@@ -2,6 +2,11 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.0.12] - 2026-12-05
+
+### Fixed
+- **频道帖 room 里残留一条永不消失的「🧙 tpmt-100: …」占位气泡 (2026-12-05 人报, 3.0.11 之后)** — 3.0.11 禁掉了帖子 / 频道 room 的占位气泡覆盖 (`mayCoverPlaceholder` 为假, 答复一律 `send_reply` 评论根帖), 但入站挂占位气泡的两处没有跟着改: 人话落账本前照旧 `replyStream(finish=false)` 挂一条「…」, 并给账本行记 `bubble`; 这条流气泡此后再也没有收口路径 (覆盖是唯一的 close), 企微客户端就一直显示转圈星芒。现在入站按答复目标源判断: 帖子 / 频道 room 的源 (`topic:<T>/<P>`、存量帖子 base、存档频道 room —— 新判据 `topicOutboundSource`, `shared/room.ts`) **不挂占位气泡、不记 bubble 帧**, 群 / 微信 / 私聊聊天的行为不变。覆盖了 room 入站 (`daemon/index.ts` `dispatch`: 含 `.me` 分流, 按发生源判断) 与频道引导入站 (`guideTakeover`) 两处。测试 `tests/topic-room-cover.test.ts` 增 ⑤ 节。
+
 ## [3.0.11] - 2026-12-05
 
 ### Fixed
@@ -1728,7 +1733,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.10...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.12...HEAD
+[3.0.12]: https://github.com/guxi11/wezard/compare/v3.0.11...v3.0.12
 [3.0.11]: https://github.com/guxi11/wezard/compare/v3.0.10...v3.0.11
 [3.0.10]: https://github.com/guxi11/wezard/compare/v3.0.9...v3.0.10
 [3.0.9]: https://github.com/guxi11/wezard/compare/v3.0.8...v3.0.9

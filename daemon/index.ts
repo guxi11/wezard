@@ -72,7 +72,7 @@ import { ensureMeRoom, isMeRoom, meChannelSay, meRoomId, meRowMirror, meUserOf, 
 import { autoAdhocTarget } from "./room-auto-adhoc.js";
 import { checkRoomTarget, seatThenAppend, type SeatResult } from "./room-spawn.js";
 import {
-  DAEMON, activateRefOf, adhocRoomId, bubbleSourceOf, canRename, dmPeers, dmRoomId, expandMsgRefs as sharedExpandRefs, findPairAdhoc, hasMonitor, holderOf, idList, isUid, judgeActivate, judgeNotice, leaveOps, dutiesHeldBy, mayCoverPlaceholder, outboundSourceOf, perceptronCandidates, planDm, planOutbound, quotedRowIds, seatSeenOps, openDuties, roomHost, roomsArchiveDirOf, roomsDirOf, sameWho, whoKey,
+  DAEMON, activateRefOf, adhocRoomId, bubbleSourceOf, canRename, dmPeers, dmRoomId, expandMsgRefs as sharedExpandRefs, findPairAdhoc, hasMonitor, holderOf, idList, isUid, judgeActivate, judgeNotice, leaveOps, dutiesHeldBy, mayCoverPlaceholder, outboundSourceOf, perceptronCandidates, planDm, planOutbound, quotedRowIds, seatSeenOps, openDuties, roomHost, roomsArchiveDirOf, roomsDirOf, sameWho, topicOutboundSource, whoKey,
   type Duty, type MsgRow, type ReplyStatus, type RoomOp, type RoomState, type Verdict, type Who,
 } from "../shared/room.js";
 import { CLASS_NAME_MAX, loadClassMerges, loadClassStore, migrateClasses, parseInstanceName, planClasses, renderClassReport, validClassName, type ClassMigration } from "./classes.js";
@@ -348,6 +348,10 @@ const main = async (): Promise<void> => {
   let roomOfHashHook: (hash: string) => string | undefined = () => undefined;
   /** room 泵注入成功的 touch (看门狗活动时钟; 同上, room 块里回填)。 */
   let roomActivityTouch: (target: string) => void = () => undefined;
+  /** 这个源 (人话行的发生源) 的答复是否只能落进频道评论区。那些源上不开占位气泡 ——
+   *  覆盖是它唯一的收口路径, 而帖子 / 频道 room 一律不许覆盖 (见 mayCoverPlaceholder)。
+   *  缺省 false = room 块装上之前照旧挂 (竞态窗口里宁可多挂, 不挡人话)。 */
+  let topicSourceHook: (source: string) => boolean = () => false;
   /** 泵投递拿到 gone 后的冷启动 (房间块里回填; 见 coldStartSession)。 */
   let coldStartSession: ((uid: string, target: string) => Promise<"started" | "birthing" | "declined">) | undefined;
   /** 新群引导在 room 模型里的两个接线点 (见 inbound.ts InboundOpts): room 块里回填 —— 只有它持有 hub。 */
@@ -415,13 +419,18 @@ const main = async (): Promise<void> => {
     const streamId = String(a.streamId ?? "");
     const expires = Date.now() + 6 * 60_000;
     // 占位气泡: frame 记表 (reload 后也能收口), 先挂 loading; 第一条 re 它的 reply 覆盖 (§3a)。
-    rememberBubble?.(streamId, a.frame, expires);
-    if (a.frame && streamId) void ws.client.replyStream(a.frame, streamId, withTagHeader(a.principal, "…"), false).catch(() => undefined);
+    // 帖子 / 频道 room 不挂: 它们的答复只能落评论区 (send_reply), 覆盖路径被禁 —— 挂了就永远
+    // 没人收口, 企微里留一条不消失的「…」(2026-12-05 人报)。
+    const placeholder = !topicSourceHook(a.src ?? a.channel ?? room);
+    if (placeholder) {
+      rememberBubble?.(streamId, a.frame, expires);
+      if (a.frame && streamId) void ws.client.replyStream(a.frame, streamId, withTagHeader(a.principal, "…"), false).catch(() => undefined);
+    }
     // 引用了哪一行 → re: 人话关账只关被引用的那条 (对不上就不带 re, 关它在本 room 名下全部的账, 见 humanCloses)。
     const st = roomStateOf?.(room);
     const re = st && a.quoted ? quotedRowIds(st, a.quoted, author) : [];
     const v = roomHub?.append(room, { author, kind: "say", text, origin: "inbound", ext: streamId,
-      bubble: { stream: streamId, expires }, ...(re.length ? { re } : {}),
+      ...(placeholder ? { bubble: { stream: streamId, expires } } : {}), ...(re.length ? { re } : {}),
       ...(a.images?.length ? { files: a.images.map((p) => ({ path: p, kind: kindOf(p), name: basename(p) })) } : {}),
       ...(to?.length ? { to } : {}), ...(a.mentionBot ? { mention: "bot" as const } : {}),
       ...(a.src ? { src: a.src } : {}), ...(a.post ? { post: a.post } : {}) });
@@ -1383,6 +1392,12 @@ const main = async (): Promise<void> => {
       const ref = channelRefOf(cfg, base);
       return !!ref && !ref.post;
     };
+    // 入站挂占位气泡前的判据 (见 topicSourceHook): 出站目标与 roomMirror 的 planOutbound 同一套 deps。
+    topicSourceHook = (source) => topicOutboundSource(source, {
+      isTopic: isChannelRoom,
+      postRefOf: (base) => postRefOf(cfg, base),
+      topicRefOf: (room) => parseTopicRoomIdWith(room, knownChannels(cfg)),
+    });
     /** 绑定 room 的镜像出站 (§3a): 覆盖占位 > 媒体 > topic 评论 > wx > 群消息。
      * 返回 true = 已成功交给传输 (hub 拿它打 O3 的 room: mirrored; 内部失败各路径自己 warn)。 */
     const roomMirror = async (row: MsgRow, cover?: MsgRow): Promise<boolean> => {
@@ -2892,12 +2907,16 @@ const main = async (): Promise<void> => {
       ]);
       else if (!s.members.has(whoKey(guide))) hub.write(room, [{ op: "join", at, room, who: guide, ord: s.nextOrd, via: "inbound", by: DAEMON }]);
       // 占位气泡: 引导的 chat_reply 覆盖它 (coverBubble 认 ext + bubble.expires)。
+      // 帖子 / 频道 room 的房间答复只能落评论区, 覆盖被禁 —— 不挂 (见 topicSourceHook)。
       const expires = at + 6 * 60_000;
-      rememberBubbleFrame(a.streamId, a.frame, expires);
-      if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, withTagHeader(a.guide, "…"), false).catch(() => undefined);
+      const placeholder = !topicSourceHook(room);
+      if (placeholder) {
+        rememberBubbleFrame(a.streamId, a.frame, expires);
+        if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, withTagHeader(a.guide, "…"), false).catch(() => undefined);
+      }
       const v = hub.append(room, {
         author: { kind: "human", id: a.from }, kind: "say", text: a.text, origin: "inbound",
-        ext: a.streamId, bubble: { stream: a.streamId, expires },
+        ext: a.streamId, ...(placeholder ? { bubble: { stream: a.streamId, expires } } : {}),
       });
       if (!v.ok) return { ok: false, reason: v.reason };
       roomLog.info({ room, guide: a.guide, msgId: v.row.id }, "onboarding: 人话进了引导 room");
