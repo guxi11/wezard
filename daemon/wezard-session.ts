@@ -14,6 +14,8 @@
 // tmux/status 字段) —— 有没有 tmux 字段才是「这个注册表我们读得懂」的判据。
 import { normalizeCodex } from "../shared/codex.js";
 import { carriesMsg } from "../shared/reminder.js";
+import { augmentedPath } from "../shared/exec-path.js";
+import { execFileSync } from "node:child_process";
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync, watch } from "node:fs";
 import { join } from "node:path";
 import { expandHome } from "../shared/paths.js";
@@ -56,6 +58,30 @@ export const hasRegistry = (homeDir: string): boolean => {
 // 一份陈年文件就能冒充新 pane 上的会话。EPERM = 进程在, 只是不归我们管。
 export const pidAlive = (pid: number): boolean => {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
+};
+
+// 注册行的 `tmux` 字段来自进程环境 (TMUX / TMUX_PANE), 子进程原样继承 —— Bash 工具里起的
+// CLI 会带着父会话的 TMUX_PANE 登记, 同一个 pane 上于是并列着好几行「活会话」, 而
+// 「按 pane 认会话」只留得下一个。真正住在这个 pane 里的是那个 tty 的**前台进程组**:
+// 它自己的 pgid 就是 tty 的 tpgid (>0)。游离进程 (无 ctty 时 tpgid=0) 与后台任务都过不了
+// 这一关 —— 2026-12-06 的 FrankAdams0 就是被验证框架每起一个 `-p` 子进程就甩走一次。
+const fgCache = new Map<number, { at: number; fg: boolean }>();
+const FG_TTL_MS = 2000;
+const foregroundOnTty = (pid: number): boolean => {
+  const hit = fgCache.get(pid);
+  if (hit && Date.now() - hit.at < FG_TTL_MS) return hit.fg;
+  let fg = true; // ps 起不来 (非预期环境) 时退回旧行为, 不把一切判死
+  try {
+    const out = execFileSync("ps", ["-o", "pgid=,tpgid=", "-p", String(pid)], { encoding: "utf8", timeout: 1000, env: { ...process.env, PATH: augmentedPath(process.env.PATH) } }).trim();
+    const [pgid, tpgid] = out.split(/\s+/).map(Number);
+    fg = pgid !== undefined && tpgid !== undefined && Number.isInteger(pgid) && Number.isInteger(tpgid) && tpgid > 0 && pgid === tpgid;
+  } catch (e) {
+    // ps 说得清 (退出码/无输出) = 进程已经不在; ps 本身找不到才算环境不支持。
+    fg = (e as NodeJS.ErrnoException).code === "ENOENT";
+  }
+  if (fgCache.size > 512) fgCache.clear();
+  fgCache.set(pid, { at: Date.now(), fg });
+  return fg;
 };
 
 const paneOf = (tmux: unknown): string => (typeof tmux === "string" ? tmux.slice(tmux.lastIndexOf(".") + 1) : "");
@@ -111,10 +137,12 @@ export const registrySnapshot = (homeDir: string, ttlMs = 1000): LiveSession[] =
 };
 
 /** 住在 `pane` 里、进程还活着的那个会话。同一 pane 先后起过几个进程时取最近更新的。
- *  `read` 换成 `registrySnapshot` 即走快照。 */
-export const sessionOnPane = (homeDir: string, pane: string, read: (homeDir: string) => LiveSession[] = readRegistry): LiveSession | undefined =>
+ *  `read` 换成 `registrySnapshot` 即走快照。只认**前台**会话 (见 foregroundOnTty) ——
+ *  继承了 TMUX_PANE 的子进程也写在同一个 pane 名下, 但它们不是这个 pane 的会话。
+ *  `foreground` 可换掉 (测试); 生产别传。 */
+export const sessionOnPane = (homeDir: string, pane: string, read: (homeDir: string) => LiveSession[] = readRegistry, foreground: (pid: number) => boolean = foregroundOnTty): LiveSession | undefined =>
   read(homeDir)
-    .filter((r) => r.pane === pane && pidAlive(r.pid))
+    .filter((r) => r.pane === pane && pidAlive(r.pid) && foreground(r.pid))
     .sort((a, b) => b.statusUpdatedAt - a.statusUpdatedAt)[0];
 
 /** 注册表里这个 pid 那一行, 只读它那一个文件 —— 注入的每个物理边界都要复核一次,
