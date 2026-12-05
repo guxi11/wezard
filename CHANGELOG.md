@@ -2,6 +2,11 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.0.10] - 2026-12-05
+
+### Fixed
+- **chatdetail 里一轮末尾的 final text 单独成了一块 (人 2026-12-05 报: 一轮以 chat_reply 收尾时出现「工具调用 / 气泡 / final text 过程」三块)** — 无工具调用的 final text 文本片段现在并回它前面紧邻的工具调用块, 中间只隔着本轮自己写进账本的气泡时也算相邻: 账本气泡仍按自己的时刻独立成行, 合并块的排序时刻取**前一个工具块的时刻** (不是 final text 自己的), 所以整块不会因为晚到的文本被排到后面。工具块与 final text 之间插过别人的消息 (cutTs) 时仍断开; 终句气泡 / 子 agent 的既有分段语义不变。改动 `shared/detail-render.ts` (`TurnAtom` 标出文本段) 与 `shared/role-render.ts` (`wizardStream` 的合块与收口判定), 测试 `tests/wizard-stream-order.test.ts` 增合并 / foreign-cut 两节。
+
 ## [3.0.9] - 2026-12-05
 
 ### Fixed
@@ -1718,7 +1723,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.9...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.10...HEAD
+[3.0.10]: https://github.com/guxi11/wezard/compare/v3.0.9...v3.0.10
 [3.0.9]: https://github.com/guxi11/wezard/compare/v3.0.8...v3.0.9
 [3.0.8]: https://github.com/guxi11/wezard/compare/v3.0.7...v3.0.8
 [3.0.7]: https://github.com/guxi11/wezard/compare/v3.0.6...v3.0.7
