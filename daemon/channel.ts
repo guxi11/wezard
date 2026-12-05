@@ -16,7 +16,7 @@ import type { Config } from "../shared/config.js";
 import { sleep } from "../shared/std.js";
 import { BUILTIN_BOT_NAMES, hasBareMention, leadsWithName, mentionIds, mentionedOthers, mentionsSelf } from "../shared/mention-filter.js";
 import { endsWithBotFooter } from "../shared/message-footer.js";
-import { learnChannel, learnChannelPost, postBaseOf, postRefOf, topicRoomOf } from "./channel-posts.js";
+import { channelRefOf, learnChannel, learnChannelPost, postBaseOf, postRefOf, topicRoomOf, type ChannelPostRef } from "./channel-posts.js";
 import { parseTopicRoomId, type TopicRoomRef } from "../shared/topic-room.js";
 import { expandHome } from "../shared/paths.js";
 import { inboxName, saveToInbox, sniffExt } from "./media.js";
@@ -509,19 +509,30 @@ export const installChannelTransport = (client: WSClient, log: Logger, cfg?: Con
   // ── 频道场景完全不做 stream (人 2026-12-05 口径, 帖 77f552a5.23) ──
   // 频道帖的 stream 落在帖子原生的 aibot 会话里: 帖下看不到, 未收口时就是一条永不消失的「…」
   // 转圈气泡 (3.0.12 只是不再开占位气泡, 其余流式路径 —— 系统提示 / slash 轮的 ack 与收口 ——
-  // 仍会走到这里)。凡 frame 来自频道帖子 (compat_info.source=channel): finish 的正文评论回根帖
+  // 仍会走到这里)。
+  // 判据是**目标**, 不是来源: mirror 的 turn 关联 stream 帧不带 compat_info.source=channel
+  // (2026-12-05 真机: 09:37/09:40 两条「…」就是这么漏过来的), 只看来源会放过它们。目标 = 帧的
+  // chatid 是频道帖的原生群 (配对表) / 帖子 room / 频道。凡命中: finish 的正文评论回根帖
   // (配对不上就发新帖), 中间帧 (ack / CoT 进度) 一律丢弃。群 / 微信 / 私聊不经过这个分支。
+  const channelTargetOf = (frame: any): ChannelPostRef | undefined => {
+    const chatid = String(frame?.body?.chatid ?? "");
+    if (!chatid) return undefined;
+    const direct = parseTopicRoomId(chatid) ?? parseTopicRoomId("chat:" + chatid);
+    if (direct) return direct;
+    if (!cfg) return undefined;
+    const base = "chat:" + chatid.replace(/^chat:/, "");
+    return postRefOf(cfg, base) ?? channelRefOf(cfg, base);
+  };
   const origStream = typeof (client as any).replyStream === "function" ? (client as any).replyStream.bind(client) : undefined;
   if (origStream) rawStreams.set(client as unknown as object, origStream);
   (client as any).replyStream = (frame: any, streamId: string, content: string, finish?: boolean, ...rest: any[]): Promise<any> => {
-    if (frame?.body?.compat_info?.source !== "channel") {
+    const ref = channelTargetOf(frame);
+    if (!ref && frame?.body?.compat_info?.source !== "channel") {
       if (!origStream) return Promise.resolve({ headers: { req_id: "" } } as WsFrame);
       return origStream(frame, streamId, content, finish, ...rest);
     }
     const text = String(content ?? "").trim();
     if (!finish || !text) return Promise.resolve({ headers: { req_id: "" } } as WsFrame);
-    const base = "chat:" + String(frame?.body?.chatid ?? "");
-    const ref = cfg ? postRefOf(cfg, base) : undefined;
     if (ref?.post) {
       log.info({ topicId: ref.channel, post: ref.post, len: text.length }, "channel: stream finish → comment on root post");
       return sendTopicReplyOrPost(client, log, ref.channel, ref.post, text).then(() => ({ headers: { req_id: "" } } as WsFrame));
@@ -532,6 +543,28 @@ export const installChannelTransport = (client: WSClient, log: Logger, cfg?: Con
     }
     log.warn({ chatid: frame?.body?.chatid, len: text.length }, "channel: stream finish on an unmapped channel post dropped");
     return Promise.resolve({ headers: { req_id: "" } } as WsFrame);
+  };
+  // replyStreamWithCard 是同一层上的第二条流式口 (mirror 带工具详情卡的收口): 卡本身发帖子原生群
+  // (按钮在那儿才点得动), 流不落到原生 aibot 会话 —— 否则收口后再多一条卡片气泡/「…」。
+  const origStreamCard = typeof (client as any).replyStreamWithCard === "function" ? (client as any).replyStreamWithCard.bind(client) : undefined;
+  (client as any).replyStreamWithCard = (frame: any, streamId: string, content: string, finish?: boolean, options?: any): Promise<any> => {
+    const ref = channelTargetOf(frame);
+    if (!ref) {
+      if (!origStreamCard) return Promise.resolve({ headers: { req_id: "" } } as WsFrame);
+      return origStreamCard(frame, streamId, content, finish, options);
+    }
+    const text = String(content ?? "").trim();
+    const card = options?.templateCard;
+    if (!finish) return Promise.resolve({ headers: { req_id: "" } } as WsFrame);
+    const done = text
+      ? (ref.post
+        ? sendTopicReplyOrPost(client, log, ref.channel, ref.post, text)
+        : sendTopicPost(client, log, ref.channel, text))
+      : Promise.resolve();
+    if (!card) return done.then(() => ({ headers: { req_id: "" } } as WsFrame));
+    return done
+      .then(() => sendCardToTopic({ channel: ref.channel, post: ref.post }, { msgtype: "template_card", template_card: card }))
+      .then(() => ({ headers: { req_id: "" } } as WsFrame));
   };
 };
 

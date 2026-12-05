@@ -2,6 +2,11 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.0.15] - 2026-12-05
+
+### Fixed
+- **频道帖里仍会冒出「…」: mirror 的 turn 关联 stream 帧不带 `compat_info.source=channel`, 3.0.13 的拦截判据放过它 (人 2026-12-05 77f552a5.27 / 77f552a5.30 两次截图)** — 3.0.13 只看帧的来源标记, 而 mirror 的占位 ack / 流式收口 (带 rolepage turn-id footer 的那条) 走的是目标为帖子原生群 (`opk…`) 的帧, 来源标记缺失, 于是中间帧照旧落进帖子原生的 aibot 会话, 客户端上就是一条「…」。现在 `daemon/channel.ts` `installChannelTransport` 的 `replyStream` / `replyStreamWithCard` 判据改成**按目标**: 帧的 `chatid` 是频道帖原生群 (配对表认识) / 帖子 room (`topic:<T>/<P>`) / 已配对频道 → 一律按频道场景处理 (中间帧丢弃、收口正文 `send_reply` 评论回根帖、空正文不发), 与 `compat_info.source=channel` 的旧判据取并集; 带卡收口时正文评论回根帖、详情卡投帖子原生群 (按钮在那儿才点得动), 不再落原生 stream。群 / 微信 / 私聊 stream 行为不变。测试 `tests/channel-no-stream.test.ts` ⑥–⑧ 节 (无 `compat_info` 的帖子帧 / 普通群帧 / 带卡收口)。
+
 ## [3.0.14] - 2026-12-05
 
 ### Fixed
@@ -1743,7 +1748,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.14...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.15...HEAD
+[3.0.15]: https://github.com/guxi11/wezard/compare/v3.0.14...v3.0.15
 [3.0.14]: https://github.com/guxi11/wezard/compare/v3.0.13...v3.0.14
 [3.0.13]: https://github.com/guxi11/wezard/compare/v3.0.12...v3.0.13
 [3.0.12]: https://github.com/guxi11/wezard/compare/v3.0.11...v3.0.12
