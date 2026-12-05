@@ -2,6 +2,11 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.0.11] - 2026-12-05
+
+### Fixed
+- **帖子 / 频道 room 的首条答复被占位气泡覆盖: 帖子评论区看不到, 原生会话里的答复尾部还多一行「[不支持的内容]」(2026-12-05 人报: 账本 `77f552a5.11` 明明 `room: mirrored`, 帖子下没有这条, 企微里则多一行占位)** — 根因是 `roomMirror` 先试占位气泡覆盖再算目标源: 覆盖走 `replyStream` 到帖子原生的 aibot 会话, 于是 (a) 帖子 / 频道 room 的答复本应 `send_reply` 评论回根帖, 却被送进原生会话, 读帖子的人看不到; (b) 那条 stream 回复带着入站帧的整帖引用, 企微客户端画不出这个引用, 在正文下方落一行「[不支持的内容]」(不是 wezard 写进 payload 的文本, 出站 content 只有正文 + 一条 `[✦](…)` 链接)。现在 `planOutbound` 提到覆盖判断之前, 新判据 `mayCoverPlaceholder` (`shared/room.ts`) 为假 (via = `post` / `channel`) 时不覆盖, 帖子 / 频道 room 的答复一律走 `postAsReply` → `sendTopicReply`; 群 / 微信的覆盖行为不变。测试 `tests/topic-room-cover.test.ts`。
+
 ## [3.0.10] - 2026-12-05
 
 ### Fixed
@@ -1724,6 +1729,7 @@
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
 [Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.10...HEAD
+[3.0.11]: https://github.com/guxi11/wezard/compare/v3.0.10...v3.0.11
 [3.0.10]: https://github.com/guxi11/wezard/compare/v3.0.9...v3.0.10
 [3.0.9]: https://github.com/guxi11/wezard/compare/v3.0.8...v3.0.9
 [3.0.8]: https://github.com/guxi11/wezard/compare/v3.0.7...v3.0.8
