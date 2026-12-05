@@ -16,7 +16,7 @@ import type { Config } from "../shared/config.js";
 import { sleep } from "../shared/std.js";
 import { BUILTIN_BOT_NAMES, hasBareMention, leadsWithName, mentionIds, mentionedOthers, mentionsSelf } from "../shared/mention-filter.js";
 import { endsWithBotFooter } from "../shared/message-footer.js";
-import { learnChannel, learnChannelPost, postBaseOf, topicRoomOf } from "./channel-posts.js";
+import { learnChannel, learnChannelPost, postBaseOf, postRefOf, topicRoomOf } from "./channel-posts.js";
 import { parseTopicRoomId, type TopicRoomRef } from "../shared/topic-room.js";
 import { expandHome } from "../shared/paths.js";
 import { inboxName, saveToInbox, sniffExt } from "./media.js";
@@ -499,6 +499,32 @@ export const installChannelTransport = (client: WSClient, log: Logger, cfg?: Con
     // 存档频道 room (chat:<topic_id>) 只发新帖; 帖子 room 不走这里 (chat:<opk…> 不在 topics, 由 index 的
     // roomMirror 走 send_reply; topic:<T>/<P> 在上面)。
     return sendTopicPost(client, log, topicId, content).then(() => ({ headers: { req_id: "" } } as WsFrame));
+  };
+  // ── 频道场景完全不做 stream (人 2026-12-05 口径, 帖 77f552a5.23) ──
+  // 频道帖的 stream 落在帖子原生的 aibot 会话里: 帖下看不到, 未收口时就是一条永不消失的「…」
+  // 转圈气泡 (3.0.12 只是不再开占位气泡, 其余流式路径 —— 系统提示 / slash 轮的 ack 与收口 ——
+  // 仍会走到这里)。凡 frame 来自频道帖子 (compat_info.source=channel): finish 的正文评论回根帖
+  // (配对不上就发新帖), 中间帧 (ack / CoT 进度) 一律丢弃。群 / 微信 / 私聊不经过这个分支。
+  const origStream = typeof (client as any).replyStream === "function" ? (client as any).replyStream.bind(client) : undefined;
+  (client as any).replyStream = (frame: any, streamId: string, content: string, finish?: boolean, ...rest: any[]): Promise<any> => {
+    if (frame?.body?.compat_info?.source !== "channel") {
+      if (!origStream) return Promise.resolve({ headers: { req_id: "" } } as WsFrame);
+      return origStream(frame, streamId, content, finish, ...rest);
+    }
+    const text = String(content ?? "").trim();
+    if (!finish || !text) return Promise.resolve({ headers: { req_id: "" } } as WsFrame);
+    const base = "chat:" + String(frame?.body?.chatid ?? "");
+    const ref = cfg ? postRefOf(cfg, base) : undefined;
+    if (ref?.post) {
+      log.info({ topicId: ref.channel, post: ref.post, len: text.length }, "channel: stream finish → comment on root post");
+      return sendTopicReplyOrPost(client, log, ref.channel, ref.post, text).then(() => ({ headers: { req_id: "" } } as WsFrame));
+    }
+    if (ref?.channel) {
+      log.info({ topicId: ref.channel, len: text.length }, "channel: stream finish without root post → new post");
+      return sendTopicPost(client, log, ref.channel, text).then(() => ({ headers: { req_id: "" } } as WsFrame));
+    }
+    log.warn({ chatid: frame?.body?.chatid, len: text.length }, "channel: stream finish on an unmapped channel post dropped");
+    return Promise.resolve({ headers: { req_id: "" } } as WsFrame);
   };
 };
 

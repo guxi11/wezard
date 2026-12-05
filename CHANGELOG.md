@@ -2,6 +2,11 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.0.13] - 2026-12-05
+
+### Fixed
+- **频道场景完全不做 stream (人 2026-12-05 口径, 帖 77f552a5.23)** — 3.0.12 只让入站不再挂占位气泡; 其余流式路径 (系统提示 / slash 轮的 ack 与收口 / 覆盖兜底) 打到频道帖的帧上仍会走 `replyStream`, 落在帖子原生的 aibot 会话里 —— 帖评论区看不到, 中间帧还会留成「…」转圈气泡。现在在频道传输层 (`daemon/channel.ts` `installChannelTransport`, 与 `sendMessage` 补丁同一层) 把 `replyStream` 拦住: 帧来自频道帖 (`compat_info.source=channel`) 时, `finish` 的正文**评论回根帖** (配对不上根帖就发新帖), 中间帧 (ack / CoT 进度) 一律丢弃; 群 / 微信 / 私聊的 stream 原样。占位气泡的「不挂」判定 (3.0.12) 保留, 两层一起保证频道里既没有占位流气泡, 也没有 stream 通道。测试 `tests/channel-no-stream.test.ts`。
+
 ## [3.0.12] - 2026-12-05
 
 ### Fixed
@@ -1733,7 +1738,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.12...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.13...HEAD
+[3.0.13]: https://github.com/guxi11/wezard/compare/v3.0.12...v3.0.13
 [3.0.12]: https://github.com/guxi11/wezard/compare/v3.0.11...v3.0.12
 [3.0.11]: https://github.com/guxi11/wezard/compare/v3.0.10...v3.0.11
 [3.0.10]: https://github.com/guxi11/wezard/compare/v3.0.9...v3.0.10
