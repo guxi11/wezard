@@ -1177,6 +1177,15 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
       : runTmux(["new-session", "-d", "-s", tmuxName, "-n", winName, ...sizeArg, ...cwdArg, ...paneEnv, "-P", "-F", "#{pane_id}"]);
     let pane = warmPane ?? "";
     if (!pane) {
+      // 全机 pane 总数闸: 起不来 / 崩退的循环每轮都新开一块 (一个 pty), 到上限就停手。
+      // 只数不改; 问不出来 (tmux 报错) 放行 —— 这一闸挡的是失控, 不是 tmux 抖动。
+      const cap = cfg.wrc.spawnGuard.hardMaxPanes;
+      const all = cap > 0 ? await runTmux(["list-panes", "-a", "-F", "#{pane_id}"]) : undefined;
+      const total = all?.ok ? all.stdout.split("\n").filter((l) => l.trim()).length : 0;
+      if (cap > 0 && total >= cap) {
+        log.warn({ total, cap }, "spawn-tmux: pane 总数已达 wrc.spawnGuard.hardMaxPanes, 拒绝新建 pane");
+        return { reason: `tmux 里已有 ${total} 块 pane (≥ wrc.spawnGuard.hardMaxPanes=${cap}), 不再新建 —— 先收掉用不着的 wizard / 僵尸 pane` };
+      }
       let created = await create();
       // has-session → create is not atomic: several respawns at once (boot, the
       // room pump's 30s kick over cold targets) all see "no session", one wins
@@ -1411,7 +1420,8 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
 export const spawnTmuxClaude = async (args: SpawnArgs): Promise<SpawnResult> => {
   const result = await spawnTmuxInner(args);
   const cwd = expandHome((args.cwdOverride ?? "").trim() || args.cfg.wrc.cwd);
-  if (warmEnabled() && existsSync(cwd)) void prewarmShell(args.cfg, cwd, args.log);
+  // 失败不补暖 shell: 起不来的循环里每轮补一条, 等于每轮多占一个 pty。
+  if (result.ok && warmEnabled() && existsSync(cwd)) void prewarmShell(args.cfg, cwd, args.log);
   // 一次全新会话成功 = 这个 (cwd, 后端, model, effort) 刚被证明能用, 顺手补一条备用:
   // 下一个同键会话直接领。resume / fork / 交接 / codex 都不补 —— 它们的启动形状不一样,
   // 备用帮不上; 领用之后也走这里补回 (它是 fresh 路径的一次成功)。

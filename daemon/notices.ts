@@ -64,8 +64,11 @@ export interface NoticeBox {
   post: (audience: readonly string[], n: Notice | string) => void;
   /** 取走并清空某个 wizard 的待投递变动。 */
   drain: (target: string) => Notice[];
-  /** 这一次注入的整条尾巴 (前置段 + 名册 + 挂起事项), 并把挂了什么记进窗口。 */
-  suffix: (target: string, via: Via, lead: readonly Part[]) => string;
+  /** 这一次注入的整条尾巴 (前置段 + 类公告 + 名册 + 挂起事项), 并把挂了什么记进窗口。
+   *  `carried` = 同一次注入里尾巴之前的文本 (宪章 preamble + 正文)。 */
+  suffix: (target: string, via: Via, lead: readonly Part[], carried?: string) => string;
+  /** 注入确认成功 (`pasted` = 真正贴进去的整段): 需要确认才推进的 (类公告游标) 在这里推进。 */
+  commit: (target: string, pasted: string) => void;
   /** 它的上下文不再含有之前挂过的那些 (/clear / 压缩 / 新宪章): 窗口清零。 */
   forget: (target: string) => void;
 }
@@ -252,6 +255,8 @@ export const createNoticeBox = (o: {
   snapshot?: (target: string) => (() => readonly SnapRow[]) | undefined;
   seen?: SeenRing;
   cwdOf?: (target: string) => string;
+  /** 类公告栏 (class-bulletin.ts): 尾巴现算 + 确认后推进游标。 */
+  bulletin?: { tail: (target: string, carried: string) => string; commit: (target: string, pasted: string) => void };
 } = {}): NoticeBox => {
   const max = o.max ?? 24;
   const boxes = new Map<string, Notice[]>();
@@ -268,14 +273,17 @@ export const createNoticeBox = (o: {
       for (const t of new Set(audience)) boxes.set(t, [...(boxes.get(t) ?? []), one].slice(-max));
     },
     drain,
-    suffix: (target, via, lead) => {
+    suffix: (target, via, lead, carried = "") => {
       const seen = ring.of(target);
-      const parts = [...lead, rosterPart(drain(target), o.cwdOf?.(target) ?? "", o.snapshot?.(target)), ...(o.digest ? [o.digest(target, via)] : [])];
+      // 类公告不进去重窗口: 它有自己的游标, 只在确认贴进去后推进。
+      const bulletin: Part = () => ({ text: o.bulletin?.tail(target, carried) ?? "", keys: [] });
+      const parts = [...lead, bulletin, rosterPart(drain(target), o.cwdOf?.(target) ?? "", o.snapshot?.(target)), ...(o.digest ? [o.digest(target, via)] : [])];
       const secs = parts.map((p) => p(seen));
       ring.push(target, secs.flatMap((s) => s.keys));
       return secs.map((s) => s.text).join("");
     },
     forget: (target) => ring.reset(target),
+    commit: (target, pasted) => o.bulletin?.commit(target, pasted),
   };
 };
 
@@ -288,12 +296,16 @@ export const noticeBox = (): NoticeBox | undefined => bound;
 
 /** 注入边界上取一次尾巴。`lead` 是排在名册前面的段 (人那条路径上的点名提示)。
  *  slash 命令按行解析, 尾巴上多挂一段会让它不再被识别成命令 —— 这类注入直接跳过
- *  (信箱不清空, 窗口不前进, 等下一条普通消息)。没绑信箱时前置段照样给, 只是不去重。 */
+ *  (信箱不清空, 窗口不前进, 等下一条普通消息)。没绑信箱时前置段照样给, 只是不去重。
+ *  `text` 可以带着宪章 preamble (preamble 只挂在非斜杠注入上, 所以斜杠判定不变): 类公告据此不重挂。 */
 export const noticeSuffixFor = (target: string, text: string, via: Via = {}, lead: readonly Part[] = []): string => {
   if (text.trimStart().startsWith("/")) return "";
   const box = noticeBox();
-  return box ? box.suffix(target, via, lead) : lead.map((p) => p(seenOf([])).text).join("");
+  return box ? box.suffix(target, via, lead, text) : lead.map((p) => p(seenOf([])).text).join("");
 };
+
+/** 注入确认成功之后调一次 (`pasted` = 贴进去的整段, 含宪章 preamble 与尾巴)。没绑信箱 = 无事。 */
+export const noticeCommitFor = (target: string, pasted: string): void => noticeBox()?.commit(target, pasted);
 
 /** 一次生 / 收 / 改职责 / 改名的当事人, 取自注册表。`owners` = 它在册、还开着的工单的发起人。 */
 export interface Subject { parent?: string; description?: string; owners?: readonly string[] }

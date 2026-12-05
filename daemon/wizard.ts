@@ -700,6 +700,9 @@ export interface CharterArgs {
   self: WizardBrief;
   /** 类实例: 它属于哪个类 (名字 / role / workspace) —— 宪章写明「`X-N`, 类 `X` 的实例」。 */
   classOf?: { name: string; role: string; workspace: string };
+  /** 类实例: 本类未过期的公告, 每行已渲染好 (`- [时间] 名字: 正文`, class-bulletin.ts); 原样拼进宪章 ——
+   *  注入确认时靠这几行出现在贴进去的文本里来推进游标, 别再加工。 */
+  bulletins?: readonly string[];
   /** home 聊天的人类可读名; "" = 这个聊天还没起名。 */
   chat: string;
   principal: string;
@@ -1140,7 +1143,7 @@ export const renderCharter = (a: CharterArgs): string => {
     bullet([
       `名字: **\`${me || "(未命名)"}\`** —— 全机唯一, 就是你的地址 (人点你写作 \`.name\`; 你给人的回复头自动带 \`${WIZARD_MARK} 名字：\`)`,
       ...(a.classOf
-        ? [`类: **\`${a.classOf.name}\`** 的实例 (role ${a.classOf.role}${a.classOf.workspace ? `, workspace \`${a.classOf.workspace}\`` : ""}) —— 职责 / 专长 / 记忆 / 工作区属于这个类, 你的地址不变: \`/new\`、交接、\`/clear\` 只换会话`]
+        ? [`类: **\`${a.classOf.name}\`** 的实例 (role ${a.classOf.role}${a.classOf.workspace ? `, workspace \`${a.classOf.workspace}\`` : ""}) —— 职责 / 专长 / 记忆 / 工作区属于这个类 (\`wizard_remember\` self 记的就是全类共享的设定), 你的地址不变: \`/new\`、交接、\`/clear\` 只换会话; 要同类其他实例下一条消息就知道的事, \`wizard_remember({scope:"class"})\` 发公告`]
         : []),
       `home 群: ${a.chat ? `**${a.chat}** ` : ""}\`${a.principal}\``,
       `工作区: \`${a.self.cwd || "(未设置)"}\``,
@@ -1158,6 +1161,9 @@ export const renderCharter = (a: CharterArgs): string => {
   ];
   if (a.memory.length > 0) {
     parts.push("## 我的记忆", bullet(a.memory as string[]), "");
+  }
+  if (a.bulletins?.length) {
+    parts.push("## 本类公告", "(同类实例发的, 7 天内有效; 之后的新公告会随消息带到)", ...a.bulletins, "");
   }
   if (a.notice) {
     parts.push("## 本群公告", `📌 ${a.notice}`, "(群里的一句话规矩 / 本周重点; 改动时会随消息带一行提示, 真相是 `room_read` 头部)", "");

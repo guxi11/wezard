@@ -53,10 +53,11 @@ import { paneIdentityMatches, paneReclaimMatches, type MirrorAttachment, type Mi
 import { hasMirrorAskq, mootMirrorAskq, runMirrorAskqFlow, hasMirrorPlan, mootMirrorPlan, runMirrorPlanFlow, hasMirrorPicker, mootMirrorPicker, runMirrorPickerFlow, type PickerPress } from "./approval.js";
 import { replAskqInput } from "../shared/repl-script.js";
 import { isAutoWindowActive } from "./session-cache.js";
-import { noticeSuffixFor, type WakeTail } from "./notices.js";
+import { noticeCommitFor, noticeSuffixFor, type WakeTail } from "./notices.js";
 import { dispatchPickerPolicy, pickerPolicy, pressNoticeOf } from "./picker-policy.js";
 import { idleSkipReason, lastActiveOf, paneBornAt } from "./idle-reap.js";
 import { markManagedPane, renameWindow, runTmux, sparePoolFencedSids, spawnTmuxClaude } from "./spawn-tmux.js";
+import { createSpawnBreaker } from "./spawn-breaker.js";
 import { prepareSessionHooks, sessionHookArgs } from "../shared/session-hooks.js";
 import { prepareSessionSkills, sessionSkillArgs } from "../shared/session-skills.js";
 import { selectEffort, selectModel, type EffortSelectResult, type ModelScope, type ModelSelectResult } from "./model-select.js";
@@ -1785,6 +1786,17 @@ const probePane = async (paneId: string, jsonlPath: string): Promise<PaneProbe> 
   const cmd = await runTmux(["display-message", "-p", "-t", paneId, "#{pane_current_command}"]);
   if (cmd.timedOut || !cmd.ok) return { state: "unknown" };
   return SHELL_RE.test(cmd.stdout.trim()) ? { state: "shell" } : { state: "session" };
+};
+
+/** respawn 起来新 pane 之后收掉旧的: 旧 pane 的 CLI 已退回 shell (probe `shell`) 而绑定已改指
+ *  新 pane, 没人再认领这具空壳 —— 不收的话每次重生泄漏一个 pty, 崩退循环里很快占满本机
+ *  (僵尸回收要等 6h 空闲)。只收带 `@wezard_managed` 且前台仍是 shell 的: 用户手开的 pane、
+ *  又被人用起来的 pane 都不碰。 */
+const retireShellPane = async (pane: string): Promise<void> => {
+  if (!pane) return;
+  const r = await runTmux(["display-message", "-p", "-t", pane, "#{@wezard_managed}\t#{pane_current_command}"]);
+  const [managed = "", cmd = ""] = r.ok ? r.stdout.trim().split("\t") : [];
+  if (managed === "1" && SHELL_RE.test(cmd)) await runTmux(["kill-pane", "-t", pane]);
 };
 
 // Recover only an exact SessionStart transcript match; a shared cwd is not identity.
@@ -5302,6 +5314,20 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     sendStandalone(a, "[mirror] ⚠ 这场会话的记录已丢失 (pane 与 transcript 都不在了)。绑定原样保留: 下一条消息的 --resume 会报错, 需要发 /new 重开会话。");
   };
 
+  // respawn 熔断 (daemon/spawn-breaker.ts): 每条入站消息与 room pump 的 30s 重投都会走到
+  // 「pane 不在 → --resume 重生」, CLI 起不来 / 一起来就退时这是个无限循环。窗口内超限就
+  // 不再开 pane (retryable: 窗口滑出后 pump 的下一轮自然恢复), 封堵的第一次发群里一条提示。
+  const respawnBreaker = createSpawnBreaker(() => ({ maxAttempts: cfg.wrc.spawnGuard.maxRespawns, windowMs: cfg.wrc.spawnGuard.windowMin * 60_000 }));
+  const respawnRefusal = (a: AttachState): string | undefined => {
+    const v = respawnBreaker.gate(a.target);
+    if (v.allow) return undefined;
+    const min = Math.max(1, Math.ceil((v.retryAt - Date.now()) / 60_000));
+    const reason = `pane 在 ${cfg.wrc.spawnGuard.windowMin} 分钟内已重生 ${v.attempts} 次仍没稳住 (CLI 起不来或一起来就退出), 暂停自动重生约 ${min} 分钟`;
+    log.warn({ target: a.target, sessionId: a.sessionId, attempts: v.attempts, retryAt: v.retryAt }, "mirror: respawn 熔断, 暂停重生");
+    if (v.first) sendStandalone(a, `[mirror] ⛔ ${reason}。请在本机检查 CLI 能否正常启动 (登录 / 配额 / 网络); 想立刻换新会话发 \`/new\`。`);
+    return reason;
+  };
+
   // `panes` = boot 快照; 给了就不再为每个 principal 单独问 tmux。lazy 调用方
   // 不传, 维持原来的逐个探活。
   const restoreFromStore = async (principal: string, panes?: PaneSnapshot, permitted?: () => boolean): Promise<AttachState | undefined> => {
@@ -6129,6 +6155,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       void runTmux(["kill-pane", "-t", prev.tmuxPane]);
     }
     if (prev && !opts?.preservePrevious) detach(prev, "/new respawn");
+    respawnBreaker.reset(target); // 人主动 /new = 重新计数
     // sid 由这里先定, 出生到 attach 之间挂在 inFlightSids 上 (见那里)。
     const freshSid = opts?.sessionId ?? randomUUID();
     inFlightSids.add(freshSid);
@@ -8010,6 +8037,8 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         // reads as churn that isn't happening.
         const missing = resumeTranscriptMissing(a.jsonlPath, respawnCli);
         if (missing) return { ok: false, retryable: false, reason: `respawn skipped: ${missing}` };
+        const refusal = respawnRefusal(a);
+        if (refusal) return { ok: false, retryable: true, reason: `respawn 已熔断: ${refusal}` };
         log.warn({ target, sessionId: sid, oldPane: a.tmuxPane, why: probe.state }, "injectText: pane not alive, respawning");
         // Same resume-fork hazard as dispatch: snapshot before spawn, re-bind
         // onto the forked jsonl once it appears (EOF offset — fork is seeded).
@@ -8026,9 +8055,11 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
             ? "respawn permission withdrawn; new pane removed before injection, binding withheld"
             : `respawn permission withdrawn; binding withheld, reconcile new pane ${r.tmuxPane}` };
         }
+        const deadPane = probe.state === "shell" ? probedPane : "";
         a.tmuxPane = r.tmuxPane;
         a.tmuxSession = r.tmuxSession ?? a.tmuxSession;
         if (r.cwd) a.runningCwd = r.cwd;
+        void retireShellPane(deadPane);
         // What the pane really landed on: a recorded string the CLI refused was
         // relaunched past, and must not cost the same extra launch next time.
         if (r.model !== undefined) a.model = r.model;
@@ -8071,12 +8102,15 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         sessionId: sid, eventId: opts?.eventId, jsonlPath: a.jsonlPath, tmuxTarget: a.tmuxPane, freshSpawn: fresh,
         physicalGuard: opts?.handoff ? async (phase) => { const ok = permission() && await verifyClearInput(target, opts.handoff!, phase, permission) && permission(); if (!ok) pinRejected = true; return ok; } : undefined,
         requireIdle: opts?.requireIdle ? () => idleNow(target) : undefined,
-        prepareText: () => (full = pre + text + renderTail(envelope, noticeSuffixFor(target, text, opts?.tail?.via, opts?.tail?.lead))),
+        // 交给尾巴的是 pre + text: 类公告据此跳过宪章 preamble 里已带的行 (斜杠判定不变, 见 noticeSuffixFor)。
+        prepareText: () => (full = pre + text + renderTail(envelope, noticeSuffixFor(target, pre + text, opts?.tail?.via, opts?.tail?.lead))),
         beforeInput,
       });
       if (pinRejected) return { ...r, ok: false, retryable: false, reason: "handoff process/session or continuation authority changed at physical input; carry withheld" };
       // 带进去的宪章随这一条落定; 失败可重试 (r.ok=false) 的不清 —— 重投的下一条接着带。
       if (r.ok) setCharterPending(a, undefined);
+      // 要确认才推进的提示 (类公告游标) 按真正贴进去的整段推进; 失败的这一次下次照挂。
+      if (r.ok) noticeCommitFor(target, full);
       if (r.ok && a.tmuxPane && permitted()) {
         if (preClearBaseline) {
           a.clearRebind = { baseline: preClearBaseline };
@@ -8590,8 +8624,9 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
           const respawnCli = backendForPath(a.jsonlPath).name;
           const charter = charterFor(a.target, { cwd: a.runningCwd, cli: respawnCli });
           const missing = resumeTranscriptMissing(a.jsonlPath, respawnCli);
-          const r = missing
-            ? { ok: false as const, retryable: false, reason: missing, tmuxPane: undefined, tmuxSession: undefined, cwd: undefined, model: undefined }
+          const refusal = missing ? undefined : respawnRefusal(a);
+          const r = missing || refusal
+            ? { ok: false as const, retryable: !missing, reason: missing ?? `respawn 已熔断: ${refusal}`, tmuxPane: undefined, tmuxSession: undefined, cwd: undefined, model: undefined }
             : await spawnTmuxClaude({ cfg, log: log.child({ sub: "respawn", sessionId: sid }), resumeSessionId: sid, windowName: displayName(a.target) || a.target, cwdOverride: a.runningCwd, cli: respawnCli, ...respawnSpec(a), systemPrompt: charter });
           if (byTarget.get(a.target) !== a || a.sessionId !== sid || (a.injectGen ?? 0) !== myGen || (guard && !guard())) {
             // A stop or replacement during startup revokes this birth before binding.
@@ -8600,8 +8635,10 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
             return;
           }
           if (r.ok && r.tmuxPane && r.tmuxSession) {
+            const deadPane = probe.state === "shell" ? a.tmuxPane : "";
             a.tmuxPane = r.tmuxPane;
             a.tmuxSession = r.tmuxSession;
+            void retireShellPane(deadPane);
             if (r.cwd) a.runningCwd = r.cwd;
             freshSpawn = true;
             if (r.model !== undefined) a.model = r.model; // 同 respawn-init: 记真落地的模型

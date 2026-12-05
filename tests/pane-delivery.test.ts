@@ -118,6 +118,7 @@ const attachment = { sessionId: "sid", tmuxPane: "%delivery", jsonlPath: "test.j
 const seals: unknown[] = [];
 let notices = 0;
 let noticeArgs: unknown[] = [];
+const commits: string[] = [];
 idle = false;
 const env = {
   byTarget: new Map([["target", attachment]]), paneUsable: async () => true,
@@ -129,6 +130,7 @@ const env = {
   // injectText 的注入前判定已换成三态 `probePane` (unknown 不再当 pane 死了去重生)。
   probePane: async () => ({ state: "session" }),
   cfg: {}, log: { child: () => ({}) }, noticeSuffixFor: (...a: unknown[]) => { notices++; noticeArgs = a; return " notice"; },
+  noticeCommitFor: (_t: string, pasted: string) => commits.push(pasted),
   rememberInject() {}, touch: () => {}, pushSeal: (_a: unknown, seal: unknown) => seals.push(seal), sealKeys: (s: string) => [s],
   idleVerdict: () => idle, idleNow: async () => idle, isClearCommand: () => false, armSilentForkRebind() {}, inject,
 };
@@ -163,4 +165,6 @@ assert.equal(noticeArgs[3], tail.lead, "tail.lead 交给 noticeSuffixFor");
 assert.equal((await injectText("target", "peer line", { requireIdle: true })).ok, true);
 assert.equal(noticeArgs[2], undefined, "没有 tail 的注入 (同伴 / 回执 / 定时) 不带 via / lead");
 assert.equal(noticeArgs[3], undefined);
+// 确认成功才推进需要确认的提示 (类公告游标): 失败的那几次不 commit。
+assert(commits.length > 0 && commits.every((c) => c.startsWith("peer line") || c.startsWith("human line") || c.startsWith("receipt")), "只在 r.ok 后 commit 贴进去的整段");
 console.log("pane delivery: idle revalidation, attribution boundary, default interjection, retry evidence and timeout fencing passed");

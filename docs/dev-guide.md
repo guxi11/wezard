@@ -106,10 +106,11 @@ reminder = 挂在一句话尾巴上的 `<system-reminder wezard="<kind>" …>…
 
 1. `REMINDER_KINDS` — 加一行 `kind: { attr: "M" | "C" }`。**属性只写两类**: `M` = 有代码把它读回来; `C` = 模型要原样抄进 `re` / `for` / `drop` 的 id。两者都不是的 (给模型看的语义) 写正文, 不进属性。没属性就写 `{}`。表是 `as const satisfies`, `Kind` / `KindAttrs` 自动派生。
    - 渲染时 `unregisteredAttrs` 会**静默丢掉**没登记的属性 (类型只挡字面量, 挡不住展开进来的)。属性一直不出现先查这里。
-2. `TAIL_ORDER` — 若是尾巴上的旁注块, 把名字放进去决定位置 (现序: `envelope, message-event, hint, lead, after, mention, chatlog, roster, pending`; 信封必须打头, `parseEnvelope` 取最后一个信封)。表外的排最后。**preamble 类** (如 `charter`, 只随 pane 首条注入、不在尾巴) 不进 `TAIL_ORDER`。
+2. `TAIL_ORDER` — 若是尾巴上的旁注块, 把名字放进去决定位置 (现序: `envelope, message-event, hint, lead, after, mention, chatlog, bulletin, roster, pending`; 信封必须打头, `parseEnvelope` 取最后一个信封)。表外的排最后。**preamble 类** (如 `charter`, 只随 pane 首条注入、不在尾巴) 不进 `TAIL_ORDER`。
 3. 写入方: `renderReminder({ wezard: "<kind>", … }, lines)` (永远以 `\n` 起头 — 读侧的正则锚行首), 再交给注入口:
    - 定时任务 / 记忆整理: 经 `opts.envelope` 或 `renderTail(envelope, …旁注)` ([daemon/mirror-bridge.ts](../daemon/mirror-bridge.ts) `injectText`); **人话不再写信封, 也不把旁注拼进账本行** —— 人话触发的唤醒由 [daemon/wake-tail.ts](../daemon/wake-tail.ts) `humanWakeTail` 按触发行现算 `lead` 段 (steward hint / 点名提示), 经 `injectText({tail})` 在 pane 放行后挂上, 账本行只存原话;
    - 名册类增量: 放进 [daemon/notices.ts](../daemon/notices.ts) 的信箱, 下一次注入随带。
+   - 要**确认送达才推进**的 (如 `bulletin` 类公告, [daemon/class-bulletin.ts](../daemon/class-bulletin.ts)): 作为 `createNoticeBox({bulletin})` 的一段在尾巴上现算并暂存, `injectText` 确认成功后 `noticeCommitFor(target, full)` 按真正贴进去的文本推进游标 —— 信箱「读一次即清」的语义不适用于它。
    - `renderTail` 只收**渲染好的块**, 块外的字会被丢, 别喂正文。
 4. 读回 (只有被代码读的才需要): `parseEnvelope` 只认 `wezard=envelope` 且 `kind ∈ ENVELOPE_KINDS` (`peer|human|task`; 现在只有 `task` 有写入方, `peer` / `human` 是读老转录用的)。新的**信封种类**要同时改 `ENVELOPE_KINDS`、`Envelope.kind`、`envelopeOfAttrs`, 以及读它的 [daemon/peers.ts](../daemon/peers.ts) (`talkTurns` / 标记归属) 与 `mirror-bridge.ts` 的 `openingOf` 一带 (无信封的 room 唤醒由 `openingOf` 经 [shared/inject-view.ts](../shared/inject-view.ts) `humanOpening` 读回 room / 发话人)。非信封的旁注块 (hint / roster 一类) **不需要** parse。
 5. 读侧 strip / collapse — **通常什么都不用加**:
@@ -124,7 +125,7 @@ reminder = 挂在一句话尾巴上的 `<system-reminder wezard="<kind>" …>…
 | 测试 | 截取区间 (起 → 止锚点) | 注入表 |
 | --- | --- | --- |
 | pane-delivery (inject) | `const inject = async (` → `// ── Per-session injection queue` | `new Function("withPaneInput","injectViaTmux","injectViaSpawn","backendForPath", …)` |
-| pane-delivery (injectText) | `    injectText: async (` → `    interruptPane:` | 测试里的 `env` 对象 (`renderTail` / `envelopeFor` / `noticeSuffixFor` / `charterPrefixOf` …) |
+| pane-delivery (injectText) | `    injectText: async (` → `    interruptPane:` | 测试里的 `env` 对象 (`renderTail` / `envelopeFor` / `noticeSuffixFor` / `noticeCommitFor` / `charterPrefixOf` …) |
 | maintenance-scheduler | `  const maintenance = createKeyedScheduler(4);` → `  const pickerTimer =` | `vm.createContext({...})` |
 
 所以:

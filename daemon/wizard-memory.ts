@@ -186,4 +186,10 @@ export type Episode = HandoffEpisode;
 export const episodePath = (stateDir: string, name: string): string =>
   join(memoryRoot(stateDir), "episodes", `${fileKey(name)}.jsonl`);
 
+// ── 类公告栏 ─────────────────────────────────────────────────────────
+// 每类一份 jsonl (`memory/classes/<类 id>.jsonl`), 读写见 class-bulletin.ts。
+
+export const bulletinPath = (stateDir: string, classId: string): string =>
+  join(memoryRoot(stateDir), "classes", `${fileKey(classId)}.jsonl`);
+
 export const appendEpisode = (path: string, e: Episode): boolean => appendJsonl(path, e);
