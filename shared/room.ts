@@ -611,6 +611,12 @@ export const planOutbound = (source: string, row: MsgRow, d: OutboundDeps): Outb
   return { via: "group", chatId };
 };
 
+/** 占位气泡只该被「答复就发在本聊天里」的源覆盖。帖子 / 频道 room 在企微侧的地址是评论区的
+ *  一条: 覆盖走 replyStream 到帖子原生的 aibot 会话, 帖子下看不到答复, 而且这条 stream 回复
+ *  会带上入站帧的整帖引用 —— 企微客户端画不出来, 正文尾部落一行「[不支持的内容]」。 */
+export const mayCoverPlaceholder = (plan: OutboundPlan): boolean =>
+  plan.via !== "post" && plan.via !== "channel";
+
 /** 人话行的占位气泡由**第一条** re 它且带正文的 reply 覆盖; 之后的作为新消息。 */
 export const coversBubble = (s: RoomState, row: MsgRow): string | undefined => {
   if (row.kind !== "reply" || !row.text.trim()) return undefined;

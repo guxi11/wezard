@@ -72,7 +72,7 @@ import { ensureMeRoom, isMeRoom, meChannelSay, meRoomId, meRowMirror, meUserOf, 
 import { autoAdhocTarget } from "./room-auto-adhoc.js";
 import { checkRoomTarget, seatThenAppend, type SeatResult } from "./room-spawn.js";
 import {
-  DAEMON, activateRefOf, adhocRoomId, bubbleSourceOf, canRename, dmPeers, dmRoomId, expandMsgRefs as sharedExpandRefs, findPairAdhoc, hasMonitor, holderOf, idList, isUid, judgeActivate, judgeNotice, leaveOps, dutiesHeldBy, outboundSourceOf, perceptronCandidates, planDm, planOutbound, quotedRowIds, seatSeenOps, openDuties, roomHost, roomsArchiveDirOf, roomsDirOf, sameWho, whoKey,
+  DAEMON, activateRefOf, adhocRoomId, bubbleSourceOf, canRename, dmPeers, dmRoomId, expandMsgRefs as sharedExpandRefs, findPairAdhoc, hasMonitor, holderOf, idList, isUid, judgeActivate, judgeNotice, leaveOps, dutiesHeldBy, mayCoverPlaceholder, outboundSourceOf, perceptronCandidates, planDm, planOutbound, quotedRowIds, seatSeenOps, openDuties, roomHost, roomsArchiveDirOf, roomsDirOf, sameWho, whoKey,
   type Duty, type MsgRow, type ReplyStatus, type RoomOp, type RoomState, type Verdict, type Who,
 } from "../shared/room.js";
 import { CLASS_NAME_MAX, loadClassMerges, loadClassStore, migrateClasses, parseInstanceName, planClasses, renderClassReport, validClassName, type ClassMigration } from "./classes.js";
@@ -1445,10 +1445,6 @@ const main = async (): Promise<void> => {
       // 头像 / 尾部署名都由 tracker 从正文头反解 —— 覆盖占位气泡也必须带这个头,
       // 否则那条气泡既没有身份也没有 rolepage 链接 (它就是人点名的那个 wizard 的答复)。
       const md = roomBubble(authorTarget, body);
-      // 占位气泡盖在人话行的发生源上; 与这行的目标源不是同一个就不盖 (退回普通发送, 流由 hardTimer 收口)。
-      if (cover?.ext && body && bubbleSourceOf(cover) === out) {
-        if (await coverBubble(cover.ext, md)) return true;
-      }
       const plan = planOutbound(out, row, {
         wxOwns: (id) => wx.owns(id),
         isTopic: isChannelRoom,
@@ -1456,6 +1452,12 @@ const main = async (): Promise<void> => {
         topicRefOf: (room) => parseTopicRoomIdWith(room, knownChannels(cfg)),
         channelAction: (r) => channelOutboundOf(r, (id) => roomState(chat)?.byId.get(id)?.post),
       });
+      // 占位气泡盖在人话行的发生源上; 与这行的目标源不是同一个就不盖 (退回普通发送, 流由 hardTimer 收口)。
+      // 帖子 / 频道 room 不盖: 它们的答复必须落进评论区 (send_reply), 盖到原生 aibot 会话里的那条
+      // stream 回复帖子下看不到, 还会带上入站帧的整帖引用 → 企微渲染成「[不支持的内容]」。
+      if (mayCoverPlaceholder(plan) && cover?.ext && body && bubbleSourceOf(cover) === out) {
+        if (await coverBubble(cover.ext, md)) return true;
+      }
       // 频道 / 帖子没有群 chatid: 素材先换 media_id, 随 send_post / send_reply 的
       // image_list (图片) / inline_file_list (其余) 一起带 —— 直接用 sendMediaMessage 发到
       // 那里只会被频道出站补丁当「不支持的 msgtype」丢掉 (channel.ts)。
