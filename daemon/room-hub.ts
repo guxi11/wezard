@@ -133,6 +133,7 @@ export const createRoomHub = (p: HubPorts) => {
       now: now(),
       isParent: (parent, child) => isDirectParent((u) => p.wizardOf(u)?.parentUid, parent, child),
       closedDone: (msg) => closedDoneAnywhere(msg),
+      isWizardLive: (u) => !!p.wizardOf(u),
       ...extra,
     });
     if (!v.ok || v.duplicate) return v;

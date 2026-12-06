@@ -469,14 +469,17 @@ export const humanCloses = (s: RoomState, who: Who, re: readonly string[]): stri
 
 const uniqWho = (ws: readonly Who[]): Who[] => ws.filter((w, i) => ws.findIndex((x) => sameWho(x, w)) === i);
 
-/** 企微的引用只带文字、不带消息 id: 把引用正文对回本 room 里的一行 (别人 / daemon 说的、正文互相包含、取最近一条)。
+/** 企微的引用只带文字、不带消息 id: 把引用正文对回本 room 里的一行 (别人 / daemon 说的、行正文被引文包含、取最近一条)。
  *  只比字母数字 (镜像出去的气泡带名字头、markdown 会被企微改样), 太短 (< 4 字) 不认 —— 对不上就是没引用,
- *  人话关账按「没指定哪一条」处理 (全关)。 */
+ *  人话关账按「没指定哪一条」处理 (全关)。
+ *  只认 `行 ⊂ 引用`: 频道帖子的人话带的是整帖正文 (含全部评论), 反向包含会让任意短行被长引文裹进去而命中。
+ *  帖子 room 的 quote 一律不认: 它永远是整帖正文, 不是被回复的那一条 (2026-11-23 证据, 2026-12-06 黑洞修复)。 */
 export const quotedRowIds = (s: RoomState, quoted: string, author?: Who): string[] => {
+  if (parseTopicRoomId(s.id)) return [];
   const canon = (t: string): string => t.replace(/[^\p{L}\p{N}]/gu, "");
   const q = canon(quoted);
   if (q.length < 4) return [];
-  const hit = [...s.msgs].reverse().find((m) => !sameWho(m.author, author) && m.kind !== "trigger" && ((c) => c.length >= 4 && (c.includes(q) || q.includes(c)))(canon(m.text)));
+  const hit = [...s.msgs].reverse().find((m) => !sameWho(m.author, author) && m.kind !== "trigger" && ((c) => c.length >= 4 && c.includes(q))(canon(m.text)));
   return hit ? [hit.id] : [];
 };
 
@@ -484,7 +487,7 @@ export const quotedRowIds = (s: RoomState, quoted: string, author?: Who): string
  *  wizard 的 need 回复 → re 里它所持 duty 的**人**提问者 (fold 据此在人名下开 need);
  *  人的话关了谁的账 → 那些账的 wizard 提问者 (仍在 room 里的): 这句就是答给它们的, 与点名同义 —— 唤醒它们、
  *  且不再当「没点名的人话」落给 host。 */
-const judgeAddressees = (s: RoomState, d: Draft, re: readonly string[], status: ReplyStatus | undefined, closes: readonly string[]): Who[] => {
+const judgeAddressees = (s: RoomState, d: Draft, re: readonly string[], status: ReplyStatus | undefined, closes: readonly string[], ctx: JudgeCtx): Who[] => {
   if (d.kind === "reply" && status === "need" && d.author.kind === "wizard")
     return uniqWho(openDuties(s).filter((x) => re.includes(x.msg) && holderMatches(s, x, d.author)).map((x) => x.asker).filter((a) => a.kind === "human"));
   if (d.kind === "say" && d.author.kind === "human")
@@ -492,10 +495,11 @@ const judgeAddressees = (s: RoomState, d: Draft, re: readonly string[], status: 
       ...closes.flatMap((k) => { const a = s.duties.get(k)?.asker; return a?.kind === "wizard" && s.members.has(whoKey(a)) ? [a] : []; }),
       // 人引用 / 回复了某个 wizard 的一行 (帖子 / 交代 / 回话): 这句就是答给它的, 与点名同义 ——
       // 直接开给它, 不再交给 host / perceptron 猜 (2026-11-24 人报: 回复谁就该投给谁)。
+      // 身份已被收掉的 wizard 不算 (够不着 = 黑洞, 交给 host 兜底)。
       ...re.flatMap((id) => {
         const a = s.byId.get(id)?.author;
         const m = a ? s.members.get(whoKey(a)) : undefined;
-        return a?.kind === "wizard" && m && m.role !== "monitor" && !sameWho(a, d.author) ? [a] : [];
+        return a?.kind === "wizard" && m && m.role !== "monitor" && (ctx.isWizardLive?.(a.id) ?? true) && !sameWho(a, d.author) ? [a] : [];
       }),
     ]);
   return [];
@@ -673,6 +677,9 @@ export interface JudgeCtx {
   closedDone?: (msg: string) => boolean;
   /** 回合预算 M (10 分钟窗内每 room 唤醒数上限)。 */
   budget?: number;
+  /** 这个 wizard uid 的身份是否还在 (缺省 = 在): 身份已收掉的人不能被当收话人 —— 它没有 session,
+   *  消息落进去就是黑洞 (频道帖子引用误命中的死 uid, 2026-12-06)。 */
+  isWizardLive?: (uid: string) => boolean;
 }
 
 export type Verdict =
@@ -829,7 +836,7 @@ export const judge = (s: RoomState, d: Draft, ctx: JudgeCtx): Verdict => {
   }
   if ((d.kind === "ask" || d.kind === "task") && !given.some((t) => t.kind === "wizard" || t.kind === "human")) return fail(400, d.kind + " 至少点名一个 wizard 或人成员");
   // judge 自己补的收话人 (落进行里, 重放不再推断): need → 被反问的人 (开 need duty); 人话关账 → 提问的 wizard。
-  const addressees = judgeAddressees(s, d, re, status, closes);
+  const addressees = judgeAddressees(s, d, re, status, closes, ctx);
   const to = [...given, ...addressees.filter((a) => !given.some((t) => sameWho(t, a)))];
 
   // ⑥ interrupt 限权: 直属 parent / host / 人

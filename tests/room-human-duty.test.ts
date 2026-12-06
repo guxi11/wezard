@@ -162,6 +162,33 @@ const heldBy = (s: ReturnType<typeof room>, w: Who) => dutiesHeldBy(s, w);
   void mine;
 }
 
+// ⑦b 引用误命中 (2026-12-06 死 uid 黑洞): 长引文包含短行正文不算引用; 帖子 room 的整帖 quote 一律不认
+{
+  const s = room("chat:wrG", [A, B, T1]);
+  say(s, { author: B, kind: "say", text: "QUIET" });
+  assert.deepEqual(quotedRowIds(s, "整帖正文: 第二行 QUIET 之后还有别的评论", T1), [], "长引文不得把短行裹进去");
+  const t = room("topic:CiT0/CiP0", [A, B, T1]);
+  const row = say(t, { author: B, kind: "say", text: "已完成" });
+  assert.deepEqual(quotedRowIds(t, "整帖正文: 已完成", T1), [], "帖子 room 的 quote 是整帖正文, 不反推 re");
+  const line = say(t, { author: T1, kind: "say", origin: "inbound", mention: "bot", text: "整帖正文: 已完成" });
+  assert.equal(line.re, undefined, "帖子 room 的人话不写 re");
+  assert.deepEqual(line.wake, [A.id], "@ 机器人唤醒本 room host");
+  void row;
+}
+
+// ⑦c 第二层防护: 被引作者身份已收掉 → 不当收话人 (没有 session, 落进去就是黑洞), 人话回落 host
+{
+  const s = room("chat:wrG", [A, B, T1]);
+  const row = say(s, { author: B, kind: "say", text: "[wezard] QUIET" });
+  const dead = (u: string): boolean => u !== B.id;
+  const line = say(s, { author: T1, kind: "say", origin: "inbound", re: [row.id], text: "接着说" }, { isWizardLive: dead });
+  assert.equal(line.to, undefined, "死 wizard 不进 to");
+  assert.deepEqual(line.wake, [A.id], "回落 host");
+  const live = say(s, { author: T1, kind: "say", origin: "inbound", re: [row.id], text: "再说一句" }, { isWizardLive: () => true });
+  assert.deepEqual(live.to, [B], "身份还在: 被引用者是收话人");
+  assert.deepEqual(live.wake, [B.id]);
+}
+
 // ⑧ 逾期纯判定: 人名下不 remind, 到 groupMin 报一次; wizard 的 need 球在人那边不计逾期, 人答了又计
 {
   const MIN = 60_000, O = { remindMs: 60 * MIN, groupMs: 120 * MIN };

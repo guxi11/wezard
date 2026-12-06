@@ -428,6 +428,7 @@ const main = async (): Promise<void> => {
       if (a.frame && streamId) void ws.client.replyStream(a.frame, streamId, withTagHeader(a.principal, "…"), false).catch(() => undefined);
     }
     // 引用了哪一行 → re: 人话关账只关被引用的那条 (对不上就不带 re, 关它在本 room 名下全部的账, 见 humanCloses)。
+    // 帖子 room 的 quote 是整帖正文 (含全部历史评论), 不是被回复的那一条 —— quotedRowIds 对它直接返回 []。
     const st = roomStateOf?.(room);
     const re = st && a.quoted ? quotedRowIds(st, a.quoted, author) : [];
     const v = roomHub?.append(room, { author, kind: "say", text, origin: "inbound", ext: streamId,
