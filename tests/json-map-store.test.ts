@@ -73,6 +73,20 @@ try {
     db.set("k", { n: 1 });
     assert.equal(statSync(f, { bigint: true }).mtimeNs, at);
   });
+
+  // 回归 (2026-12-06): restoreFromStore 拿 store.get() 的同一对象原地改再 set, 值比较看到
+  // 的是同一个引用、永远相等, 「值不变不落盘」去重把这次修改静默吞掉 —— 镜像绑定文件因此
+  // 一直停在幽灵 sid 上。锁住语义: 原地改同一对象 + set 必须落盘。
+  t("原地改同一对象 + set 必须落盘", () => {
+    const f = join(dir, "aliased.json");
+    const db = loadJsonMap<{ a: number; b?: number }>(f);
+    db.set("k", { a: 1 });
+    const live = db.get("k")!;
+    live.a = 2;
+    db.set("k", live);
+    assert.deepEqual(JSON.parse(readFileSync(f, "utf8")).k, { a: 2 }, "同引用改了再 set, 落盘必须是新值");
+    assert.deepEqual(loadJsonMap<{ a: number }>(f).get("k"), { a: 2 });
+  });
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

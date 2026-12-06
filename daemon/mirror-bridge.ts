@@ -5345,8 +5345,11 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   // 不传, 维持原来的逐个探活。
   const restoreFromStore = async (principal: string, panes?: PaneSnapshot, permitted?: () => boolean): Promise<AttachState | undefined> => {
     if (permitted && !permitted()) return undefined;
-    const rec = deps.store.get(principal);
-    if (!rec) return undefined;
+    const stored = deps.store.get(principal);
+    if (!stored) return undefined;
+    // 拷一份再改: 直接改 store 里的同一对象, set() 的值比较会看到「没变」, 落盘被跳过
+    // (2026-12-06: 幽灵 sid 就因此一直留在 mirror-attachments.json 里)。
+    const rec = { ...stored };
     let jsonlAbs = expandHome(rec.jsonlPath);
     // Prefer the stored pane id and validate via display-message. Pane ids
     // (`%N`) are monotonic per tmux server lifetime, so they're stable across
@@ -6941,8 +6944,12 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   // 机器上 allTargets() 是几百个 —— 一次全量探活就是上千次 spawn, 足够打穿 fd
   // 上限、把 tmux server 拖垮, 守护进程跟着崩进重启循环 (CLAUDE.md 的 fd 那一条
   // 记的就是这个失效模式)。所以两道闸:
-  //   1. 先用**不 spawn 的**证据排序 —— transcript 的 mtime, 一次 statSync;
-  //      注册表里登记过的 wizard 无条件入选 (它们是有身份的那些, 也就那么几个)。
+  //   1. 先用**不 spawn 的**证据排序 —— 绑定在活 pane 上的优先 (一次 list-panes
+  //      拿到全部 pane id, 与 pane 回收共用), 其次 transcript 的 mtime (一次
+  //      statSync); 注册表里登记过的 wizard 再往前排 (它们是有身份的那些)。
+  //      pane 活着是「它现在真的在跑」最硬的证据: 只按 mtime 排时, 一份丢失 /
+  //      会话轮换弄错的 jsonl 会让一个转着圈的 pane 排到 48 名之外, 关系图上
+  //      被画成休眠 / 空闲 (2026-12-06 FrankAdams0 实测)。
   //   2. 探活并发封顶, 且只探前 WORLD_PROBE 个。
   // 没被探到的照旧出现在名册里, 只是 busy/alive 按冷处理 —— 图上少一盏呼吸灯,
   // 远好过把整台机器上的会话一起搞停。
@@ -6955,9 +6962,10 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       try { return statSync(p).mtimeMs; } catch { return 0; }
     };
     const named = new Set(wizardStore()?.all().map((w) => w.target) ?? []);
+    const livePanes = (await paneSnapshot())?.watchedBy;
     const ranked = allTargets()
-      .map((t) => ({ t, ts: mtimeOf(t), named: named.has(t) }))
-      .sort((a, b) => (a.named !== b.named ? (a.named ? -1 : 1) : b.ts - a.ts));
+      .map((t) => ({ t, ts: mtimeOf(t), live: !!paneOf(t) && !!livePanes?.has(paneOf(t)), named: named.has(t) }))
+      .sort((a, b) => (a.live !== b.live ? (a.live ? -1 : 1) : a.named !== b.named ? (a.named ? -1 : 1) : b.ts - a.ts));
     const hot = ranked.slice(0, WORLD_PROBE).map((x) => x.t);
     return (await mapLimit(hot, WORLD_CONC, (t) => peerInfoOf(t, self))).sort(byRecent);
   };

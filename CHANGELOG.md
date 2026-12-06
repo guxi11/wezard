@@ -22,6 +22,16 @@
   - 没做 (设计稿 P3 里有、本次范围外): 时间分解 (模型 / 工具 / 审批, 需要 `t` 行带 `to` / `ap`) 与 daemon 自身 (loop lag / RSS) 那张图 —— 后者直接读 `metrics.jsonl` 即可, 另起一段。
   - 测试: `tests/stats-events.test.ts` (sys 行 → 事件主语、叫醒延迟、采样分类 / meminfo、采样 / 事件进视图、泳道)。
 
+## [3.0.16] - 2026-12-06
+
+### Added
+- **`cli/detail-cleanup.ts`: 一次性清理 detail 账本的幽灵断点与未收口轮次** — store 没有删除接口, 改为离线重写 `details.jsonl`: 只删指定 target 的 `cut:"switch"` 断点、只收口该 target 下不在 keep 列表里的未收口 turn (`--close-turn` 可点名个别轮次), 其余行原样保留 (流式两遍 + 临时文件 rename, 默认 dry-run)。用于 2026-12-06 幽灵会话留下的 31 条假断点, 以及 svr 账本没收到 close 推送的那一轮。
+
+### Fixed
+- **关系图把正在跑的 wizard 画成休眠/空闲 (jsonl 丢失或会话轮换弄错时)** — `worldPeers` 只按 transcript mtime 给探活名额排前 48, 绑定的 jsonl 丢失时 mtime=0, spinner 转着的 pane 排到 48 名外, `/api/world` 当冷节点返回 (`alive=false busy=false`)。现在先用一次 `list-panes` 拿活 pane 集合, 绑在活 pane 上的 target 优先占名额 (`daemon/mirror-bridge.ts`)。
+- **mirror 被别的进程甩来甩去: 同一 pane 上并列好几行「活会话」, 每起一个验证子进程就画一条「会话已轮换」** — 注册行的 tmux 字段取自进程环境, Bash 工具里起的 CLI 原样继承父会话的 `TMUX_PANE`; `sessionOnPane` 取最新一行, 于是追到别人的转录。现在候选必须自己就是那个 tty 的前台进程组 (`pgid == tpgid > 0`), 游离/后台进程被滤掉 (`daemon/wezard-session.ts`)。
+- **镜像绑定文件一直写着旧 sid, 重启后停在幽灵会话上** — `restoreFromStore` 拿 `store.get()` 返回的同一对象原地改再 `set`, `JsonMap` 的「值不变不落盘」去重比较的是同一引用、永远相等, 修改被静默吞掉。两处收口: `set` 遇到与 map 同一引用一律落盘 (判断不了改没改, 宁可多重写一次); `restore` 改成拷贝后不可变提交 (`shared/json-map-store.ts` / `daemon/mirror-bridge.ts`), 补单测锁住该语义。
+
 ## [3.0.15] - 2026-12-05
 
 ### Fixed
@@ -1771,7 +1781,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.15...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.16...HEAD
+[3.0.16]: https://github.com/guxi11/wezard/compare/v3.0.15...v3.0.16
 [3.0.15]: https://github.com/guxi11/wezard/compare/v3.0.14...v3.0.15
 [3.0.14]: https://github.com/guxi11/wezard/compare/v3.0.13...v3.0.14
 [3.0.13]: https://github.com/guxi11/wezard/compare/v3.0.12...v3.0.13
