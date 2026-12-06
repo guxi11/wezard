@@ -2053,7 +2053,7 @@
   // 返回 html; 十字线靠 .st-cur 与外层的 data-n / data-id 在 bindStats 里联动。
   var stChart = function (id, d, o) {
     var W = Math.max(300, (statsEl ? statsEl.clientWidth : 800) - 34), H = o.h || 150;
-    var L = 44, R = 8, T = 8, B = 20, pw = W - L - R, ph = H - T - B, n = d.n;
+    var L = 44, R = o.right ? 42 : 8, T = 8, B = 20, pw = W - L - R, ph = H - T - B, n = d.n;
     var stack = o.kind === 'bars';
     // 纵轴上限: 堆叠 = 每格各系列之和的最大值, 其余 = 各系列最大值; 取「好看」的整数刻度。
     var colTop = function (i) { return stack ? o.series.reduce(function (acc, sr) { return acc + (sr.vals[i] || 0); }, 0) : o.series.reduce(function (m, sr) { return Math.max(m, sr.vals[i] || 0); }, 0); };
@@ -2076,7 +2076,28 @@
       var ti = Math.min(n - 1, Math.round(k * (n - 1) / ticks));
       out.push('<text class="st-ax" x="' + X(ti) + '" y="' + (H - 5) + '" text-anchor="' + (k === 0 ? 'start' : k === ticks ? 'end' : 'middle') + '">' + stTime(d.from + ti * d.step, d.win) + '</text>');
     }
-    if (o.kind === 'bars') {
+    if (o.kind === 'steps') {
+      // 阶梯堆叠面积: 每格一段平台, 各系列自下而上叠; null (没采样) 按 0 画。lines = 叠在上面的阶梯折线 (同一纵轴); right = 另一把尺的细线 (如 MemAvailable)。
+      var base = Array.apply(null, { length: n }).map(function () { return 0; });
+      o.series.forEach(function (sr) {
+        var top = base.map(function (b0, i) { return b0 + (sr.vals[i] || 0); }), up = [], dn = [];
+        top.forEach(function (v, i) { var x0 = L + i * pw / n, x1 = L + (i + 1) * pw / n; up.push(x0.toFixed(1) + ',' + Y(v).toFixed(1), x1.toFixed(1) + ',' + Y(v).toFixed(1)); });
+        base.forEach(function (v, i) { var x0 = L + i * pw / n, x1 = L + (i + 1) * pw / n; dn.unshift(x1.toFixed(1) + ',' + Y(v).toFixed(1), x0.toFixed(1) + ',' + Y(v).toFixed(1)); });
+        out.push('<polygon points="' + up.join(' ') + ' ' + dn.join(' ') + '" fill="' + sr.color + '" fill-opacity=".78"/>');
+        base = top;
+      });
+      (o.lines || []).forEach(function (ln) {
+        var lp = [];
+        ln.vals.forEach(function (v, i) { var y = Y(v || 0); lp.push((L + i * pw / n).toFixed(1) + ',' + y.toFixed(1), (L + (i + 1) * pw / n).toFixed(1) + ',' + y.toFixed(1)); });
+        out.push('<polyline points="' + lp.join(' ') + '" fill="none" stroke="' + ln.color + '" stroke-width="1.3"' + (ln.dash ? ' stroke-dasharray="' + ln.dash + '"' : '') + '/>');
+      });
+      if (o.right) {
+        var rm = o.right.max, ry = function (v) { return T + ph - (v / rm) * ph; }, rp = [];
+        o.right.vals.forEach(function (v, i) { if (v != null) rp.push(X(i).toFixed(1) + ',' + ry(v).toFixed(1)); });
+        if (rp.length > 1) out.push('<polyline points="' + rp.join(' ') + '" fill="none" stroke="' + o.right.color + '" stroke-width="1"/>');
+        for (var rg = 0; rg <= 4; rg += 2) out.push('<text class="st-ax" x="' + (W - R + 4) + '" y="' + (ry(rm * rg / 4) + 3.5) + '" fill="' + o.right.color + '">' + esc(o.right.fmt(rm * rg / 4)) + '</text>');
+      }
+    } else if (o.kind === 'bars') {
       var bw = Math.max(1, pw / n * 0.86);
       for (var i = 0; i < n; i++) {
         var acc = 0;
@@ -2124,11 +2145,64 @@
         '<td>' + (t.tps50 == null ? '–' : Math.round(t.tps50)) + stDelta(t.tps50, p.tps50, false) + '</td><td>' + (t.tps10 == null ? '–' : Math.round(t.tps10)) + '</td></tr>';
     }).join('');
   };
+  var stFix = function (v) { return v == null ? '–' : (Math.round(v * 10) / 10) + ''; };
   var stParSummary = function (d) {
     var dist = d.par.dist, keys = Object.keys(dist), tot = keys.reduce(function (a, k) { return a + dist[k]; }, 0);
     var avgAll = d.par.avg.reduce(function (a, v) { return a + v; }, 0) / (d.n || 1);
     var parts = keys.sort().map(function (k) { return k + (k === '9' ? '+' : '') + ' 个 ' + Math.round(dist[k] / tot * 100) + '%'; });
     return '平均 ' + avgAll.toFixed(2) + ' · 峰值 ' + Math.max.apply(null, d.par.max.concat(0)) + (tot ? ' · 有轮在跑的时间里: ' + parts.join(' / ') : '');
+  };
+
+
+  // 停滞泳道 (6h / 24h): 一行一个 wizard, 轮画成绿段; 名下有账却闲着的时段铺红底, 停在审批卡的时段铺橙底; 账本事件打标记。
+  // 采样是 60s 一次, 红 / 橙底的精度 ±1 分钟; 采样出现之前的历史只有轮与事件。窄屏换成「最长的 10 次停滞」列表。
+  var ST_MARK = { 'overdue-remind': ['催办', '#e8743b', 'tri'], 'overdue-group': ['群通报', '#cf222e', 'dia'], 'undelivered': ['投不到', '#7c4dcc', 'sq'], 'pane-revive': ['pane 重建', '#7a869a', 'dot'], 'wake': ['叫醒慢', '#2f6fed', 'ring'] };
+  var stLaneName = function (w) { var n = nodeOf(w); return (n && n.name) || String(w).replace(/^chat:/, '').slice(-10); };
+  var stMin = function (ms) { return ms >= 3600000 ? (ms / 3600000).toFixed(1) + ' 小时' : Math.max(1, Math.round(ms / 60000)) + ' 分钟'; };
+  var stLanesSection = function (d) {
+    var L = d.lanes;
+    if (d.win !== '6h' && d.win !== '24h') return '';
+    var head = '<section class="st-sec"><div class="st-h"><h3>停滞泳道 <small>绿 = 在跑的轮 · 红底 = 名下有账却闲着 · 橙底 = 停在审批卡 · 标记 = 账本事件</small></h3></div>';
+    if (!L || !L.lanes.length) return head + '<div class="bd-none">这段时间没有可画的泳道。</div></section>';
+    var note = L.sampled ? '' : '<div class="st-sub">这段时间没有 60s 状态采样, 只有轮与账本事件, 没有「欠账闲着 / 停在审批卡」的底色。</div>';
+    var legend = stLegend(Object.keys(ST_MARK).map(function (k) { return { name: ST_MARK[k][0], color: ST_MARK[k][1] }; }));
+    var W = Math.max(300, (statsEl ? statsEl.clientWidth : 800) - 34);
+    if (W < 520) {   // 窄屏: 列表
+      var stalls = [];
+      L.lanes.forEach(function (ln) {
+        ln.owe.forEach(function (sp) { stalls.push([sp[1] - sp[0], sp[0], ln.w, '欠账闲着']); });
+        ln.park.forEach(function (sp) { stalls.push([sp[1] - sp[0], sp[0], ln.w, '停在审批卡']); });
+      });
+      stalls.sort(function (a, b) { return b[0] - a[0]; });
+      return head + note + (stalls.length ? '<ol class="st-stalls">' + stalls.slice(0, 10).map(function (x) {
+        return '<li><button class="st-who" data-node="' + esc(x[2]) + '">' + esc(stLaneName(x[2])) + '</button> ' + x[3] + ' ' + stMin(x[0]) + ' <i class="st-d">' + stTime(x[1], d.win) + '</i></li>';
+      }).join('') + '</ol>' : '<div class="bd-none">没有停滞时段。</div>') + '</section>';
+    }
+    var lab = 118, pw = W - lab - 8, rh = 20, T = 4, H = L.lanes.length * rh + T + 20;
+    var X = function (t) { return lab + Math.min(1, Math.max(0, (t - L.from) / (L.to - L.from))) * pw; };
+    var o = ['<svg class="st-svg st-lanes" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">'];
+    var ticks = Math.max(2, Math.floor(pw / 100));
+    for (var k = 0; k <= ticks; k++) {
+      var tt = L.from + k * (L.to - L.from) / ticks;
+      o.push('<line class="st-grid" x1="' + X(tt) + '" x2="' + X(tt) + '" y1="' + T + '" y2="' + (H - 18) + '"/><text class="st-ax" x="' + X(tt) + '" y="' + (H - 5) + '" text-anchor="' + (k === 0 ? 'start' : k === ticks ? 'end' : 'middle') + '">' + stTime(tt, d.win) + '</text>');
+    }
+    L.lanes.forEach(function (ln, i) {
+      var y = T + i * rh;
+      o.push('<text class="st-lane-nm" x="' + (lab - 6) + '" y="' + (y + 13) + '" text-anchor="end" data-node="' + esc(ln.w) + '">' + esc(stLaneName(ln.w).slice(0, 14)) + '</text>');
+      ln.owe.forEach(function (sp) { o.push('<rect x="' + X(sp[0]).toFixed(1) + '" y="' + y + '" width="' + Math.max(2, X(sp[1]) - X(sp[0])).toFixed(1) + '" height="' + (rh - 2) + '" fill="#fdecec" stroke="#f3c6c6"><title>' + esc(stLaneName(ln.w)) + ' 欠账闲着 ' + stMin(sp[1] - sp[0]) + ' · ' + stTime(sp[0], d.win) + '</title></rect>'); });
+      ln.park.forEach(function (sp) { o.push('<rect x="' + X(sp[0]).toFixed(1) + '" y="' + y + '" width="' + Math.max(2, X(sp[1]) - X(sp[0])).toFixed(1) + '" height="' + (rh - 2) + '" fill="#fff0db" stroke="#f0cf9a"><title>' + esc(stLaneName(ln.w)) + ' 停在审批卡 ' + stMin(sp[1] - sp[0]) + ' · ' + stTime(sp[0], d.win) + '</title></rect>'); });
+      ln.turns.forEach(function (t) { o.push('<rect x="' + X(t[0]).toFixed(1) + '" y="' + (y + 4) + '" width="' + Math.max(1.5, X(t[1]) - X(t[0])).toFixed(1) + '" height="10" rx="2" fill="#2da44e" fill-opacity=".85"><title>' + stTime(t[0], d.win) + ' · 一轮 ' + stMin(t[1] - t[0]) + (t[2] ? ' · ' + t[2] + ' 次调用' : '') + '</title></rect>'); });
+      ln.marks.forEach(function (m) {
+        var mk = ST_MARK[m[1]], cx = X(m[0]).toFixed(1), cy = y + 9, ttl = '<title>' + esc(mk[0]) + (m[2] ? ' ' + stSec(m[2]) : '') + ' · ' + stTime(m[0], d.win) + '</title>';
+        o.push(mk[2] === 'tri' ? '<polygon points="' + cx + ',' + (cy - 6) + ' ' + (+cx - 4.5) + ',' + (cy + 3) + ' ' + (+cx + 4.5) + ',' + (cy + 3) + '" fill="' + mk[1] + '">' + ttl + '</polygon>'
+          : mk[2] === 'dia' ? '<polygon points="' + cx + ',' + (cy - 5) + ' ' + (+cx + 5) + ',' + cy + ' ' + cx + ',' + (cy + 5) + ' ' + (+cx - 5) + ',' + cy + '" fill="' + mk[1] + '">' + ttl + '</polygon>'
+          : mk[2] === 'sq' ? '<rect x="' + (+cx - 4) + '" y="' + (cy - 4) + '" width="8" height="8" fill="' + mk[1] + '">' + ttl + '</rect>'
+          : mk[2] === 'ring' ? '<circle cx="' + cx + '" cy="' + cy + '" r="4" fill="#fff" stroke="' + mk[1] + '" stroke-width="2">' + ttl + '</circle>'
+          : '<circle cx="' + cx + '" cy="' + cy + '" r="3.5" fill="' + mk[1] + '">' + ttl + '</circle>');
+      });
+    });
+    o.push('</svg>');
+    return head + legend + note + '<div class="st-lanes-w">' + o.join('') + '</div></section>';
   };
 
   var stRender = function () {
@@ -2163,10 +2237,29 @@
     }, []);
     var latChart = stChart('lat', d, { kind: 'lines', series: latSeries, yfmt: lat ? stNum : stSec, marks: lat ? null : d.synthetic, h: 160 });
     ST.ro.lat = function (i) { return stTime(d.from + i * d.step, d.win) + ' · ' + latSeries.map(function (s) { return s.name + ' ' + (lat ? (s.vals[i] == null ? '–' : Math.round(s.vals[i])) : stSec(s.vals[i])); }).join(' · '); };
-    // ③ 并行
-    var parSeries = [{ name: '在跑的轮 (时间加权平均)', color: '#2da44e', vals: d.par.avg }, { name: '峰值', color: '#1a7f37', dash: '', vals: d.par.max }];
-    var parChart = stChart('par', d, { kind: 'area', series: parSeries, yfmt: stNum, h: 120, max: Math.max(2, Math.max.apply(null, d.par.max)) });
-    ST.ro.par = function (i) { return stTime(d.from + i * d.step, d.win) + ' · 平均 ' + d.par.avg[i] + ' · 峰值 ' + d.par.max[i]; };
+    // ③ 并行: 有 60s 采样 → 分状态阶梯面积 (工作中 / 停在审批卡 / 闲着但欠账) + 同时在跑的轮的峰值线 + MemAvailable 细线; 没有采样的历史 → 只有时间加权平均 + 峰值
+    var hasS = d.states.wk.some(function (v) { return v !== null; });
+    var parSeries, parChart, parTop;
+    if (hasS) {
+      parSeries = [{ name: '工作中', color: '#2da44e', vals: d.states.wk }, { name: '停在审批卡', color: '#f0a23b', vals: d.states.pk }, { name: '闲着但欠账', color: '#e5484d', vals: d.states.ow }];
+      parTop = Math.max.apply(null, d.par.max.concat(d.states.wk.map(function (v, i) { return (v || 0) + (d.states.pk[i] || 0) + (d.states.ow[i] || 0); }), [2]));
+      var memMax = Math.max.apply(null, d.states.mem.map(function (v) { return v || 0; }).concat(1));
+      parChart = stChart('par', d, { kind: 'steps', series: parSeries, lines: [{ vals: d.par.max, color: '#1f2328', dash: '4 3' }], right: { vals: d.states.mem, max: stNice(memMax), color: '#7a869a', fmt: function (v) { return v >= 1000 ? (v / 1000).toFixed(1) + 'GB' : Math.round(v) + 'MB'; } }, yfmt: stNum, h: 140, max: stNice(parTop) });
+    } else {
+      parSeries = [{ name: '在跑的轮 (时间加权平均)', color: '#2da44e', vals: d.par.avg }, { name: '峰值', color: '#1a7f37', dash: '', vals: d.par.max }];
+      parChart = stChart('par', d, { kind: 'area', series: parSeries, yfmt: stNum, h: 120, max: Math.max(2, Math.max.apply(null, d.par.max)) });
+    }
+    ST.ro.par = function (i) {
+      return stTime(d.from + i * d.step, d.win) + ' · ' + (hasS ? '工作 ' + stFix(d.states.wk[i]) + ' · 审批 ' + stFix(d.states.pk[i]) + ' · 欠账闲着 ' + stFix(d.states.ow[i]) + ' · 内存 ' + (d.states.mem[i] == null ? '–' : d.states.mem[i] + 'MB') + ' · ' : '') + '在跑的轮 平均 ' + d.par.avg[i] + ' · 峰值 ' + d.par.max[i];
+    };
+    // ④ 停滞事件 (账本里的 sys 行) + 叫醒延迟
+    var EVS = [['overdue-remind', '催办', '#e8743b'], ['overdue-group', '群通报', '#cf222e'], ['undelivered', '投不到', '#7c4dcc'], ['pane-revive', 'pane 重建', '#7a869a']];
+    var evSeries = EVS.map(function (e) { return { name: e[1], color: e[2], vals: d.events[e[0]] || [] }; });
+    var evTotal = EVS.reduce(function (a, e) { return a + (d.eventTotals[e[0]] || 0); }, 0);
+    var evChart = evTotal ? stChart('ev', d, { kind: 'bars', series: evSeries, yfmt: stNum, h: 100 }) : '';
+    ST.ro.ev = function (i) { return stTime(d.from + i * d.step, d.win) + ' · ' + evSeries.map(function (x) { return x.name + ' ' + (x.vals[i] || 0); }).join(' · ') + ' · 叫醒 p50 ' + stSec(d.wake.p50[i]) + ' / p90 ' + stSec(d.wake.p90[i]); };
+    var wk = d.wake.total;
+    var evSub = '叫醒延迟 (账本行落账 → 贴进输入框) p50 ' + stSec(wk.p50) + ' / p90 ' + stSec(wk.p90) + ' · ' + wk.n + ' 次';
     var seg = function (key, opts, cur) { return '<span class="bd-seg">' + opts.map(function (o) { return '<button data-st-' + key + '="' + o[0] + '"' + (cur === o[0] ? ' class="on"' : '') + '>' + o[1] + '</button>'; }).join('') + '</span>'; };
     return win + table +
       '<section class="st-sec"><div class="st-h"><h3>用量 <small>' + unit + '</small></h3>' + seg('by', [['model', '按模型'], ['kind', '按类型']], ST.by) + (ST.by === 'model' ? seg('metric', ST_METRICS, ST.metric) : '') + '<span class="st-ro" data-ro="use"></span></div>' +
@@ -2174,7 +2267,11 @@
       '<section class="st-sec"><div class="st-h"><h3>' + (lat ? '生成速度 <small>输出 tok / 秒</small>' : '调用耗时 <small>虚线 p90 / 红点 = 报错行; 纵轴按 p97 封顶</small>') + '</h3>' + seg('lat', [['dur', '耗时 p50 / p90'], ['tps', 'tok/s p50 / p10']], ST.lat) + '<span class="st-ro" data-ro="lat"></span></div>' +
       stLegend(d.models.map(function (m) { return { name: stShortModel(m), color: stColor(m) }; }).concat([{ name: '实线 ' + (lat ? 'p50' : 'p50') + ' · 虚线 ' + (lat ? 'p10 (慢的一端)' : 'p90'), color: '#7a869a', dash: '4 3' }]).concat(lat ? [] : [{ name: '红点 = <synthetic> 报错行 (CLI 自己写的 API 报错 / 占位)', color: '#cf222e' }])) + latChart + '</section>' +
       '<section class="st-sec"><div class="st-h"><h3>并行</h3><span class="st-sub">' + esc(stParSummary(d)) + '</span><span class="st-ro" data-ro="par"></span></div>' +
-      stLegend(parSeries.map(function (s, k) { return { name: s.name, color: s.color, dash: k ? '' : undefined }; })) + parChart + '</section>';
+      stLegend(parSeries.map(function (s) { return { name: s.name, color: s.color }; }).concat(hasS ? [{ name: '虚线 = 同时在跑的轮 (峰值)', color: '#1f2328', dash: '4 3' }, { name: '灰线 = 可用内存 (右轴)', color: '#7a869a' }] : [])) +
+      (hasS ? '' : '<div class="st-sub">这段时间没有 60s 状态采样 (采样从 daemon 带着统计代码跑起来才有, 更早的历史只有「在跑的轮」)</div>') + parChart + '</section>' +
+      '<section class="st-sec"><div class="st-h"><h3>停滞事件 <small>账本里的催办 / 通报 / 投不到 / pane 重建</small></h3><span class="st-sub">' + esc(evSub) + '</span><span class="st-ro" data-ro="ev"></span></div>' +
+      (evTotal ? stLegend(evSeries.map(function (x) { return { name: x.name + ' ' + (d.eventTotals[EVS[evSeries.indexOf(x)][0]] || 0), color: x.color }; })) + evChart : '<div class="bd-none">这段时间账本里没有停滞事件。</div>') + '</section>' +
+      stLanesSection(d);
   };
 
   var bindStats = function () {
@@ -2182,6 +2279,7 @@
     statsEl.querySelectorAll('[data-st-by]').forEach(function (b) { b.onclick = function () { ST.by = b.getAttribute('data-st-by'); paintStats(); }; });
     statsEl.querySelectorAll('[data-st-metric]').forEach(function (b) { b.onclick = function () { ST.metric = b.getAttribute('data-st-metric'); paintStats(); }; });
     statsEl.querySelectorAll('[data-st-lat]').forEach(function (b) { b.onclick = function () { ST.lat = b.getAttribute('data-st-lat'); paintStats(); }; });
+    statsEl.querySelectorAll('[data-node]').forEach(function (e) { e.onclick = function () { var t = e.getAttribute('data-node'); setPane('msgs'); openNode(t); }; });
     var charts = statsEl.querySelectorAll('.st-chart');
     var show = function (i) {
       charts.forEach(function (c) {
@@ -2216,7 +2314,7 @@
     if (ST.loading) return;
     ST.loading = true;
     var win = ST.win;
-    return api('api/stats', { win: win }).then(function (r) {
+    return api('api/stats', { win: win, lanes: win === '6h' || win === '24h' ? '1' : '' }).then(function (r) {
       ST.loading = false; ST.at = Date.now();
       if (win !== ST.win) return loadStats();
       if (!r || r.ok === false) { ST.err = (r && r.error) || '统计取不到'; ST.data = null; } else { ST.err = ''; ST.data = r; }

@@ -5,7 +5,7 @@
 // 读出来时 jsonl 与 bf.jsonl 一并去重 (c 按 message.id, t 按 (s,e)), 所以回填与实时撞到同一条不会算两遍。
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DAY_MS, WINDOWS, buildView, foldRows, mergeBuckets, parseStatLines, type Buckets, type StatRow, type StatsView, type WinName } from "./stats.js";
+import { DAY_MS, WINDOWS, buildLanes, buildView, dedupeRows, foldRows, mergeBuckets, parseStatLines, rowTime, type Buckets, type LanesView, type StatRow, type StatsView, type WinName } from "./stats.js";
 
 export const statsDirOf = (stateDir: string): string => join(stateDir, "stats");
 
@@ -16,7 +16,6 @@ const pad = (n: number): string => String(n).padStart(2, "0");
 export const dayOf = (ms: number): string => { const d = new Date(ms); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
 export const dayStart = (day: string): number => Date.parse(day + "T00:00:00Z");
 const DAY_RE = /^(\d{4}-\d{2}-\d{2})\.(jsonl|bf\.jsonl|agg\.json)$/;
-const rowTime = (r: StatRow): number => (r.k === "c" ? r.t : r.e);
 
 const known = new Set<string>();
 /** 追加一行; 目录第一次用才 mkdir。失败返回 false, 调用方只记 warn —— 统计丢一行不该影响任何别的事。 */
@@ -91,6 +90,8 @@ export const coverage = (dir: string): { from: string; to: string; days: number 
 /** 统计的读口: daemon 读自己的 stats 目录, 同机 svr 读 svr.statsDir (归属判定与 RoomReader 同一套 serves)。 */
 export interface StatsReader {
   read: (win: WinName, until?: number) => StatsView;
+  /** 泳道 (只给 6h / 24h): 窗口内的原始轮区间 / 采样 / 停滞事件拼出来的, 不走 agg。 */
+  lanes?: (win: WinName, until?: number) => LanesView | undefined;
   ready?: () => boolean;
   serves?: (src: string | undefined) => boolean;
 }
@@ -100,13 +101,33 @@ const VIEW_TTL_MS = 30_000;
 export const createStatsReader = (dir: string, opts: { serves?: StatsReader["serves"]; now?: () => number } = {}): StatsReader => {
   const clock = opts.now ?? Date.now;
   const cache = new Map<string, { at: number; sig: string; view: StatsView }>();
+  const lanesCache = new Map<string, { at: number; sig: string; view: LanesView }>();
+  const toOf = (win: WinName, until: number | undefined, now: number): number => {
+    const { step } = WINDOWS[win];
+    // 窗口右端对齐到步长: 同一窗口内重复请求落在同一组桶上, 图不会随秒数抖。
+    return Math.ceil(Math.min(until ?? now, now + step) / step) * step;
+  };
   return {
     serves: opts.serves,
+    lanes: (win, until) => {
+      if (win !== "6h" && win !== "24h") return undefined;
+      const now = clock();
+      const to = toOf(win, until, now);
+      const from = to - WINDOWS[win].ms;
+      const days = [dayOf(from), dayOf(to - 1)].filter((d, i, a) => a.indexOf(d) === i);
+      const sig = days.map((d) => sigOf(dir, d)).join(";");
+      const hit = lanesCache.get(win + "|" + to);
+      if (hit && hit.sig === sig && now - hit.at < VIEW_TTL_MS) return hit.view;
+      const rows = dedupeRows(days.flatMap((d) => readDayRows(dir, d)).filter((r) => rowTime(r) >= from - DAY_MS && rowTime(r) < to + DAY_MS));
+      const view = buildLanes(rows, from, to);
+      lanesCache.set(win + "|" + to, { at: now, sig, view });
+      if (lanesCache.size > 8) lanesCache.delete(lanesCache.keys().next().value!);
+      return view;
+    },
     read: (win, until) => {
       const now = clock();
-      const { ms, step } = WINDOWS[win];
-      // 窗口右端对齐到步长: 同一窗口内重复请求落在同一组桶上, 图不会随秒数抖。
-      const to = Math.ceil(Math.min(until ?? now, now + step) / step) * step;
+      const { ms } = WINDOWS[win];
+      const to = toOf(win, until, now);
       const first = dayOf(to - 2 * ms);
       const lastDay = dayOf(to - 1);
       const days: string[] = [];

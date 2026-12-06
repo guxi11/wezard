@@ -14,6 +14,13 @@
 - **`GET /api/stats?id=<ticket>&win=6h|24h|7d|30d[&until=<ms>]`** (`shared/chat-http.ts`, 进 `chatRouteTable` / `CHAT_ROUTE_KEYS`, 浏览口自动可达; 票据口径同 `/api/world`)。读口 `StatsReader` 照 `RoomReader`: daemon 读自己的 stats 目录; 同机 svr 读 `svr.statsDir` (缺省 `<daemon.stateDir>/stats`, 环境变量 `WEZARD_STATS_DIR` / `--stats`), 归属沿用 `roomsDir` 那套 —— daemon 的 facts push 多报一个 `statsDir`, 只有报来的规范路径与本地相同的那个来源的票据读得到, 别的来源 / 没有读口 = `{available:false}` (前端说一句「读不到」, 不报错)。
 - **`cli/stats-backfill.ts`**: 把各 CLI (claude / claude-internal / tclaude / codebuddy) 的 transcript 补成 `<day>.bf.jsonl` (`npx tsx cli/stats-backfill.ts [--days N] [--state <dir>] [--dry-run]`)。只读 transcript、只写 `.bf.jsonl` (整份重写, 与 daemon 的实时追加是两个文件, 重跑安全), 读侧按 `message.id` 去重 (clone 的 transcript 以父会话历史开头; 回填与实时撞同一条也只算一次)。本机 dry-run: 780 个 transcript → 47.6k 次调用 / 5.2k 个轮, 2026-11-18 ~ 2026-12-06, 20s / 峰值 RSS 170MB。subagent 的 transcript 暂不计 (实时侧也还没接, 两边口径一致)。
 - 测试: `tests/stats.test.ts` (直方图合并 / 分位数误差、调用拼装规则、跨桶 / 跨午夜的轮、clone 去重、坏行跳过、盘上读口 + agg 缓存 + 过期清理)、`tests/stats-live.test.ts` (mirror 喂行 → `c` / `t` 行, Σc.o = turn store 的 usage.output)、`tests/svr-source-scope.test.ts` 补统计归属一例。
+- **统计视图 P3: 60s 状态采样 + 停滞事件 + 停滞泳道 (设计 §3 P3; admin 消息 713)**:
+  - **60s 采样 (`daemon/stats-sampler.ts`, `s` 行)**: 每分钟数一次「有活会话的 wizard」落在哪一类 —— 工作中 / **停在审批卡** / 闲着 / **闲着但名下有开着的 duty (欠账闲着)**, 外加冷 wizard 数与 `/proc/meminfo` 的 MemAvailable / swap。**不碰 tmux**: 忙闲读注册表 (`idleVerdict`), 审批卡读 transcript 悬着的工具调用 (`parkedNow`, 优先于 idleVerdict —— 它把「闲着却悬着调用」也报成 false), 欠账读账本; 与 watchdog 同一 60s 节拍 (先查过: watchdog 的 list-panes 只给 pane 存活, 不给忙闲, 没有可复用的逐 wizard 读数)。
+  - **停滞事件 (`shared/stats-events.ts`, `r` 行)**: `overdue-remind` / `overdue-group` / `undelivered` / `pane-revive` 的 sys 行各记一条 (主语 = 被催 / 投不到的那位 wizard), 批量 `seen` 记一条 **叫醒延迟** (该批最早一条 `wake∋它` 的行落账 → 贴进输入框确认)。**不改 `room-hub.ts`**: 在 `index.ts` 给 hub 的存储口子套了一层只读旁路 (`hubStore.append` 先算后写、写成功才记; 任何一步出错不拦账本)。回填脚本用同一个翻译重放整本账本。
+  - **视图**: 并行图改为分状态阶梯面积 (工作中 / 停在审批卡 / 闲着但欠账) + 同时在跑的轮的峰值虚线 + 可用内存细线 (右轴), 没有采样的历史退回「时间加权平均 + 峰值」并明说; 新增「停滞事件」图 (按类型堆叠的柱 + 叫醒延迟 p50 / p90); 新增 **停滞泳道** (6h / 24h, `/api/stats?...&lanes=1`): 一行一个 wizard (最忙 + 停滞最多的前 14 个), 绿段 = 轮, 红底 = 欠账闲着, 橙底 = 停在审批卡, 标记 = 催办 ▲ / 通报 ◆ / 投不到 ■ / pane 重建 ● / 叫醒慢 (>60s) ○, 点名字跳到那个 wizard; 窄屏换成「最长的 10 次停滞」列表。
+  - 回填 (本机账本 404 个 room): 4272 条事件, 与账本逐类计数一致 (催办 451 / 通报 137 / 投不到 64 / pane 重建 109), 叫醒 3511 次 p50 与独立重放一致 (1887ms), p90 差 1.2%。**采样没有历史可回填**: 并行图的分状态面积、泳道的红 / 橙底只从 daemon 带着新代码跑起来才有; 回填的 `t` 行不带 wizard (transcript 不知道 target), 所以泳道只显示采样时代之后的实时轮。
+  - 没做 (设计稿 P3 里有、本次范围外): 时间分解 (模型 / 工具 / 审批, 需要 `t` 行带 `to` / `ap`) 与 daemon 自身 (loop lag / RSS) 那张图 —— 后者直接读 `metrics.jsonl` 即可, 另起一段。
+  - 测试: `tests/stats-events.test.ts` (sys 行 → 事件主语、叫醒延迟、采样分类 / meminfo、采样 / 事件进视图、泳道)。
 
 ## [3.0.15] - 2026-12-05
 

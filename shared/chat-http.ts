@@ -576,7 +576,10 @@ export const createChatRoutes = (store: DetailStore, facts?: WorldFactsProvider,
     const w = url.searchParams.get("win") ?? "24h";
     const win: WinName = isWin(w) ? w : "24h";
     const u = Number(url.searchParams.get("until"));
-    try { json(res, 200, { ...reader.read(win, Number.isFinite(u) && u > 0 ? u : undefined), available: true, at: Date.now() }); }
+    const until = Number.isFinite(u) && u > 0 ? u : undefined;
+    // 泳道只在 6h / 24h 窗口给, 且要显式 lanes=1 (数字表 / 三张图不为它多读原始行)。
+    const lanes = url.searchParams.get("lanes") === "1" ? reader.lanes?.(win, until) : undefined;
+    try { json(res, 200, { ...reader.read(win, until), ...(lanes ? { lanes } : {}), available: true, at: Date.now() }); }
     catch (e) { json(res, 500, { ok: false, error: String(e) }); }
   });
 

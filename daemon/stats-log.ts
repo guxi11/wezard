@@ -52,3 +52,6 @@ export const flushStatsSession = (sessionId: string): void => {
 
 export const recordStatsTurn = (row: { s: number; e: number; w?: string; m?: string; n?: number; id?: string }): void =>
   emit(row.e >= row.s ? [{ k: "t", ...row }] : []);
+
+/** 采样 / 停滞事件行 (P3): 同一个写口, 同样的「失败只丢一行」。 */
+export const recordStatRows = (rows: readonly StatRow[]): void => emit(rows);
