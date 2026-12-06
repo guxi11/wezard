@@ -5,9 +5,11 @@
 // 读出来时 jsonl 与 bf.jsonl 一并去重 (c 按 message.id, t 按 (s,e)), 所以回填与实时撞到同一条不会算两遍。
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { expandHome } from "./paths.js";
 import { DAY_MS, WINDOWS, buildLanes, buildView, dedupeRows, foldRows, mergeBuckets, parseStatLines, rowTime, type Buckets, type LanesView, type StatRow, type StatsView, type WinName } from "./stats.js";
 
-export const statsDirOf = (stateDir: string): string => join(stateDir, "stats");
+// stateDir 常是 "~/.wezard/state" 原文: 不展开会在 daemon 的 cwd 下建出字面 "~" 目录, 实时行全写丢。
+export const statsDirOf = (stateDir: string): string => join(expandHome(stateDir), "stats");
 
 /** 原始日文件留多少天; 更早的只剩 .agg.json。 */
 export const RAW_KEEP_DAYS = 30;
