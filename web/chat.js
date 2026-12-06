@@ -2274,7 +2274,7 @@
         }
         items.forEach(function (t, i) { above[t.id] = i; });
       });
-      var graph = tasks.length ? '<div class="plan-graph" role="region" aria-label="' + esc(p.title) + ' 任务依赖图，可滚动">' +
+      var graph = tasks.length ? '<div class="plan-graph" data-plan="' + esc(p.id) + '" role="region" aria-label="' + esc(p.title) + ' 任务依赖图，可滚动">' +
         '<div class="plan-graph-inner"><svg class="plan-edges" aria-hidden="true"></svg><div class="plan-layers">' +
         layers.map(function (items) {
           return '<div class="plan-layer">' + items.map(function (t) {
@@ -2323,11 +2323,26 @@
     // 心跳每 3s 重画一次 —— 没变就不碰 DOM (展开着的 prompt、悬停的提示都留着)。
     if (planEl._html === html) return;
     planEl._html = html;
+    // 整块替换会连滚动位置一起丢掉: 节点上的 ctx / 「几分钟前」这类值下一拍就可能变, html 一变就重建,
+    // 用户滚到一半的 DAG (或整页) 被拽回顶部 —— 看起来就是图每轮都在自己漂。节点位置本身由层级 CSS 决定,
+    // 同一份 plan 的 id / 依赖不变时布局不会变, 所以这里只把两份滚动偏移原样放回去; 换 plan 或新增节点才从头上看。
+    var pageScroll = planEl.scrollTop;
+    var graphScroll = {};
+    planEl.querySelectorAll('.plan-graph').forEach(function (gg) {
+      graphScroll[gg.getAttribute('data-plan') || ''] = [gg.scrollLeft, gg.scrollTop];
+    });
     planEl.innerHTML = html;
+    planEl.scrollTop = pageScroll;
+    planEl.querySelectorAll('.plan-graph').forEach(function (gg) {
+      var s = graphScroll[gg.getAttribute('data-plan') || ''];
+      if (s) { gg.scrollLeft = s[0]; gg.scrollTop = s[1]; }
+    });
     if (planResizeObserver) {
       planResizeObserver.disconnect();
       planEl.querySelectorAll('.plan-graph').forEach(function (graph) { planResizeObserver.observe(graph); });
     }
+    // 边按节点的实际盒位置现画; 重建后同步画一次, 不等 ResizeObserver 的那一拍 (否则中间有一帧没有箭头)。
+    redrawPlanEdges();
     planEl.querySelectorAll('.wchip.go').forEach(function (c) {
       c.onclick = function (ev) { ev.stopPropagation(); openNode(c.getAttribute('data-t')); };
     });

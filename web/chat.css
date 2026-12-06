@@ -417,12 +417,13 @@ span.av.go:hover { background: var(--av-hot); box-shadow: 0 0 0 3px var(--av-hot
 .wmap { position: relative; padding: 18px 20px 28px; min-width: min-content }
 
 /* ══ 日程 ═══════════════════════════════════════════════════════════ */
-.plan-in { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 20px 28px }
+/* 左右不留边: 日程与计划占满右栏, DAG 图才不会被 900px 的居中栏挤窄、右侧一列被裁进滚动区。 */
+.plan-in { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 0 28px }
 .psec {
-  max-width: 900px; margin: 0 auto 30px;
+  max-width: none; margin: 0 0 30px;
   /* 通用 section 规则给了白底+边框却没有内边距 —— 不补这一层, 刻度条/日程行
      行就直接贴着卡片的边。底边留小一点: 末行自己还带 10px 的 margin。 */
-  padding: 14px 18px 8px;
+  padding: 14px 0 8px;
 }
 .psec h3 {
   display: flex; align-items: baseline; gap: 8px; font-size: 13px; margin: 0 0 14px;
@@ -575,7 +576,7 @@ span.av.go:hover { background: var(--av-hot); box-shadow: 0 0 0 3px var(--av-hot
 
 /* ══ 日程 · 总览 / 任务卡 ════════════════════════════════════════════ */
 .pstats {
-  max-width: 900px; margin: 0 auto 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;
+  max-width: none; margin: 0 0 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;
 }
 .pst {
   background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px;
