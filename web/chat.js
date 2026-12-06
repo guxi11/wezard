@@ -1263,13 +1263,15 @@
     return winSelect() +
       '<button class="vt" data-side="' + (graph ? 'list' : 'graph') + '" title="' + (graph ? '换成聊天列表' : '换成关系图') + '">' +
       (graph ? LIST_SVG + '列表' : TREE_SVG + '图') + '</button>' +
-      '<button class="vt' + (S.pane === 'board' ? ' on' : '') + '" data-board="1" title="duty 看板: 按状态与时间范围看每一条账 (开着 / 已超时 / 已完成 / 已取消)">' + BOARD_SVG + '看板</button>';
+      '<button class="vt' + (S.pane === 'board' ? ' on' : '') + '" data-board="1" title="duty 看板: 按状态与时间范围看每一条账 (开着 / 已超时 / 已完成 / 已取消)">' + BOARD_SVG + '看板</button>' +
+      '<button class="vt' + (S.pane === 'stats' ? ' on' : '') + '" data-stats="1" title="统计: 按模型的用量 (tokens/分钟)、调用耗时与 tok/s、并行数">' + STATS_SVG + '统计</button>';
   };
   var sideHead = function (label) {
     return '<div class="convs-h"><h2><span>' + esc(label) + '</span>' + sideTools() + '</h2></div>';
   };
   var bindHead = function () {
     convsEl.querySelectorAll('[data-side]').forEach(function (b) { b.onclick = function () { setSide(b.getAttribute('data-side')); }; });
+    convsEl.querySelectorAll('[data-stats]').forEach(function (b) { b.onclick = function () { setReading(true); setPane(S.pane === 'stats' ? 'msgs' : 'stats'); }; });
     convsEl.querySelectorAll('[data-board]').forEach(function (b) { b.onclick = function () { setReading(true); setPane(S.pane === 'board' ? 'msgs' : 'board'); }; });
     bindDropdown(convsEl, 'win', function (v) {
       WIN = +v;
@@ -1456,7 +1458,7 @@
   // </group-break>
   var renderGraphSide = function () {
     if (!gside) return;
-    if (!D.roomId || S.pane === 'plan' || S.pane === 'board' || !(D.members || []).length) { gside.hidden = true; gside.innerHTML = ''; S.gsSheet = false; gside.classList.remove('sheet'); return; }
+    if (!D.roomId || S.pane === 'plan' || S.pane === 'board' || S.pane === 'stats' || !(D.members || []).length) { gside.hidden = true; gside.innerHTML = ''; S.gsSheet = false; gside.classList.remove('sheet'); return; }
     gside.hidden = false;
     var duties = D.duties || [], byHolder = {};
     duties.forEach(function (d) { if (d.holder) (byHolder[d.holder.kind + ':' + d.holder.id] = byHolder[d.holder.kind + ':' + d.holder.id] || []).push(d); });
@@ -1821,16 +1823,20 @@
     thread.hidden = false;
     if (planEl && planEl.parentNode) planEl.parentNode.hidden = true;
     if (boardEl && boardEl.parentNode) boardEl.parentNode.hidden = true;
+    if (statsEl && statsEl.parentNode) statsEl.parentNode.hidden = true;
     if (taskDetail && taskDetail.classList.contains('on')) hideTaskDetail();
   };
   var setPane = function (v) {
-    if (v === 'plan' || v === 'board') {
+    if (v === 'plan' || v === 'board' || v === 'stats') {
       S.pane = v; thread.hidden = true;
       if (planEl && planEl.parentNode) planEl.parentNode.hidden = v !== 'plan';
       if (boardEl && boardEl.parentNode) boardEl.parentNode.hidden = v !== 'board';
+      if (statsEl && statsEl.parentNode) statsEl.parentNode.hidden = v !== 'stats';
     } else resetPane();
     if (S.pane === 'board') renderBoardPane();
+    else if (S.pane === 'stats') renderStatsPane();
     else if (D.roomId && S.pane !== 'plan') renderRoom(); else renderWizard(true);
+    try { history.replaceState(null, '', location.pathname + location.search + (S.pane === 'stats' ? '#stats' : '')); } catch (e) { /* 忽略 */ }
     renderSide();   // 侧栏标题行的「看板」开关跟着亮灭
   };
   if (planEl) planEl.parentNode.hidden = true;
@@ -1994,6 +2000,244 @@
     else if (!B.data && !B.loading) loadBoard();
     else if (Date.now() - B.at > BD_REFRESH_MS) loadBoard(true);
   };
+
+  // ══ 统计视图 ══════════════════════════════════════════════════════
+  // 数据 /api/stats (shared/stats.ts 把事件日志折成 5 分钟桶, 再并成窗口步长); 前端只画: 数字表 + 三张共用时间轴的图
+  // (用量 / 延迟 / 并行), 鼠标十字线联动。不引图表库 —— 手写 SVG。URL 用 #stats 可分享。
+  var ST_KEY = 'wezard.role.statsWin';
+  var ST_REFRESH_MS = 60000;
+  var ST_WINS = [['6h', '6 小时'], ['24h', '24 小时'], ['7d', '7 天'], ['30d', '30 天']];
+  var ST_METRICS = [['out', '输出'], ['in', '输入'], ['cr', '缓存读'], ['cw', '缓存写'], ['all', '合计'], ['calls', '调用数']];
+  // 分类色: 色盲友好的一组, 按模型出现顺序稳定分配 (换窗口颜色不变)。
+  var ST_COLORS = ['#2f6fed', '#e8743b', '#19a98b', '#a64dd6', '#d9a600', '#c2417a', '#7a869a'];
+  var ST_KIND = [['out', '输出', '#2f6fed'], ['in', '输入 (新鲜)', '#e8743b'], ['cr', '缓存读', '#19a98b'], ['cw', '缓存写', '#a64dd6']];
+  var ST = { win: '24h', metric: 'out', by: 'model', lat: 'dur', data: null, err: '', loading: false, at: 0, colors: {}, ro: {} };
+  try { var stw = localStorage.getItem(ST_KEY); if (stw && ST_WINS.some(function (w) { return w[0] === stw; })) ST.win = stw; } catch (e) { /* 隐私模式 */ }
+  var statsEl = $('#stats-in');
+  if (statsEl) statsEl.parentNode.hidden = true;
+  var STATS_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13.5h11M3.5 11l3-4 2.5 2.5L13 4"/></svg>';
+  var stColor = function (m) {
+    if (m === 'other') return '#9aa3b2';
+    if (!(m in ST.colors)) ST.colors[m] = ST_COLORS[Object.keys(ST.colors).length % ST_COLORS.length];
+    return ST.colors[m];
+  };
+  var stShortModel = function (m) { return String(m).replace(/^claude-/, ''); };
+  var stNum = function (v) {
+    if (v == null) return '–';
+    var a = Math.abs(v);
+    if (a >= 1e9) return (v / 1e9).toFixed(a >= 1e10 ? 0 : 1) + 'G';
+    if (a >= 1e6) return (v / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M';
+    if (a >= 1e4) return Math.round(v / 1e3) + 'k';
+    if (a >= 1e3) return (v / 1e3).toFixed(1) + 'k';
+    return a >= 100 || v === Math.round(v) ? String(Math.round(v)) : v.toFixed(1);
+  };
+  var stSec = function (ms) { return ms == null ? '–' : ms >= 60000 ? (ms / 60000).toFixed(1) + 'm' : (ms / 1000).toFixed(ms >= 10000 ? 0 : 1) + 's'; };
+  var stDelta = function (cur, prev, goodDown) {
+    if (cur == null || prev == null || !prev) return '';
+    var p = Math.round((cur - prev) / prev * 100);
+    if (!p) return '<i class="st-d">±0%</i>';
+    var bad = goodDown ? p > 0 : p < 0;
+    return '<i class="st-d ' + (Math.abs(p) < 10 ? '' : bad ? 'bad' : 'ok') + '">' + (p > 0 ? '+' : '') + p + '%</i>';
+  };
+  var stTime = function (t, win) {
+    var d = new Date(t), p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return win === '7d' || win === '30d' ? (d.getMonth() + 1) + '/' + d.getDate() + (win === '7d' ? ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) : '') : p(d.getHours()) + ':' + p(d.getMinutes());
+  };
+  var stNice = function (max) {
+    if (!(max > 0)) return 1;
+    var e = Math.pow(10, Math.floor(Math.log(max) / Math.LN10)), f = max / e;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e;
+  };
+
+  // 一张图: series = [{name, color, vals, dash?}]; kind = 'bars' (堆叠) | 'lines' | 'area' (阶梯面积 + 折线)。
+  // 返回 html; 十字线靠 .st-cur 与外层的 data-n / data-id 在 bindStats 里联动。
+  var stChart = function (id, d, o) {
+    var W = Math.max(300, (statsEl ? statsEl.clientWidth : 800) - 34), H = o.h || 150;
+    var L = 44, R = 8, T = 8, B = 20, pw = W - L - R, ph = H - T - B, n = d.n;
+    var stack = o.kind === 'bars';
+    // 纵轴上限: 堆叠 = 每格各系列之和的最大值, 其余 = 各系列最大值; 取「好看」的整数刻度。
+    var colTop = function (i) { return stack ? o.series.reduce(function (acc, sr) { return acc + (sr.vals[i] || 0); }, 0) : o.series.reduce(function (m, sr) { return Math.max(m, sr.vals[i] || 0); }, 0); };
+    // 折线图的纵轴按第 97 百分位封顶 (一两个超长调用不该把整张图压扁); 超出的点贴在顶上。
+    var capOf = function () {
+      var all = o.series.reduce(function (a, sr) { return a.concat(sr.vals.filter(function (v) { return v != null; })); }, []).sort(function (x, y) { return x - y; });
+      return all.length ? all[Math.min(all.length - 1, Math.floor(all.length * 0.97))] * 1.15 : 0;
+    };
+    var max = o.max != null ? o.max : o.kind === 'lines' ? stNice(capOf()) : stNice(Array.apply(null, { length: n }).reduce(function (m, _, i) { return Math.max(m, colTop(i)); }, 0));
+    var clip = function (v) { return Math.min(v, max); };
+    var X = function (i) { return L + (i + 0.5) * pw / n; };
+    var Y = function (v) { return T + ph - (v / max) * ph; };
+    var out = ['<svg class="st-svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">'];
+    for (var g = 0; g <= 4; g++) {
+      var gv = max * g / 4, gy = Y(gv);
+      out.push('<line class="st-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + gy + '" y2="' + gy + '"/><text class="st-ax" x="' + (L - 5) + '" y="' + (gy + 3.5) + '" text-anchor="end">' + esc(o.yfmt(gv)) + '</text>');
+    }
+    var ticks = Math.max(2, Math.floor(pw / (d.win === '7d' ? 140 : 100)));
+    for (var k = 0; k <= ticks; k++) {
+      var ti = Math.min(n - 1, Math.round(k * (n - 1) / ticks));
+      out.push('<text class="st-ax" x="' + X(ti) + '" y="' + (H - 5) + '" text-anchor="' + (k === 0 ? 'start' : k === ticks ? 'end' : 'middle') + '">' + stTime(d.from + ti * d.step, d.win) + '</text>');
+    }
+    if (o.kind === 'bars') {
+      var bw = Math.max(1, pw / n * 0.86);
+      for (var i = 0; i < n; i++) {
+        var acc = 0;
+        o.series.forEach(function (s) {
+          var v = s.vals[i] || 0;
+          if (v <= 0) return;
+          out.push('<rect x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + Y(acc + v).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(0.5, Y(acc) - Y(acc + v)).toFixed(1) + '" fill="' + s.color + '"/>');
+          acc += v;
+        });
+      }
+    } else if (o.kind === 'area') {
+      var s0 = o.series[0], pts = [];
+      s0.vals.forEach(function (v, i) { var x0 = L + i * pw / n, x1 = L + (i + 1) * pw / n, y = Y(v || 0); pts.push(x0.toFixed(1) + ',' + y.toFixed(1), x1.toFixed(1) + ',' + y.toFixed(1)); });
+      out.push('<polygon points="' + L + ',' + Y(0) + ' ' + pts.join(' ') + ' ' + (W - R) + ',' + Y(0) + '" fill="' + s0.color + '" fill-opacity=".22"/>');
+      o.series.slice(1).forEach(function (s) {
+        var lp = [];
+        s.vals.forEach(function (v, i) { var y = Y(v || 0); lp.push((L + i * pw / n).toFixed(1) + ',' + y.toFixed(1), (L + (i + 1) * pw / n).toFixed(1) + ',' + y.toFixed(1)); });
+        out.push('<polyline points="' + lp.join(' ') + '" fill="none" stroke="' + s.color + '" stroke-width="1.4"' + (s.dash ? ' stroke-dasharray="' + s.dash + '"' : '') + '/>');
+      });
+    } else {
+      o.series.forEach(function (s) {
+        // null = 这一桶没有数据: 断线, 不连成 0。
+        var seg = [], flush = function () { if (seg.length > 1) out.push('<polyline points="' + seg.join(' ') + '" fill="none" stroke="' + s.color + '" stroke-width="1.6"' + (s.dash ? ' stroke-dasharray="' + s.dash + '"' : '') + '/>'); else if (seg.length === 1) { var q = seg[0].split(','); out.push('<circle cx="' + q[0] + '" cy="' + q[1] + '" r="1.8" fill="' + s.color + '"/>'); } seg = []; };
+        s.vals.forEach(function (v, i) { if (v == null) flush(); else seg.push(X(i).toFixed(1) + ',' + Y(clip(v)).toFixed(1)); });
+        flush();
+      });
+      if (o.marks) o.marks.forEach(function (c, i) { if (c > 0) out.push('<circle cx="' + X(i).toFixed(1) + '" cy="' + (T + ph - 3) + '" r="3" fill="#cf222e"><title>' + c + ' 条 &lt;synthetic&gt; (CLI 自己写的 API 报错 / 占位)</title></circle>'); });
+    }
+    out.push('<line class="st-cur" x1="0" x2="0" y1="' + T + '" y2="' + (T + ph) + '" style="display:none"/></svg>');
+    return '<div class="st-chart" data-id="' + id + '" data-l="' + L + '" data-pw="' + pw + '">' + out.join('') + '</div>';
+  };
+  var stLegend = function (items) {
+    return '<div class="st-lg">' + items.map(function (it) {
+      return '<span><i class="st-sw' + (it.dash ? ' dash' : '') + '" style="' + (it.dash ? 'border-top-color:' : 'background:') + it.color + '"></i>' + esc(it.name) + '</span>';
+    }).join('') + '</div>';
+  };
+
+  var stRows = function (d) {
+    return d.models.map(function (m) {
+      var t = d.totals[m] || {}, p = d.prev[m] || {};
+      return '<tr><td><i class="st-sw" style="background:' + stColor(m) + '"></i>' + esc(stShortModel(m)) + '</td>' +
+        '<td>' + stNum(t.calls) + '</td><td>' + stNum(t.out) + '</td><td>' + stNum(t.in + t.cacheRead + t.cacheWrite) + '</td>' +
+        '<td>' + (t.hit == null ? '–' : Math.round(t.hit * 100) + '%') + '</td>' +
+        '<td>' + stSec(t.p50) + stDelta(t.p50, p.p50, true) + '</td><td>' + stSec(t.p90) + stDelta(t.p90, p.p90, true) + '</td>' +
+        '<td>' + (t.tps50 == null ? '–' : Math.round(t.tps50)) + stDelta(t.tps50, p.tps50, false) + '</td><td>' + (t.tps10 == null ? '–' : Math.round(t.tps10)) + '</td></tr>';
+    }).join('');
+  };
+  var stParSummary = function (d) {
+    var dist = d.par.dist, keys = Object.keys(dist), tot = keys.reduce(function (a, k) { return a + dist[k]; }, 0);
+    var avgAll = d.par.avg.reduce(function (a, v) { return a + v; }, 0) / (d.n || 1);
+    var parts = keys.sort().map(function (k) { return k + (k === '9' ? '+' : '') + ' 个 ' + Math.round(dist[k] / tot * 100) + '%'; });
+    return '平均 ' + avgAll.toFixed(2) + ' · 峰值 ' + Math.max.apply(null, d.par.max.concat(0)) + (tot ? ' · 有轮在跑的时间里: ' + parts.join(' / ') : '');
+  };
+
+  var stRender = function () {
+    var d = ST.data;
+    if (ST.err) return '<div class="rv-note">' + esc(ST.err) + '</div>';
+    if (!d) return LOADING_HTML;
+    if (d.available === false) return '<div class="rv-note">这个部署读不到统计 (没有统计目录, 或它不属于这张票据对应的 daemon)。</div>';
+    var win = '<div class="bd-bar"><span class="bd-seg">' + ST_WINS.map(function (w) { return '<button data-st-win="' + w[0] + '"' + (ST.win === w[0] ? ' class="on"' : '') + '>' + w[1] + '</button>'; }).join('') + '</span>' +
+      '<span class="st-sub">每格 ' + (d.step >= 3600000 ? d.step / 3600000 + ' 小时' : d.step / 60000 + ' 分钟') + ' · 同一时间轴, 鼠标移上去三张图联动 · 耗时 = 上一条 user 行 → 该次调用最后一行 (含排队 / thinking), tok/s 只算输出 ≥ 20 的调用</span></div>';
+    if (!d.models.length) return win + '<div class="bd-none">这段时间没有调用记录 (统计日志从部署起才有, 更早的要跑 <code>cli/stats-backfill.ts</code> 回填)。</div>';
+    var table = '<div class="st-tblw"><table class="st-tbl"><thead><tr><th>模型</th><th>调用</th><th>输出 tok</th><th>总 tok (含缓存)</th><th>缓存命中</th><th>耗时 p50</th><th>p90</th><th>tok/s p50</th><th>p10</th></tr></thead><tbody>' + stRows(d) + '</tbody></table></div>';
+    var mins = d.step / 60000, per = function (v) { return v == null ? null : v / mins; };
+    var fmtRate = function (v) { return stNum(v) + '/分'; };
+    // ① 用量
+    var usageSeries, usageFmt = fmtRate, usageLg;
+    if (ST.by === 'kind') {
+      usageSeries = ST_KIND.map(function (k) { return { name: k[1], color: k[2], vals: d.series[d.models[0]].calls.map(function (_, i) { return d.models.reduce(function (a, m) { return a + per(d.series[m][k[0]][i]); }, 0); }) }; });
+    } else {
+      usageSeries = d.models.map(function (m) {
+        var s = d.series[m];
+        return { name: stShortModel(m), color: stColor(m), vals: s.calls.map(function (_, i) { return ST.metric === 'calls' ? s.calls[i] / mins : per(ST.metric === 'all' ? s.out[i] + s.in[i] + s.cr[i] + s.cw[i] : s[ST.metric][i]); }) };
+      });
+    }
+    var unit = ST.by === 'model' && ST.metric === 'calls' ? '次调用/分钟' : 'tokens/分钟';
+    var usage = stChart('use', d, { kind: 'bars', series: usageSeries, yfmt: stNum });
+    ST.ro.use = function (i) { return stTime(d.from + i * d.step, d.win) + ' · ' + usageSeries.map(function (s) { return s.name + ' ' + stNum(s.vals[i]); }).join(' · ') + ' ' + unit; };
+    // ② 延迟 / tok/s
+    var lat = ST.lat === 'tps';
+    var latSeries = d.models.reduce(function (a, m) {
+      var s = d.series[m];
+      return a.concat([{ name: stShortModel(m) + (lat ? ' p50' : ' p50'), color: stColor(m), vals: lat ? s.tps50 : s.p50 }, { name: stShortModel(m) + (lat ? ' p10' : ' p90'), color: stColor(m), dash: '4 3', vals: lat ? s.tps10 : s.p90 }]);
+    }, []);
+    var latChart = stChart('lat', d, { kind: 'lines', series: latSeries, yfmt: lat ? stNum : stSec, marks: lat ? null : d.synthetic, h: 160 });
+    ST.ro.lat = function (i) { return stTime(d.from + i * d.step, d.win) + ' · ' + latSeries.map(function (s) { return s.name + ' ' + (lat ? (s.vals[i] == null ? '–' : Math.round(s.vals[i])) : stSec(s.vals[i])); }).join(' · '); };
+    // ③ 并行
+    var parSeries = [{ name: '在跑的轮 (时间加权平均)', color: '#2da44e', vals: d.par.avg }, { name: '峰值', color: '#1a7f37', dash: '', vals: d.par.max }];
+    var parChart = stChart('par', d, { kind: 'area', series: parSeries, yfmt: stNum, h: 120, max: Math.max(2, Math.max.apply(null, d.par.max)) });
+    ST.ro.par = function (i) { return stTime(d.from + i * d.step, d.win) + ' · 平均 ' + d.par.avg[i] + ' · 峰值 ' + d.par.max[i]; };
+    var seg = function (key, opts, cur) { return '<span class="bd-seg">' + opts.map(function (o) { return '<button data-st-' + key + '="' + o[0] + '"' + (cur === o[0] ? ' class="on"' : '') + '>' + o[1] + '</button>'; }).join('') + '</span>'; };
+    return win + table +
+      '<section class="st-sec"><div class="st-h"><h3>用量 <small>' + unit + '</small></h3>' + seg('by', [['model', '按模型'], ['kind', '按类型']], ST.by) + (ST.by === 'model' ? seg('metric', ST_METRICS, ST.metric) : '') + '<span class="st-ro" data-ro="use"></span></div>' +
+      stLegend(usageSeries) + usage + '</section>' +
+      '<section class="st-sec"><div class="st-h"><h3>' + (lat ? '生成速度 <small>输出 tok / 秒</small>' : '调用耗时 <small>虚线 p90 / 红点 = 报错行; 纵轴按 p97 封顶</small>') + '</h3>' + seg('lat', [['dur', '耗时 p50 / p90'], ['tps', 'tok/s p50 / p10']], ST.lat) + '<span class="st-ro" data-ro="lat"></span></div>' +
+      stLegend(d.models.map(function (m) { return { name: stShortModel(m), color: stColor(m) }; }).concat([{ name: '实线 ' + (lat ? 'p50' : 'p50') + ' · 虚线 ' + (lat ? 'p10 (慢的一端)' : 'p90'), color: '#7a869a', dash: '4 3' }]).concat(lat ? [] : [{ name: '红点 = <synthetic> 报错行 (CLI 自己写的 API 报错 / 占位)', color: '#cf222e' }])) + latChart + '</section>' +
+      '<section class="st-sec"><div class="st-h"><h3>并行</h3><span class="st-sub">' + esc(stParSummary(d)) + '</span><span class="st-ro" data-ro="par"></span></div>' +
+      stLegend(parSeries.map(function (s, k) { return { name: s.name, color: s.color, dash: k ? '' : undefined }; })) + parChart + '</section>';
+  };
+
+  var bindStats = function () {
+    statsEl.querySelectorAll('[data-st-win]').forEach(function (b) { b.onclick = function () { ST.win = b.getAttribute('data-st-win'); try { localStorage.setItem(ST_KEY, ST.win); } catch (e) { /* 忽略 */ } ST.data = null; paintStats(); loadStats(); }; });
+    statsEl.querySelectorAll('[data-st-by]').forEach(function (b) { b.onclick = function () { ST.by = b.getAttribute('data-st-by'); paintStats(); }; });
+    statsEl.querySelectorAll('[data-st-metric]').forEach(function (b) { b.onclick = function () { ST.metric = b.getAttribute('data-st-metric'); paintStats(); }; });
+    statsEl.querySelectorAll('[data-st-lat]').forEach(function (b) { b.onclick = function () { ST.lat = b.getAttribute('data-st-lat'); paintStats(); }; });
+    var charts = statsEl.querySelectorAll('.st-chart');
+    var show = function (i) {
+      charts.forEach(function (c) {
+        var l = +c.getAttribute('data-l'), pw = +c.getAttribute('data-pw'), cur = c.querySelector('.st-cur');
+        if (!cur) return;
+        cur.style.display = i < 0 ? 'none' : '';
+        if (i >= 0) { var x = l + (i + 0.5) * pw / ST.data.n; cur.setAttribute('x1', x); cur.setAttribute('x2', x); }
+      });
+      statsEl.querySelectorAll('[data-ro]').forEach(function (ro) { var f = ST.ro[ro.getAttribute('data-ro')]; ro.textContent = i >= 0 && f ? f(i) : ''; });
+    };
+    charts.forEach(function (c) {
+      c.onmousemove = function (e) {
+        var r = c.getBoundingClientRect(), l = +c.getAttribute('data-l'), pw = +c.getAttribute('data-pw');
+        var i = Math.floor((e.clientX - r.left - l) / pw * ST.data.n);
+        show(i >= 0 && i < ST.data.n ? i : -1);
+      };
+      c.onmouseleave = function () { show(-1); };
+    });
+  };
+  var paintStats = function () {
+    if (!statsEl || S.pane !== 'stats') return;
+    var html = stRender() + '|' + (statsEl.clientWidth >> 4);
+    if (statsEl._html === html) return;
+    statsEl._html = html;
+    var top = statsEl.scrollTop;
+    statsEl.innerHTML = html.replace(/\|\d+$/, '');
+    statsEl.scrollTop = top;
+    if (ST.data && ST.data.available !== false && ST.data.models && ST.data.models.length) bindStats();
+    else statsEl.querySelectorAll('[data-st-win]').forEach(function (b) { b.onclick = function () { ST.win = b.getAttribute('data-st-win'); ST.data = null; paintStats(); loadStats(); }; });
+  };
+  var loadStats = function () {
+    if (ST.loading) return;
+    ST.loading = true;
+    var win = ST.win;
+    return api('api/stats', { win: win }).then(function (r) {
+      ST.loading = false; ST.at = Date.now();
+      if (win !== ST.win) return loadStats();
+      if (!r || r.ok === false) { ST.err = (r && r.error) || '统计取不到'; ST.data = null; } else { ST.err = ''; ST.data = r; }
+      paintStats();
+    }).catch(function () { ST.loading = false; ST.at = Date.now(); ST.err = '统计取不到 (网络)'; paintStats(); });
+  };
+  var renderStatsPane = function () {
+    header('<span class="rv-lb">📈</span> 统计', '模型用量 · 延迟 · 并行 (来自 daemon 的统计事件日志)', '<button class="rv-act" id="rv-back">‹ 对话</button>');
+    rolebar();
+    renderGraphSide();
+    renderUsage();
+    paintStats();
+    if (!ST.data && !ST.loading) loadStats();
+    else if (Date.now() - ST.at > ST_REFRESH_MS && (ST.win === '6h' || ST.win === '24h')) loadStats();
+  };
+  var stResize = null;
+  window.addEventListener('resize', function () {
+    if (S.pane !== 'stats') return;
+    clearTimeout(stResize);
+    stResize = setTimeout(paintStats, 150);
+  });
 
   // ══ 日程视图 ═══════════════════════════════════════════════════════
   // 定时任务与 plans 提供各自 owner 的只读状态。
@@ -2430,6 +2674,7 @@
   };
   var renderRoom = function () {
     if (S.pane === 'board') return renderBoardPane();
+    if (S.pane === 'stats') return renderStatsPane();
     if (S.pane === 'plan') return renderWizard(true);   // 日程是 role 的另一面: 选中着 room 也照样画它
     var r = D.room || { id: D.roomId, kind: 'wecom-group', members: [], openDuties: 0 };
     var label = roomTitle(r);
@@ -2450,6 +2695,7 @@
   var LOADING_HTML = '<div class="rv-none rv-loading">加载中…</div>';
   var renderWizard = function (skipBody) {
     if (S.pane === 'board') return renderBoardPane();
+    if (S.pane === 'stats') return renderStatsPane();
     var w = D.wizard || { name: D.role, label: '🧙' };
     var plan = S.pane === 'plan';
     // 顶栏只有标题与视角切换: 模型 / 在线 / 职责都属于这个 role, 在左上名片 (模型在底部用量条上)。
@@ -3030,6 +3276,7 @@
   }
   var tick = function () {
     if (document.hidden || Date.now() - scrollAt < 1200) return;
+    if (S.pane === 'stats') { if ((ST.win === '6h' || ST.win === '24h') && Date.now() - ST.at > ST_REFRESH_MS) loadStats(); return; }
     if (S.pane === 'board') { if (Date.now() - (B.at || 0) > BD_REFRESH_MS || (B.scope === 'role' ? bdWho() : '') !== B.who) renderBoardPane(); return; }
     if (D.mode === 'room') loadRoom(D.roomId, Math.max(60, D.msgs.length), false, true);
     else if (D.mode === 'wizard' && !S.wizBusy) loadWizard(D.role, true, true);
@@ -3248,8 +3495,8 @@
   // 启动: URL 的 role (视角) 与 room (选中) 各自解析, 老链接兜底:
   //  · role 形如 room (dm: / adhoc:) → 当 room, role 另选; 有 room 没 role → pickRoleForRoom;
   //  · room 参数缺省 (detail link) → 用票据落点 landingRoom (role 是它的成员才选中); room= 空 → 明确不选。落点只在这里用一次。
-  var boot = function () {
-    loadWorld().then(function () {
+  var bootMain = function () {
+    return loadWorld().then(function () {
       var role = ROLE, room = ROOM, hasRoom = qs.has('room');
       if (/^(dm|adhoc):/.test(role)) { room = role; hasRoom = true; role = ''; }
       if (!TOKEN) {   // 没有票据取不到名片: 照旧按 URL 直开
@@ -3268,6 +3515,9 @@
         return goRole(pick);
       }).catch(function () { return showFirstRoom(); });
     });
+  };
+  var boot = function () {
+    return bootMain().then(function () { if (location.hash === '#stats') { setReading(true); setPane('stats'); } });
   };
   var showFirstRoom = function () {
       var first = (W.rooms || [])[0];

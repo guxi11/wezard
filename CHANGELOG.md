@@ -2,6 +2,19 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+- **rolepage 统计视图 (P1 落盘 + 回填 / P2 路由 + 前三张图; 设计 `docs/evolve/rolepage-stats-view.md`, 需求 admin 消息 708 / 711)** — 看「模型什么时候变慢」「并行开多少合适」。侧栏标题行新增 **📈 统计** (URL `#stats` 可分享): 一张按模型的数字表 (调用数 / 输出 tok / 总 tok 含缓存 / 缓存命中 / 耗时 p50·p90 及相对上一个同长窗口的涨跌 / tok/s p50·p10) + 三张共用时间轴、鼠标十字线联动的图, 窗口 6h / 24h / 7d / 30d 可切 (步长 5 分钟 / 5 分钟 / 30 分钟 / 2 小时):
+  - **用量**: 按模型堆叠的 **tokens/分钟** 时间轴, 可切 输出 / 输入 (新鲜) / 缓存读 / 缓存写 / 合计 / 调用数, 或「按类型」把 input / output / cache 分开堆。
+  - **延迟**: 每个模型 p50 实线 + p90 虚线, 可切成 **tok/s** (输出 tokens ÷ 调用耗时, p50 实线 + p10 虚线); `<synthetic>` (CLI 自己写的 API 报错 / 占位行) 在轴上打红点; 纵轴按 p97 封顶, 一两个超长调用不压扁整张图。
+  - **并行**: 在跑的轮的时间加权平均 (面积) 与峰值 (折线) + 「有轮在跑的时间里并行 1 / 2 / 3… 个各占多少」。
+- **统计事件日志 `<stateDir>/stats/YYYY-MM-DD.jsonl` (UTC 日, 追加写不 fsync, 写失败只丢一行)** — 两种行: `c` = 一次 API 调用 (同一 `message.id` 的 transcript 行合成一条: 起点 = 之前最近一条 user 行, 终点 = 它最后一行, 首块 = 第一行; 带 model / input / output / cacheRead / cacheWrite), `t` = 一轮的起止 (并行数的原料)。发射点在 `daemon/detail.ts` (`recordStatsLine` / 一轮首次收口), `mirror-bridge.ts` 只多喂一行 transcript、不新增 IO 依赖; 实时与回填共用 `shared/stats.ts` 的同一个调用拼装器。约 0.5MB/天; 原始日文件留 30 天, 更早的只剩 `.agg.json`。
+- **聚合 `shared/stats.ts` (纯函数) + 盘上读口 `shared/stats-store.ts`**: 5 分钟桶里存**可相加的对数直方图** (每八度 4 箱, 箱内插值), 不存分位数, 所以任意窗口能无损并桶; 过去的日子折成 `YYYY-MM-DD.agg.json` (带源文件签名, 源文件变了自动重算), 今天现算 + 30s 缓存。回填实测 (18 天 / 47.6k 次调用): 各模型调用数与独立重算一致 (±1), 主力两个模型 p50 差 ≤0.2%、p90 差 ≤0.5% (只有 10 条的 fable 受箱宽影响差 ~6%); 30d 窗口热读 ~130ms / 回包 55KB。
+- **`GET /api/stats?id=<ticket>&win=6h|24h|7d|30d[&until=<ms>]`** (`shared/chat-http.ts`, 进 `chatRouteTable` / `CHAT_ROUTE_KEYS`, 浏览口自动可达; 票据口径同 `/api/world`)。读口 `StatsReader` 照 `RoomReader`: daemon 读自己的 stats 目录; 同机 svr 读 `svr.statsDir` (缺省 `<daemon.stateDir>/stats`, 环境变量 `WEZARD_STATS_DIR` / `--stats`), 归属沿用 `roomsDir` 那套 —— daemon 的 facts push 多报一个 `statsDir`, 只有报来的规范路径与本地相同的那个来源的票据读得到, 别的来源 / 没有读口 = `{available:false}` (前端说一句「读不到」, 不报错)。
+- **`cli/stats-backfill.ts`**: 把各 CLI (claude / claude-internal / tclaude / codebuddy) 的 transcript 补成 `<day>.bf.jsonl` (`npx tsx cli/stats-backfill.ts [--days N] [--state <dir>] [--dry-run]`)。只读 transcript、只写 `.bf.jsonl` (整份重写, 与 daemon 的实时追加是两个文件, 重跑安全), 读侧按 `message.id` 去重 (clone 的 transcript 以父会话历史开头; 回填与实时撞同一条也只算一次)。本机 dry-run: 780 个 transcript → 47.6k 次调用 / 5.2k 个轮, 2026-11-18 ~ 2026-12-06, 20s / 峰值 RSS 170MB。subagent 的 transcript 暂不计 (实时侧也还没接, 两边口径一致)。
+- 测试: `tests/stats.test.ts` (直方图合并 / 分位数误差、调用拼装规则、跨桶 / 跨午夜的轮、clone 去重、坏行跳过、盘上读口 + agg 缓存 + 过期清理)、`tests/stats-live.test.ts` (mirror 喂行 → `c` / `t` 行, Σc.o = turn store 的 usage.output)、`tests/svr-source-scope.test.ts` 补统计归属一例。
+
 ## [3.0.15] - 2026-12-05
 
 ### Fixed

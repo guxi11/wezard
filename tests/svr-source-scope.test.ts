@@ -6,6 +6,10 @@ import { URL } from "node:url";
 import { createChatRoutes, type SimpleHandler } from "../shared/chat-http.js";
 import type { DetailRecord, DetailStore, TurnDetailRecord } from "../shared/detail-store.js";
 import type { WorldFacts } from "../shared/world.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { appendStat, createStatsReader } from "../shared/stats-store.js";
 import { H, W, room, say, uid } from "./room-fixture.js";
 
 const now = Date.now();
@@ -64,6 +68,21 @@ const run = async (): Promise<void> => {
   const sa = await get(routes.wizard, `id=tA&role=${encodeURIComponent(T)}`);
   const text = JSON.stringify(sa.stream);
   assert.ok(text.includes("来自A") && !text.includes("来自B"), "时间轴只有同来源的轮次");
+
+  // 统计目录同样只属于 A (同机 svr 读的那份是 A 的): B 的票据拿到 available:false, 不是 A 的数字。
+  const dir = mkdtempSync(join(tmpdir(), "svr-stats-"));
+  try {
+    appendStat(dir, { k: "c", t: Date.now() - 60_000, id: "m1", m: "opus", d: 4000, i: 1, o: 300, cr: 10, cw: 0 });
+    const stats = createChatRoutes(store, facts, undefined, undefined, undefined, createStatsReader(dir, { serves: (src) => !src || src === "A" }));
+    const na = await get(stats.stats, "id=tA&win=24h");
+    assert.equal(na.available, true, "归 A 的统计: A 的票据读得到");
+    assert.equal(na.totals.opus.out, 300, "数字就是 A 目录里的那条");
+    assert.equal((await get(stats.stats, "id=tB&win=24h")).available, false, "B 的票据读不到 A 的统计");
+    assert.equal((await get(stats.stats, "id=tL&win=24h")).available, true, "没署名的旧票据照旧 (兼容)");
+    assert.equal((await get(stats.stats, "id=nope&win=24h")).status, 404, "无效票据 404");
+    assert.equal((await get(createChatRoutes(store, facts).stats, "id=tA&win=24h")).available, false, "没有读口 (daemon 没配 / 远端 svr 没目录) = 明说读不到, 不报错");
+    assert.equal((await get(stats.stats, "id=tA&win=bogus")).win, "24h", "窗口名不认 → 缺省 24h");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 };
 
 run().then(() => console.log("ok svr-source-scope")).catch((e) => { console.error(e); process.exitCode = 1; });

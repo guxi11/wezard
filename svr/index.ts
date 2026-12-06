@@ -32,6 +32,7 @@ import { resolvePublicHost } from "../shared/lan-ip.js";
 import { loadFacts, saveFacts } from "./facts-store.js";
 import { loadConfig } from "../shared/config.js";
 import { roomsDirOf } from "../shared/room.js";
+import { createStatsReader, statsDirOf } from "../shared/stats-store.js";
 import { canonicalDir } from "../shared/instance-id.js";
 import { DEFAULT_PORT_SPAN, EXIT_CONFIG, listenWithFallback, portsFileOf, writePorts } from "../shared/ports.js";
 
@@ -43,6 +44,8 @@ interface Args {
   stateDir: string;
   /** daemon 的 room 账本目录 (只读)。同机部署时 svr 直接读它, 远端浏览器才点得开 room 历史。 */
   roomsDir: string;
+  /** daemon 的统计目录 (只读); 缺省跟着 daemon.stateDir。 */
+  statsDir: string;
   tokenFile: string;
   token?: string;
   logLevel: pino.Level;
@@ -57,6 +60,7 @@ const buildDefaults = (): Args => {
     portSpan: DEFAULT_PORT_SPAN,
     stateDir: "~/.wezard/svr",
     roomsDir: "~/.wezard/state/rooms",
+    statsDir: "~/.wezard/state/stats",
     tokenFile: "~/.wezard/svr-token",
     logLevel: "info",
   };
@@ -70,6 +74,7 @@ const buildDefaults = (): Args => {
       stateDir: s.stateDir || fallback.stateDir,
       // 账本目录跟着同一份配置里 daemon 的 stateDir 走 (以前写死 ~/.wezard/state/rooms, daemon 换了 stateDir 就读空)。
       roomsDir: process.env.WEZARD_ROOMS_DIR || s.roomsDir || roomsDirOf(config.daemon.stateDir),
+      statsDir: process.env.WEZARD_STATS_DIR || s.statsDir || statsDirOf(config.daemon.stateDir),
       tokenFile: s.tokenFile || fallback.tokenFile,
       token: s.token || undefined,
       logLevel: (s.logLevel as pino.Level) || fallback.logLevel,
@@ -90,6 +95,7 @@ const parseArgs = (argv: readonly string[]): Args => {
       case "--port-span": a.portSpan = Number(v!); i++; break;
       case "--state": a.stateDir = v!; i++; break;
       case "--rooms": a.roomsDir = v!; i++; break;
+      case "--stats": a.statsDir = v!; i++; break;
       case "--token": a.token = v!; i++; break;
       case "--token-file": a.tokenFile = v!; i++; break;
       case "--log-level": a.logLevel = v! as pino.Level; i++; break;
@@ -135,7 +141,7 @@ const json = (res: ServerResponse, status: number, body: unknown): void => {
 const FACTS_TTL_MS = 150_000;
 
 /** roomsDir: 推送方 daemon 的账本目录 (规范路径) —— 与本 svr 读的那份对上, 才把本地账本给它的票据用。 */
-interface FactsPush { source: string; facts: WorldFacts; roomsDir?: string }
+interface FactsPush { source: string; facts: WorldFacts; roomsDir?: string; statsDir?: string }
 
 const isFactsPush = (v: unknown): v is FactsPush => {
   if (!v || typeof v !== "object") return false;
@@ -206,7 +212,14 @@ const main = async (): Promise<void> => {
     const owners = [...factsBySource].filter(([, v]) => v.roomsDir).map(([k, v]) => [k, v.roomsDir === ledgerHome] as const);
     return !src || !owners.length || owners.some(([k, mine]) => k === src && mine);
   };
-  const chat = chatRouteTable(createChatRoutes(store, currentFacts, openSeenLog(join(stateDir, "seen.json"), HORIZON_MS), createLedgerReader(roomsDir, ledgerServes)));
+  // 统计目录的归属照账本那一套: 报来的 statsDir 与本地读的相同的来源才能读; 没有来源报过 = 谁都给 (单 daemon 的老行为)。
+  const statsHome = canonicalDir(expandHome(args.statsDir));
+  const statsServes = (src: string | undefined): boolean => {
+    const owners = [...factsBySource].filter(([, v]) => v.statsDir).map(([k, v]) => [k, v.statsDir === statsHome] as const);
+    return !src || !owners.length || owners.some(([k, mine]) => k === src && mine);
+  };
+  const statsReader = createStatsReader(expandHome(args.statsDir), { serves: statsServes });
+  const chat = chatRouteTable(createChatRoutes(store, currentFacts, openSeenLog(join(stateDir, "seen.json"), HORIZON_MS), createLedgerReader(roomsDir, ledgerServes), undefined, statsReader));
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
@@ -249,7 +262,7 @@ const main = async (): Promise<void> => {
         try { parsed = JSON.parse(body.toString("utf8")); }
         catch { json(res, 400, { ok: false, error: "invalid json" }); return; }
         if (!isFactsPush(parsed)) { json(res, 400, { ok: false, error: "invalid world facts" }); return; }
-        factsBySource.set(parsed.source, { at: Date.now(), facts: parsed.facts, ...(typeof parsed.roomsDir === "string" && parsed.roomsDir ? { roomsDir: parsed.roomsDir } : {}) });
+        factsBySource.set(parsed.source, { at: Date.now(), facts: parsed.facts, ...(typeof parsed.roomsDir === "string" && parsed.roomsDir ? { roomsDir: parsed.roomsDir } : {}), ...(typeof parsed.statsDir === "string" && parsed.statsDir ? { statsDir: parsed.statsDir } : {}) });
         try { saveFacts(factsPath, factsBySource); }
         catch (e) { log.warn({ err: (e as Error).message }, "persist world facts failed"); }
         log.debug({ source: parsed.source, wizards: parsed.facts.wizards.length }, "world facts stored");

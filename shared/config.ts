@@ -352,6 +352,7 @@ const Svr = z.object({
   portSpan: knob(z.number().int().min(0).max(1000).default(20).describe("svr 端口被占时从 port 起逐个 +1 再试的次数 (0 = 只试 port); 实际口写进 <svr.stateDir>/run/ports.json; 全被占以退出码 78 退出 (单元不再重拉)"), { gate: "card" }),
   stateDir: z.string().default("~/.wezard/svr").describe("svr 状态目录"),
   roomsDir: knob(z.string().default("").describe("svr 只读的 room 账本目录 (同机部署); 空 = 同一份配置的 daemon.stateDir 下的 rooms; 环境变量 WEZARD_ROOMS_DIR / --rooms 优先"), { gate: "card" }),
+  statsDir: knob(z.string().default("").describe("svr 只读的统计目录 (同机部署); 空 = 同一份配置的 daemon.stateDir 下的 stats; 环境变量 WEZARD_STATS_DIR / --stats 优先"), { gate: "card" }),
   tokenFile: knob(z.string().default("~/.wezard/svr-token").describe("svr 口令文件"), { gate: "hidden" }),
   token: knob(z.string().default("").describe("svr 口令"), { gate: "hidden" }),
   logLevel: z.enum(LOG_LEVELS).default("info").describe("svr 日志级别"),

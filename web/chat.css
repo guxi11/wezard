@@ -842,3 +842,29 @@ span.av.go:hover { background: var(--av-hot); box-shadow: 0 0 0 3px var(--av-hot
 
 /* 消息头「过程」展开的 .rv-box 只是个挂载点: 里面的 .steps 已经是虚线过程框, 再描一层就成了框套框。 */
 .rv-msg > .rv-box { padding: 0; border: 0; border-radius: 0; background: none }
+
+/* 统计视图 (web/chat.js「统计视图」): 表 + 三张共用时间轴的图 */
+.st-in { gap: 12px }
+.st-sub { font-size: 11.5px; color: var(--faint) }
+.st-tblw { overflow-x: auto }
+.st-tbl { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums }
+.st-tbl th, .st-tbl td { padding: 4px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line) }
+.st-tbl th { font-weight: 600; font-size: 11.5px; color: var(--mute) }
+.st-tbl th:first-child, .st-tbl td:first-child { text-align: left }
+.st-d { margin-left: 4px; font-style: normal; font-size: 10.5px; color: var(--faint) }
+.st-d.bad { color: #b42318 }
+.st-d.ok { color: #1a7f3c }
+.st-sw { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; vertical-align: -1px }
+.st-sw.dash { height: 0; border-top: 2px dashed; background: none; border-radius: 0; vertical-align: 2px; width: 14px }
+.st-sec { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--card) }
+.st-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px }
+.st-h h3 { margin: 0; font-size: 13px; font-weight: 600 }
+.st-ro { margin-left: auto; min-height: 1.3em; font-size: 11.5px; color: var(--mute); font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.st-lg { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11.5px; color: var(--mute) }
+.st-chart { position: relative; line-height: 0; cursor: crosshair }
+.st-svg { display: block; max-width: 100% }
+.st-grid { stroke: var(--line); stroke-width: 1 }
+.st-ax { fill: var(--faint); font-size: 10.5px }
+.st-cur { stroke: var(--mute); stroke-width: 1; stroke-dasharray: 3 3 }
+@media (max-width: 760px) { .st-ro { margin-left: 0; flex-basis: 100% } }
+.st-h h3 small { margin-left: 4px; font-size: 11px; font-weight: 400; color: var(--faint) }
