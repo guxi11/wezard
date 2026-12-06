@@ -14,6 +14,7 @@
 //   GET /api/charter      → 一个 wizard 出生时被压进系统提示的宪章
 //   GET /api/search       → ⌘K: 搜 room 名 / 成员 / 消息正文 (账本全量)
 //   GET /api/duties       → 看板: duty 分四列 (超时 / 开着 / 完成 / 取消·passed), 带时间范围与当事人 / room / 频道过滤
+//   GET /api/stats        → 统计视图: 按模型的用量 / 延迟 / tok/s / 并行数, win=6h/24h/7d/30d (shared/stats.ts, 读 <stateDir>/stats)
 //
 // 资源路由不校验 ?id= —— 它们是纯静态前端代码, 不含任何会话数据。
 //
@@ -41,6 +42,8 @@ import { chatScript, chatStyles, chatVendor, renderChatPage } from "./chat-rende
 import type { Asset } from "./web-assets.js";
 import type { DetailRecord, DetailStore, TurnDetailRecord } from "./detail-store.js";
 import type { SeenLog } from "./seen-log.js";
+import { isWin, type WinName } from "./stats.js";
+import type { StatsReader } from "./stats-store.js";
 
 export type SimpleHandler = (req: IncomingMessage, res: ServerResponse, url: URL) => void;
 
@@ -70,6 +73,7 @@ export interface ChatRoutes {
   charter: SimpleHandler;
   search: SimpleHandler;
   duties: SimpleHandler;
+  stats: SimpleHandler;
 }
 
 /** 注册表侧的事实 (wizard 身份 / 家谱 / plans / 日程 / room 快照) —— 只有 daemon 给得出。
@@ -273,7 +277,7 @@ const ledgerIndex = (states: readonly RoomState[]): Ledger => {
   };
 };
 
-export const createChatRoutes = (store: DetailStore, facts?: WorldFactsProvider, _seen?: SeenLog, rooms?: RoomReader, channelResolver?: ChannelOf): ChatRoutes => {
+export const createChatRoutes = (store: DetailStore, facts?: WorldFactsProvider, _seen?: SeenLog, rooms?: RoomReader, channelResolver?: ChannelOf, stats?: StatsReader): ChatRoutes => {
   // room 账本在手边 (daemon / 同机 svr) 就以账本为准重建 rooms —— 推送快照只补认表,
   // 不然 daemon 没重启时这里会一直是旧的一份 (比如人节点缺失)。
   const liveRooms = (t: Ticket): RoomReader | undefined =>
@@ -565,7 +569,21 @@ export const createChatRoutes = (store: DetailStore, facts?: WorldFactsProvider,
     });
   });
 
-  return { page, styles: asset(chatStyles), script: asset(chatScript), vendor: asset(chatVendor), world, room, wizard, turn, tool, charter, search, duties };
+  /** 统计视图。读口缺 / 不归这张票据的来源 (多 daemon 共 svr) = available:false, 前端说一句「读不到」, 不报错。 */
+  const statsRoute: SimpleHandler = withTicket((ticket, url, res) => {
+    const reader = stats && (!stats.ready || stats.ready()) && (!stats.serves || stats.serves(ticket.src)) ? stats : undefined;
+    if (!reader) { json(res, 200, { ok: true, available: false }); return; }
+    const w = url.searchParams.get("win") ?? "24h";
+    const win: WinName = isWin(w) ? w : "24h";
+    const u = Number(url.searchParams.get("until"));
+    const until = Number.isFinite(u) && u > 0 ? u : undefined;
+    // 泳道只在 6h / 24h 窗口给, 且要显式 lanes=1 (数字表 / 三张图不为它多读原始行)。
+    const lanes = url.searchParams.get("lanes") === "1" ? reader.lanes?.(win, until) : undefined;
+    try { json(res, 200, { ...reader.read(win, until), ...(lanes ? { lanes } : {}), available: true, at: Date.now() }); }
+    catch (e) { json(res, 500, { ok: false, error: String(e) }); }
+  });
+
+  return { page, styles: asset(chatStyles), script: asset(chatScript), vendor: asset(chatVendor), world, room, wizard, turn, tool, charter, search, duties, stats: statsRoute };
 };
 
 /** Path → handler map; the daemon registers each, svr dispatches through it. */
@@ -582,10 +600,11 @@ export const chatRouteTable = (routes: ChatRoutes): Record<string, SimpleHandler
   "GET /api/charter": routes.charter,
   "GET /api/search": routes.search,
   "GET /api/duties": routes.duties,
+  "GET /api/stats": routes.stats,
 });
 
 /** Route keys, single-sourced so the daemon's registration can't drift. */
 export const CHAT_ROUTE_KEYS = [
   "GET /role", "GET /chat/app.css", "GET /chat/app.js", "GET /chat/vendor.js",
-  "GET /api/world", "GET /api/room", "GET /api/wizard", "GET /api/turn", "GET /api/tool", "GET /api/charter", "GET /api/search", "GET /api/duties",
+  "GET /api/world", "GET /api/room", "GET /api/wizard", "GET /api/turn", "GET /api/tool", "GET /api/charter", "GET /api/search", "GET /api/duties", "GET /api/stats",
 ] as const;

@@ -2,6 +2,30 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+- **rolepage 关系图: 工作刚结束的 wizard 节点 3 分钟渐隐 (admin 消息 720)** — busy→idle 之后节点从醒目橙色线性渐变回空闲色, 3 分钟后回到常态; 图例加「刚结束」。结束时刻取名册 `lastTs` (空闲时即那一轮收口), 所以页面重载 / 晚开页按已过多久补算剩余 fade, 不重播满程。纯 CSS animation (`rvfade` + 负 `animation-delay`), 不给节点挂 JS 定时器, 过期的 class 由世界视图 6s 一拍的重画顺带摘掉; 只认有注册表事实的节点。
+- **rolepage 统计视图 (P1 落盘 + 回填 / P2 路由 + 前三张图; 设计 `docs/evolve/rolepage-stats-view.md`, 需求 admin 消息 708 / 711)** — 看「模型什么时候变慢」「并行开多少合适」。侧栏标题行新增 **📈 统计** (URL `#stats` 可分享): 一张按模型的数字表 (调用数 / 输出 tok / 总 tok 含缓存 / 缓存命中 / 耗时 p50·p90 及相对上一个同长窗口的涨跌 / tok/s p50·p10) + 三张共用时间轴、鼠标十字线联动的图, 窗口 6h / 24h / 7d / 30d 可切 (步长 5 分钟 / 5 分钟 / 30 分钟 / 2 小时):
+  - **用量**: 按模型堆叠的 **tokens/分钟** 时间轴, 可切 输出 / 输入 (新鲜) / 缓存读 / 缓存写 / 合计 / 调用数, 或「按类型」把 input / output / cache 分开堆。
+  - **延迟**: 每个模型 p50 实线 + p90 虚线, 可切成 **tok/s** (输出 tokens ÷ 调用耗时, p50 实线 + p10 虚线); `<synthetic>` (CLI 自己写的 API 报错 / 占位行) 在轴上打红点; 纵轴按 p97 封顶, 一两个超长调用不压扁整张图。
+  - **并行**: 在跑的轮的时间加权平均 (面积) 与峰值 (折线) + 「有轮在跑的时间里并行 1 / 2 / 3… 个各占多少」。
+- **统计事件日志 `<stateDir>/stats/YYYY-MM-DD.jsonl` (UTC 日, 追加写不 fsync, 写失败只丢一行)** — 两种行: `c` = 一次 API 调用 (同一 `message.id` 的 transcript 行合成一条: 起点 = 之前最近一条 user 行, 终点 = 它最后一行, 首块 = 第一行; 带 model / input / output / cacheRead / cacheWrite), `t` = 一轮的起止 (并行数的原料)。发射点在 `daemon/detail.ts` (`recordStatsLine` / 一轮首次收口), `mirror-bridge.ts` 只多喂一行 transcript、不新增 IO 依赖; 实时与回填共用 `shared/stats.ts` 的同一个调用拼装器。约 0.5MB/天; 原始日文件留 30 天, 更早的只剩 `.agg.json`。
+- **聚合 `shared/stats.ts` (纯函数) + 盘上读口 `shared/stats-store.ts`**: 5 分钟桶里存**可相加的对数直方图** (每八度 4 箱, 箱内插值), 不存分位数, 所以任意窗口能无损并桶; 过去的日子折成 `YYYY-MM-DD.agg.json` (带源文件签名, 源文件变了自动重算), 今天现算 + 30s 缓存。回填实测 (18 天 / 47.6k 次调用): 各模型调用数与独立重算一致 (±1), 主力两个模型 p50 差 ≤0.2%、p90 差 ≤0.5% (只有 10 条的 fable 受箱宽影响差 ~6%); 30d 窗口热读 ~130ms / 回包 55KB。
+- **`GET /api/stats?id=<ticket>&win=6h|24h|7d|30d[&until=<ms>]`** (`shared/chat-http.ts`, 进 `chatRouteTable` / `CHAT_ROUTE_KEYS`, 浏览口自动可达; 票据口径同 `/api/world`)。读口 `StatsReader` 照 `RoomReader`: daemon 读自己的 stats 目录; 同机 svr 读 `svr.statsDir` (缺省 `<daemon.stateDir>/stats`, 环境变量 `WEZARD_STATS_DIR` / `--stats`), 归属沿用 `roomsDir` 那套 —— daemon 的 facts push 多报一个 `statsDir`, 只有报来的规范路径与本地相同的那个来源的票据读得到, 别的来源 / 没有读口 = `{available:false}` (前端说一句「读不到」, 不报错)。
+- **`cli/stats-backfill.ts`**: 把各 CLI (claude / claude-internal / tclaude / codebuddy) 的 transcript 补成 `<day>.bf.jsonl` (`npx tsx cli/stats-backfill.ts [--days N] [--state <dir>] [--dry-run]`)。只读 transcript、只写 `.bf.jsonl` (整份重写, 与 daemon 的实时追加是两个文件, 重跑安全), 读侧按 `message.id` 去重 (clone 的 transcript 以父会话历史开头; 回填与实时撞同一条也只算一次)。本机 dry-run: 780 个 transcript → 47.6k 次调用 / 5.2k 个轮, 2026-11-18 ~ 2026-12-06, 20s / 峰值 RSS 170MB。subagent 的 transcript 暂不计 (实时侧也还没接, 两边口径一致)。
+- 测试: `tests/stats.test.ts` (直方图合并 / 分位数误差、调用拼装规则、跨桶 / 跨午夜的轮、clone 去重、坏行跳过、盘上读口 + agg 缓存 + 过期清理)、`tests/stats-live.test.ts` (mirror 喂行 → `c` / `t` 行, Σc.o = turn store 的 usage.output)、`tests/svr-source-scope.test.ts` 补统计归属一例。
+- **统计视图 P3: 60s 状态采样 + 停滞事件 + 停滞泳道 (设计 §3 P3; admin 消息 713)**:
+  - **60s 采样 (`daemon/stats-sampler.ts`, `s` 行)**: 每分钟数一次「有活会话的 wizard」落在哪一类 —— 工作中 / **停在审批卡** / 闲着 / **闲着但名下有开着的 duty (欠账闲着)**, 外加冷 wizard 数与 `/proc/meminfo` 的 MemAvailable / swap。**不碰 tmux**: 忙闲读注册表 (`idleVerdict`), 审批卡读 transcript 悬着的工具调用 (`parkedNow`, 优先于 idleVerdict —— 它把「闲着却悬着调用」也报成 false), 欠账读账本; 与 watchdog 同一 60s 节拍 (先查过: watchdog 的 list-panes 只给 pane 存活, 不给忙闲, 没有可复用的逐 wizard 读数)。
+  - **停滞事件 (`shared/stats-events.ts`, `r` 行)**: `overdue-remind` / `overdue-group` / `undelivered` / `pane-revive` 的 sys 行各记一条 (主语 = 被催 / 投不到的那位 wizard), 批量 `seen` 记一条 **叫醒延迟** (该批最早一条 `wake∋它` 的行落账 → 贴进输入框确认)。**不改 `room-hub.ts`**: 在 `index.ts` 给 hub 的存储口子套了一层只读旁路 (`hubStore.append` 先算后写、写成功才记; 任何一步出错不拦账本)。回填脚本用同一个翻译重放整本账本。
+  - **视图**: 并行图改为分状态阶梯面积 (工作中 / 停在审批卡 / 闲着但欠账) + 同时在跑的轮的峰值虚线 + 可用内存细线 (右轴), 没有采样的历史退回「时间加权平均 + 峰值」并明说; 新增「停滞事件」图 (按类型堆叠的柱 + 叫醒延迟 p50 / p90); 新增 **停滞泳道** (6h / 24h, `/api/stats?...&lanes=1`): 一行一个 wizard (最忙 + 停滞最多的前 14 个), 绿段 = 轮, 红底 = 欠账闲着, 橙底 = 停在审批卡, 标记 = 催办 ▲ / 通报 ◆ / 投不到 ■ / pane 重建 ● / 叫醒慢 (>60s) ○, 点名字跳到那个 wizard; 窄屏换成「最长的 10 次停滞」列表。
+  - 回填 (本机账本 404 个 room): 4272 条事件, 与账本逐类计数一致 (催办 451 / 通报 137 / 投不到 64 / pane 重建 109), 叫醒 3511 次 p50 与独立重放一致 (1887ms), p90 差 1.2%。**采样没有历史可回填**: 并行图的分状态面积、泳道的红 / 橙底只从 daemon 带着新代码跑起来才有; 回填的 `t` 行不带 wizard (transcript 不知道 target), 所以泳道只显示采样时代之后的实时轮。
+  - 没做 (设计稿 P3 里有、本次范围外): 时间分解 (模型 / 工具 / 审批, 需要 `t` 行带 `to` / `ap`) 与 daemon 自身 (loop lag / RSS) 那张图 —— 后者直接读 `metrics.jsonl` 即可, 另起一段。
+  - 测试: `tests/stats-events.test.ts` (sys 行 → 事件主语、叫醒延迟、采样分类 / meminfo、采样 / 事件进视图、泳道)。
+
+### Changed
+- **rolepage 看板的时间范围跟随左栏时间窗 (admin 消息 720)** — 去掉看板自带的 今天 / 7 天 / 30 天 / 自定义 (及 `wezard.role.boardRange` 本地存储), 改用左栏标题行 ⏱ 下拉选的窗 (1h … 2d / 全部 = 不设下界), 换窗立即重取; 看板头只留一枚只读的「⏱ 2d (跟随左栏)」。「仅当前 role / 全部」切换 (`全部` = 全部 room 的账, 走 `/api/duties` 不带 `who`, svr 转发与票据口径不变) 本就有, 默认仍是当前 role。
+
 ## [3.0.16] - 2026-12-06
 
 ### Added

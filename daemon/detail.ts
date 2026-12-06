@@ -32,6 +32,9 @@ import type { ChannelOf } from "../shared/room-view.js";
 import { EMPTY_FACTS } from "../shared/world.js";
 import { canonicalDir, daemonSourceOf } from "../shared/instance-id.js";
 import { roomsDirOf } from "../shared/room.js";
+import { createStatsReader, statsDirOf, type StatsReader } from "../shared/stats-store.js";
+import { feedStatsLine, flushStatsSession, initStatsLog, recordStatsTurn } from "./stats-log.js";
+import type { TxLine } from "../shared/stats.js";
 
 export type { ToolDetailRecord, ApprovalDetailRecord, TurnDetailRecord, MarkDetailRecord, TurnItem, TurnInject, TurnUsage, CtxCut, TurnFrom, TurnAgentMeta } from "../shared/detail-store.js";
 
@@ -70,6 +73,9 @@ let factsTimer: NodeJS.Timeout | undefined;
 let source = "";
 /** 本 daemon 的 room 账本目录 (规范路径), 随快照报给 svr: 同机 svr 只把它本地读的那份账本给对得上的来源。 */
 let ledgerDir = "";
+/** 本 daemon 的统计目录 (规范路径), 随快照报给 svr —— 同 ledgerDir 的归属判定。 */
+let statsHome = "";
+let statsReader: StatsReader | undefined;
 
 /** 推一次, 答「推成没有」。占位快照 (absent) 不推: 那不是注册表的状态, 推过去只会覆盖掉一份好的。 */
 const pushFacts = async (): Promise<boolean> => {
@@ -81,7 +87,7 @@ const pushFacts = async (): Promise<boolean> => {
   return fetch(`${remoteBase.replace(/\/+$/, "")}/w`, {
     method: "POST",
     headers,
-    body: JSON.stringify({ source, facts, ...(ledgerDir ? { roomsDir: ledgerDir } : {}) }),
+    body: JSON.stringify({ source, facts, ...(ledgerDir ? { roomsDir: ledgerDir } : {}), ...(statsHome ? { statsDir: statsHome } : {}) }),
   }).then((r) => r.ok, () => false); // 同 forwardToRemote: 远端挂了不该影响本机
 };
 
@@ -121,6 +127,9 @@ const forwardToRemote = (rec: DetailRecord): void => {
 
 export const initDetailPersistence = (stateDir: string, log?: Logger): void => {
   store = createDetailStore({ stateDir, log });
+  initStatsLog(stateDir, log);
+  statsHome = canonicalDir(statsDirOf(stateDir));
+  statsReader = createStatsReader(statsDirOf(stateDir));
   source = daemonSourceOf(stateDir);
   ledgerDir = canonicalDir(roomsDirOf(stateDir));
 };
@@ -259,8 +268,20 @@ export const recordTurnUsage = (id: string, delta: { model?: string; effort?: st
   if (full) forwardToRemote(full);
 };
 
+/** mirror 尾读到的一行 transcript → 统计日志 (见 stats-log.ts)。 */
+export const recordStatsLine = (sessionId: string, target: string, line: unknown): void => feedStatsLine(sessionId, target, line as TxLine);
+
+/** 一轮首次收口 → 一行统计 (并行数的原料), 并把它会话里挂着的最后一个调用写出去。已经收过口的不再记。 */
+const statsOnClose = (r: DetailRecord | undefined): void => {
+  if (r?.kind !== "turn" || r.closed) return;
+  if (r.sessionId) flushStatsSession(r.sessionId);
+  if (r.agent) return; // 子 agent 的轮挂在父会话上, 不单独算并行
+  recordStatsTurn({ s: r.createdAt, e: Date.now(), ...(r.target ? { w: r.target } : {}), ...(r.model ? { m: r.model } : {}), ...(r.usage ? { n: r.usage.calls } : {}), id: r.id });
+};
+
 export const recordTurnClose = (id: string): void => {
   if (!store) return;
+  statsOnClose(store.get(id));
   store.closeTurn(id);
   const full = store.get(id);
   if (full) forwardToRemote(full);
@@ -269,7 +290,9 @@ export const recordTurnClose = (id: string): void => {
 // 收尾此前遗留未关闭的 turn (按 target + sessionId 限定, 排除仍在收尾的当前 turn)。
 export const recordCloseOpenTurns = (scope: { target?: string; sessionId?: string; exceptIds?: readonly string[] }): void => {
   if (!store) return;
+  const before = new Map(store.list().filter((r) => r.kind === "turn" && !r.closed).map((r) => [r.id, r] as const));
   for (const id of store.closeOpenTurns(scope)) {
+    statsOnClose(before.get(id));
     const full = store.get(id);
     if (full) forwardToRemote(full);
   }
@@ -418,7 +441,7 @@ export const setChannelRef = (f?: ChannelOf): void => { channelRefOfRoom = f; };
 export const chatHandlers = (): Record<string, Handler> => {
   // provider 以闭包间接引用 —— chatHandlers 在 boot 早期就被调用, 那时 mirror 块
   // 还没装上 provider; 直接把 worldFacts 传进去会把 undefined 钉死。
-  const routes = store ? chatRouteTable(createChatRoutes(store, () => (worldFacts ? worldFacts() : EMPTY_FACTS), undefined, liveRoomReader, channelRefOfRoom)) : {};
+  const routes = store ? chatRouteTable(createChatRoutes(store, () => (worldFacts ? worldFacts() : EMPTY_FACTS), undefined, liveRoomReader, channelRefOfRoom, statsReader)) : {};
   const unavailable: Handler = (_req, res) => {
     res.statusCode = 503;
     res.end("detail store not ready");

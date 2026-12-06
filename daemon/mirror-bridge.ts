@@ -66,7 +66,7 @@ import { hasRegistry, liveSessionPids, markTranscript, pidAlive, probeOf, readRe
 import { waitForIdle, type IdleResult } from "./wait-idle.js";
 import { manifestationOf, wizardStore } from "./wizard.js";
 import { startSubagentWatch, type SubagentItem, type SubagentWatchHandle } from "./subagent-tail.js";
-import { getDetail, knowsToolUse, recordTool, recordToolResult, recordMark, recordTurnStart, recordTurnQuery, recordTurnInject, recordTurnItem, recordTurnUsage, recordTurnClose, recordCloseOpenTurns, lastChannelOf, openTurnsOf, buildDetailUrl, buildChatUrl, roleUniq, markTurnTextFinal } from "./detail.js";
+import { getDetail, knowsToolUse, recordTool, recordToolResult, recordMark, recordTurnStart, recordTurnQuery, recordTurnInject, recordTurnItem, recordTurnUsage, recordTurnClose, recordCloseOpenTurns, recordStatsLine, lastChannelOf, openTurnsOf, buildDetailUrl, buildChatUrl, roleUniq, markTurnTextFinal } from "./detail.js";
 import type { Asker } from "../shared/detail-store.js";
 import type { CtxCut, TurnFrom, TurnUsage } from "./detail.js";
 import { errText } from "./last-response.js";
@@ -290,6 +290,8 @@ interface TailDeps {
    *  suppress that one echo. One-shot — a genuine later re-say still streams. */
   isOwnAssistantSend?: (text: string) => boolean;
   onItem: (item: RenderItem) => void;
+  /** 每条 user / assistant 行 (已解析 + 后端归一化) 原样喂给统计日志 —— 只读, 不影响渲染。 */
+  onStatsLine?: (line: unknown) => void;
   /** Build a click-to-detail URL for a tool_use id; returns "" when disabled
    *  (cfg.daemon.detailLinksInMirror=false) so the tail can skip wrapping the
    *  bubble in a markdown link. `principal` is the originating chat key, used
@@ -675,6 +677,15 @@ const recoverToolUse = (toolUseId: string, deps: TailDeps): ToolCall | undefined
 const lineTs = (line: TranscriptLine): number | undefined => {
   const ts = Date.parse(line.timestamp ?? "");
   return Number.isNaN(ts) ? undefined : ts;
+};
+
+// 统计只读旁路: 解析 + 后端归一化后把行交给 onStatsLine; 任何一步出错都不许碰渲染。
+const feedStats = (raw: string, deps: TailDeps): void => {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    const line = deps.normalizeLine ? deps.normalizeLine(parsed) : parsed;
+    if (line) deps.onStatsLine?.(line);
+  } catch { /* 坏行: renderLine 自己会丢 */ }
 };
 
 // Render one transcript line into tagged items. Caller decides batching.
@@ -1093,6 +1104,7 @@ export const startMirrorTail = (deps: TailDeps): TailHandle => {
       if (!line.trim()) continue;
       // 压缩边界: 对话被摘要替换, 系统提示 (宪章) 不变 —— 同 /clear 一样要补记忆。
       if (deps.onCompact && line.includes('"compact_boundary"')) deps.onCompact();
+      if (deps.onStatsLine && (line.includes('"type":"assistant"') || line.includes('"type":"user"'))) feedStats(line, deps);
       for (const item of renderLine(line, deps)) deps.onItem(item);
     }
   };
@@ -5125,6 +5137,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       isOwnAssistantSend,
       onItem: (item) => onItem(a, item),
       onCompact: () => contextCut(a.target, "compact"),
+      onStatsLine: (l) => recordStatsLine(sessionId, target, l),
       detailUrlFor,
       sessionId,
       target,
@@ -5709,6 +5722,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       isOwnAssistantSend,
       onItem: (item) => onItem(a, item),
       onCompact: () => contextCut(a.target, "compact"),
+      onStatsLine: (l) => recordStatsLine(newSessionId, a.target, l),
       detailUrlFor,
       sessionId: newSessionId,
       target: a.target,

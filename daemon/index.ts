@@ -57,12 +57,15 @@ import {
   makeClaimResetHandler,
 } from "./claim.js";
 import { errText, installResponseTracker } from "./last-response.js";
-import { BindGateClosed, openRoomStore, resolveHashRef } from "./rooms.js";
+import { BindGateClosed, openRoomStore, resolveHashRef, type RoomStore } from "./rooms.js";
 import { openShortIdLog } from "./short-id-log.js";
 import { bindCandidates, planBind, planUnbind } from "./room-bind.js";
 import { stewardRoute as resolveSteward } from "./steward.js";
 import { repairStewardInstances, unspawnedStewards } from "./steward-repair.js";
 import { createRoomWatchdog, parsePaneIds, watchedPaneOf } from "./room-watchdog.js";
+import { recordStatRows } from "./stats-log.js";
+import { readMem, sampleOf } from "./stats-sampler.js";
+import { statEventsOfOps } from "../shared/stats-events.js";
 import { pruneLeaveOps, selectRoomPrune } from "./room-prune.js";
 import { createOverdueScan } from "./room-overdue.js";
 import { createRoomHub, type RoomHub } from "./room-hub.js";
@@ -1561,8 +1564,19 @@ const main = async (): Promise<void> => {
       return true;
     };
     const roomLog = log.child({ mod: "room" });
+    // 统计事件的只读旁路: hub 的每次落账先交给 statEventsOfOps (停滞类 sys 行 / 叫醒延迟), 落账成功后才记; 任何一步出错都不影响账本写入。
+    const hubStore: RoomStore = {
+      ...roomStore,
+      append: (id, ops) => {
+        let events: ReturnType<typeof statEventsOfOps> = [];
+        try { events = statEventsOfOps(roomStore.get(id), ops, (uid) => wizards.byUid(uid)?.target); } catch { /* 统计不拦账本 */ }
+        const s = roomStore.append(id, ops);
+        if (events.length) recordStatRows(events);
+        return s;
+      },
+    };
     const hub = createRoomHub({
-      store: roomStore, log: roomLog,
+      store: hubStore, log: roomLog,
       // 短 id 补全的依据: 每一批成功投递过哪些行, 落 stateDir (轮终 / reload 后仍能反查)。
       deliveryLog: openShortIdLog(join(expandHome(cfg.daemon.stateDir), "short-id-deliveries.json")),
       wizardOf: roomWizardOf, nameOf: roomNameOf, roomLabel,
@@ -2916,6 +2930,19 @@ const main = async (): Promise<void> => {
     const overdueTimer = setInterval(overdueScan, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     overdueTimer.unref?.();
     setTimeout(overdueScan, 20_000).unref?.();
+    // 统计视图的 60s 状态采样 (P3): 不碰 tmux, 读注册表 / transcript / 账本 (见 stats-sampler.ts); 与看门狗同一类后台任务。
+    const statsSample = async (): Promise<void> => {
+      const owing = new Set<string>();
+      for (const id of roomStore.ids()) {
+        const st = roomState(id);
+        if (st) for (const d of openDuties(st)) { const h = holderOf(st, d); if (h?.kind === "wizard") owing.add(h.id); }
+      }
+      const all = wizards.all();
+      const live = all.filter((w) => m.hasAttach(w.target)).map((w) => ({ target: w.target, uid: w.uid, idleVerdict: m.idleVerdict(w.target), parked: m.parkedNow(w.target) }));
+      recordStatRows([sampleOf({ live, owing, cold: all.length - live.length, ...readMem() }, Date.now())]);
+    };
+    const statsTimer = setInterval(() => void bg.track("stats-sample", statsSample).catch((e) => roomLog.warn({ err: (e as Error).message }, "stats: 采样失败")), 60_000);
+    statsTimer.unref?.();
     // ── 新群引导的两端 (契约 §4): 人话落 room → guide 当 founder 说话 → 绑定后交给管家 ────
     /** 引导期: 人这句落进本群 room (guide 作 founder, ord=1) 并唤醒它。引导从此只能在 room
      *  里说话 (chat_reply), 绑定后那条 duty 连原话一起交给管家。 */
