@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [3.0.18] - 2026-12-07
+
+### Fixed
+- **首条单聊消息被 auto-claim 后的准入误判为未授权** — `daemon/inbound.ts` 的 gate 在入口拷 `allowFrom` 快照，auto-claim 把发送者写进活的 cfg 后仍用旧快照判定（`isAllowed` / `renderIds` 都看它），导致全新安装的首条单聊消息收到「已自动设为超级管理员」后紧接「未授权 会话id: user:xx ❌」且被丢弃（config 里其实已写入该 id）。认领后重取快照即修复；带魔法短语的 claim 路径在准入前 `return`，群聊不走 auto-claim，均不受影响。(`197ab4a`)
+
 ## [3.0.17] - 2026-12-07
 
 ### Added
@@ -1793,7 +1798,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.17...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.18...HEAD
+[3.0.18]: https://github.com/guxi11/wezard/compare/v3.0.17...v3.0.18
 [3.0.17]: https://github.com/guxi11/wezard/compare/v3.0.16...v3.0.17
 [3.0.16]: https://github.com/guxi11/wezard/compare/v3.0.15...v3.0.16
 [3.0.15]: https://github.com/guxi11/wezard/compare/v3.0.14...v3.0.15
