@@ -842,7 +842,9 @@ span.av.go:hover { background: var(--av-hot); box-shadow: 0 0 0 3px var(--av-hot
 .rv-msg > .rv-box { padding: 0; border: 0; border-radius: 0; background: none }
 
 /* 统计视图 (web/chat.js「统计视图」): 表 + 三张共用时间轴的图 */
-.st-in { gap: 12px }
+.st-in { gap: 14px }
+/* board-in 是纵向 flex 且可滚: 子块默认可收缩, 窗口矮时图被压扁; 固定自身高度, 不够就让主栏滚动。 */
+.st-in > * { flex-shrink: 0 }
 .st-sub { font-size: 11.5px; color: var(--faint) }
 .st-tblw { overflow-x: auto }
 .st-tbl { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums }
