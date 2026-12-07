@@ -2275,7 +2275,7 @@
         cur.style.display = i < 0 ? 'none' : '';
         if (i >= 0) { var x = l + (i + 0.5) * pw / ST.data.n; cur.setAttribute('x1', x); cur.setAttribute('x2', x); }
       });
-      statsEl.querySelectorAll('[data-ro]').forEach(function (ro) { var f = ST.ro[ro.getAttribute('data-ro')]; ro.textContent = i >= 0 && f ? f(i) : ''; });
+      statsEl.querySelectorAll('[data-ro]').forEach(function (ro) { var f = ST.ro[ro.getAttribute('data-ro')]; ro.textContent = i >= 0 && f ? f(i) : ""; ro.title = ro.textContent; });
     };
     charts.forEach(function (c) {
       c.onmousemove = function (e) {
