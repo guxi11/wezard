@@ -24,9 +24,11 @@
   - 测试: `tests/stats-events.test.ts` (sys 行 → 事件主语、叫醒延迟、采样分类 / meminfo、采样 / 事件进视图、泳道)。
 
 ### Changed
+- **rolepage 统计视图「并行」改按 wizard 数计 (admin 消息 737)** — 口径 = 同一时刻有轮在跑的**不同会话数** (sessionId 前 8 位去重, 同一会话重叠的轮 / subagent 只算 1), 不再是「同时在跑的轮数」。`TurnRow` 新增可选 `x` (实时 `daemon/detail.ts` 收口时带 `sessionId`, 回填 `cli/stats-backfill.ts` 带 transcript 的 sid); 读侧对没有 `x` 的老行降级到旧口径不报错, 且老实时行若被同一轮的回填行盖住过半就当影子丢掉 (否则回填 + 实时会把同一轮算两遍); `.agg.json` 版本 1→2 使旧缓存重算。标题 / 摘要 / 图例改为「并行 wizard 数」。本机 24h: 旧口径 峰值 7 / 均值 0.26 → 新口径 峰值 5 / 均值 0.16。已重跑 `cli/stats-backfill.ts` 使 11-18 起的历史口径一致。测试 `tests/stats.test.ts` 补 3 例 (同会话重叠只算 1 / 老行降级 / 影子行)。
 - **rolepage 看板的时间范围跟随左栏时间窗 (admin 消息 720)** — 去掉看板自带的 今天 / 7 天 / 30 天 / 自定义 (及 `wezard.role.boardRange` 本地存储), 改用左栏标题行 ⏱ 下拉选的窗 (1h … 2d / 全部 = 不设下界), 换窗立即重取; 看板头只留一枚只读的「⏱ 2d (跟随左栏)」。「仅当前 role / 全部」切换 (`全部` = 全部 room 的账, 走 `/api/duties` 不带 `who`, svr 转发与票据口径不变) 本就有, 默认仍是当前 role。
 
 ### Fixed
+- **rolepage 统计视图: hover 图时画面抖动 (admin 消息 734)** — 根因: 图标题行右侧的读数 `.st-ro` 只有 `min-height`, hover 时文字变长就折行 / 整个换到下一行, 该节标题行变高, 其下所有图被推下去 (实测桌面 scrollHeight 1490→1539→1563), 十字线跟着位移。`.st-ro` 改固定一行高 + `flex:1 1 0` + 省略号 (完整文字放 `title`), hover 前后 `#stats-in` scrollHeight 与各节 rect 不变 (桌面 / 窄屏 playwright 逐点 hover 断言)。
 - **rolepage 统计视图: 图表高度被压扁、挤成一条 (admin 消息 727)** — `#stats-in` 是纵向 flex 且 `min-height:0` 可滚, 子块默认 `flex-shrink:1`, 窗口矮时用量 / 耗时 / 并行 / 停滞各图被压到只剩几十像素; `.st-in > *` 改 `flex-shrink:0`, 图保持自身高度, 不够高时主栏滚动; 图间距 12→14px。
 
 ## [3.0.16] - 2026-12-06

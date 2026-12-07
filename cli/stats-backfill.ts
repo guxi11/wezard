@@ -61,7 +61,7 @@ const scanFile = async (file: string, backend: CliBackend, seen: Set<string>): P
   const calls: CallRow[] = [];
   const turns: TurnRow[] = [];
   let turn: { s: number; last: number } | undefined;
-  const closeTurn = (e: number): void => { if (turn && e > turn.s) turns.push({ k: "t", s: turn.s, e }); turn = undefined; };
+  const closeTurn = (e: number): void => { if (turn && e > turn.s) turns.push({ k: "t", s: turn.s, e, x: sid }); turn = undefined; };
   const takeCalls = (cs: CallRow[]): void => cs.forEach((c) => { if (!seen.has(c.id)) { seen.add(c.id); calls.push(c); } });
   const rl = createInterface({ input: createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
   for await (const raw of rl) {

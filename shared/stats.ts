@@ -34,6 +34,8 @@ export interface TurnRow {
   /** 这一轮的调用数。 */
   n?: number;
   id?: string;
+  /** sessionId 前 8 位: 并行数按「不同会话数」去重的键 (同一会话重叠的轮只算 1); 老行没有 = 每行自成一键 (旧口径)。 */
+  x?: string;
 }
 
 /** 60s 状态采样 (P3): 每个 wizard 此刻落在哪一类。ow = 没在跑、没停在审批卡、名下却有开着的 duty (「欠账闲着」)。 */
@@ -78,7 +80,7 @@ export const parseStatLines = (text: string): StatRow[] =>
 export const dedupeRows = (rows: readonly StatRow[]): StatRow[] => {
   const seen = new Set<string>();
   return rows.filter((r) => {
-    const key = r.k === "c" ? "c" + r.id : r.k === "t" ? `t${r.s}|${r.e}` : r.k === "s" ? `s${r.t}` : `r${r.t}|${r.e}|${r.w ?? ""}|${r.room ?? ""}`;
+    const key = r.k === "c" ? "c" + r.id : r.k === "t" ? `t${r.s}|${r.e}|${r.x ?? ""}` : r.k === "s" ? `s${r.t}` : `r${r.t}|${r.e}|${r.w ?? ""}|${r.room ?? ""}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -240,12 +242,13 @@ const addCall = (b: Buckets, c: CallRow): Buckets => {
   return b;
 };
 
-/** 轮区间扫描线: [lo,hi) 内每个 5 分钟桶的 积分 / 峰值 / 并行数持续时间。 */
+/** 轮区间扫描线: [lo,hi) 内每个 5 分钟桶的 积分 / 峰值 / 并行数持续时间。
+ *  并行数 = 此刻有轮在跑的**不同会话数**: 键 = 轮的 x (sessionId 前 8 位), 同键重叠只算 1; 没有 x 的老行每行自成一键 (旧口径, 不报错)。 */
 const sweepTurns = (turns: readonly TurnRow[], lo: number, hi: number): Buckets => {
-  const clipped = turns.map((t) => ({ s: Math.max(t.s, lo), e: Math.min(t.e, hi) })).filter((t) => t.e > t.s);
-  const events = clipped.flatMap((t) => [{ at: t.s, d: 1 }, { at: t.e, d: -1 }]).sort((a, b) => a.at - b.at || a.d - b.d);
+  const clipped = turns.map((t, i) => ({ s: Math.max(t.s, lo), e: Math.min(t.e, hi), key: t.x ?? `#${i}` })).filter((t) => t.e > t.s);
+  const events = clipped.flatMap((t) => [{ at: t.s, d: 1, key: t.key }, { at: t.e, d: -1, key: t.key }]).sort((a, b) => a.at - b.at || a.d - b.d);
   const out: Buckets = {};
-  let count = 0;
+  const open = new Map<string, number>();
   let at = lo;
   const span = (from: number, to: number, c: number): void => {
     if (c <= 0 || to <= from) return;
@@ -257,8 +260,9 @@ const sweepTurns = (turns: readonly TurnRow[], lo: number, hi: number): Buckets 
     }
   };
   for (const ev of events) {
-    span(at, ev.at, count);
-    count += ev.d;
+    span(at, ev.at, open.size);
+    const n = (open.get(ev.key) ?? 0) + ev.d;
+    if (n > 0) open.set(ev.key, n); else open.delete(ev.key);
     at = ev.at;
   }
   return out;
@@ -307,11 +311,20 @@ export const mergeBuckets = (a: Buckets, b: Buckets): Buckets => {
   return out;
 };
 
+/** 老的实时轮行 (没有 x) 与回填的同一轮 (有 x) 会同时在盘上、起止时刻差几秒 → 并行被算两遍。
+ *  没有 x 的行, 只要有带 x 的行盖住它一半以上, 就当它是那一轮的影子丢掉; 没有回填覆盖的老行照旧计。 */
+const withoutShadowed = (turns: readonly TurnRow[]): TurnRow[] => {
+  const keyed = turns.filter((t) => t.x);
+  if (keyed.length === turns.length || !keyed.length) return [...turns];
+  const covered = (t: TurnRow): boolean => keyed.some((k) => Math.min(k.e, t.e) - Math.max(k.s, t.s) >= (t.e - t.s) / 2);
+  return turns.filter((t) => t.x || !covered(t));
+};
+
 /** 一天 (或任意一段) 的事件行 → 5 分钟桶。轮区间截到 [lo,hi) —— 跨午夜的轮在它结束的那天只算落在这天的部分。 */
 export const foldRows = (rows: readonly StatRow[], lo: number, hi: number): Buckets => {
   const uniq = dedupeRows(rows);
   const calls = uniq.filter((r): r is CallRow => r.k === "c" && r.t >= lo && r.t < hi);
-  const turns = uniq.filter((r): r is TurnRow => r.k === "t");
+  const turns = withoutShadowed(uniq.filter((r): r is TurnRow => r.k === "t"));
   const samples = uniq.filter((r): r is SampleRow => r.k === "s" && r.t >= lo && r.t < hi);
   const events = uniq.filter((r): r is EventRow => r.k === "r" && r.t >= lo && r.t < hi);
   const base = events.reduce<Buckets>(addEvent, samples.reduce<Buckets>(addSample, calls.reduce<Buckets>(addCall, {})));
@@ -353,7 +366,7 @@ export interface StatsView {
   prev: Record<string, ModelTotals>;
   /** <synthetic> (CLI 自己写的 API 报错 / 占位行) 每桶个数。 */
   synthetic: number[];
-  /** 并行: 时间加权平均与峰值 (每桶); 并行数分布 = 各并行数持续的毫秒 (key "9" = ≥9)。 */
+  /** 并行 (= 同时有轮在跑的不同会话 / wizard 数): 时间加权平均与峰值 (每桶); 分布 = 各并行数持续的毫秒 (key "9" = ≥9)。 */
   par: { avg: number[]; max: number[]; dist: Record<string, number> };
   /** 状态采样 (P3): 每格各类 wizard 数的平均 (没有采样的格 = null; 采样行出现之前的历史整段为 null); mem = MemAvailable MB。 */
   states: { wk: (number | null)[]; pk: (number | null)[]; ow: (number | null)[]; id: (number | null)[]; cd: (number | null)[]; mem: (number | null)[] };
