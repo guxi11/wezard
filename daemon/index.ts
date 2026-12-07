@@ -2796,6 +2796,31 @@ const main = async (): Promise<void> => {
       kick: () => void hub.kick(),
       staleMs: () => (cfg.rooms?.watchdog?.staleMin ?? 5) * 60_000,
       intervalMs: () => (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000,
+      // 长回合中途升级 (P1-1): 连续忙且还欠着 duty → 先排一条 trigger 提醒 (泵投递),
+      // 再做 P0-1 的安全判定后 Esc —— 工具在飞 / 审批卡挂着时只排队不打断。
+      longTurnMs: () => (cfg.rooms?.longTurn ?? 60) * 60_000,
+      longTurnNudge: async (uid, rooms) => {
+        const w = roomWizardOf(uid);
+        if (!w) return;
+        const mins = cfg.rooms?.longTurn ?? 60;
+        let wrote = 0;
+        for (const room of rooms) {
+          const s = roomState(room);
+          if (!s) continue;
+          const mine = openDuties(s).filter((d) => holderOf(s, d)?.id === uid && d.kind !== "join-req").map((d) => d.msg);
+          if (!mine.length) continue;
+          const v = hub.append(room, {
+            author: DAEMON, kind: "trigger", origin: "daemon", sys: "long-turn",
+            to: [{ kind: "wizard", id: uid }], re: mine.slice(0, 5),
+            text: "[wezard] 这一轮已经连续跑了 " + mins + " 分钟, 还握着 " + mine.length + " 条 duty: 回一条 progress (chat_reply status:\"progress\") 让提问方知道进展, 不用停手。",
+          }, { budget: Number.MAX_SAFE_INTEGER });
+          if (v.ok) wrote++;
+        }
+        const sid = m.sessionInfo(w.target)?.sessionId;
+        if (m.inFlight(w.target) || (!!sid && listPending().some((p) => p.meta.sessionId === sid))) return; // 真在干活: 不打断
+        const r = await m.interruptPane(w.target);
+        roomLog.info({ target: w.target, uid, rooms: [...rooms], wrote, esc: r.ok }, "room: 长回合中途提醒");
+      },
     });
     roomTurnEnd = (target: string): void => {
       roomWatchdog.touch(target);

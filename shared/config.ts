@@ -476,6 +476,7 @@ export const ConfigSchema = z.object({
       backoff: z.number().min(1).default(2).describe("提醒退避倍数: 同一条 duty 自上一条非 progress 实质行以来, 每催一次只换来 progress, 下一次提醒的间隔 = remindMin × backoff^已催次数 (60→120→240); 1 = 不退避"),
       maxReminds: z.number().int().min(0).default(2).describe("连续催了这么多次仍只换来 progress 后, 不再唤醒处理人, 改在 room 记一次「球可能不在 .X 手里」(非绑定 room 同样转 home 群); 0 = 不设上限"),
     }).default({}).describe("duty 逾期两级提醒 (每次看门狗间隔现读; 不自动 canceled)"),
+    longTurn: z.number().int().min(0).default(60).describe("长回合中途升级 (P1-1): 同一 wizard 连续忙且仍持有未结 duty 超过这么多分钟 → 给它排一条「回一条 progress, 不用停手」的提醒, 并在安全时 (没有在飞工具调用 / 挂起审批卡) 按一次 Esc; 0 = 关。只看这一场连续忙, 轮终清零"),
     replyHint: z.object({
       window: z.number().int().min(0).default(10).describe("唤醒文本里「你要交代: <id> (…)」后面那半句用法提示 (「—— 用 chat_reply({re, text, status}) 交代。」) 的节流窗口, 单位 = 该 wizard 最近成功投递的唤醒批次数 (跨 room 同批算一次): 窗口内它写过任何 chat_reply 就不再附; 批次不足该数 (新 wizard) 或窗口内没写过就附; 0 = 每次都附。id 短形始终保留; 不影响轮终 / Stop hook 的欠账提醒"),
     }).default({}).describe("「你要交代」用法提示节流 (每次唤醒现读)"),

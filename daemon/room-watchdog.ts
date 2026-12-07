@@ -66,6 +66,11 @@ export interface WatchdogDeps {
   staleMs: () => number;
   /** 两次确认要隔的最低扫描间隔 (= 定时器的 intervalSec)。 */
   intervalMs: () => number;
+  /** 长回合中途升级 (P1-1): 同一 target 连续忙且仍持有 open duty 超过这么久就催一句
+   *  「回一条 progress, 不用停手」+ (由实现做 P0-1 安全判定的) 一次 Esc; 0 = 关。 */
+  longTurnMs?: () => number;
+  /** 落提醒 / Esc 的实现 (index.ts 接 hub + MirrorBridge): 每个 target 每场连续忙只调一次。 */
+  longTurnNudge?: (uid: string, rooms: ReadonlySet<string>) => void | Promise<void>;
 }
 
 export const createRoomWatchdog = (deps: WatchdogDeps) => {
@@ -74,6 +79,8 @@ export const createRoomWatchdog = (deps: WatchdogDeps) => {
   const activity = new Map<string, number>();
   /** target → 首次观察到忙的时刻 (汇总行 busyList 的 busyForMs)。 */
   const busySince = new Map<string, number>();
+  /** target → 这一场连续忙已经催过长回合提醒 (任何事件 / 空闲 / 轮终清零)。 */
+  const longTurnDone = new Set<string>();
   /** (A) target → 首次疑似时刻 + 当时判缺失的 pane id。 */
   const suspect = new Map<string, { at: number; pane: string }>();
   /** 重建次数 (REVIVE_MAX 上限) + 试满那一轮是否已 warn; 只在观察到 pane 活着时清零。 */
@@ -83,7 +90,7 @@ export const createRoomWatchdog = (deps: WatchdogDeps) => {
   let stalledAt = 0;         // (D) 停摆 warn 只打一次的哨兵 (0 = 还没打)
   let lastError = "";
   let lastScanAt = 0;        // 最后一次成功扫描时刻 (/status 可见)
-  const touch = (target: string): void => { activity.set(target, now()); busySince.delete(target); suspect.delete(target); };
+  const touch = (target: string): void => { activity.set(target, now()); busySince.delete(target); longTurnDone.delete(target); suspect.delete(target); };
 
   /** 持有未结 duty 的 wizard: uid → 它是成员的 room 集合。 */
   const holders = (): Map<string, Set<string>> => {
@@ -178,10 +185,19 @@ export const createRoomWatchdog = (deps: WatchdogDeps) => {
           busy++;
           const since = busySince.get(w.target) ?? at;
           busySince.set(w.target, since);
-          busyList.push({ name: w.name, uid, busyForMs: at - since, openDuties: [...rooms].reduce((n, room) => {
+          const held = [...rooms].reduce((n, room) => {
             const s = deps.stateOf(room);
             return n + (s ? openDuties(s).filter((d) => holderOf(s, d)?.id === uid).length : 0);
-          }, 0) });
+          }, 0);
+          busyList.push({ name: w.name, uid, busyForMs: at - since, openDuties: held });
+          // 长回合中途升级 (P1-1): 连续忙且仍欠着 duty → 催一句 progress (排进泵) + 一次
+          // (实现在 index.ts 做 P0-1 安全判定后的) Esc。每场连续忙只催一次, 任何事件清零。
+          const longMs = deps.longTurnMs?.() ?? 0;
+          if (longMs > 0 && held > 0 && at - since >= longMs && !longTurnDone.has(w.target)) {
+            longTurnDone.add(w.target);
+            try { await deps.longTurnNudge?.(uid, rooms); }
+            catch (e) { deps.log?.warn({ target: w.target, uid, err: (e as Error).message }, "长回合提醒失败 (下一场再试)"); }
+          }
           continue;
         }
         // pane 活且闲: 当作漏了 turn_end, 只补一次 (touch 重置 stale 窗口)。

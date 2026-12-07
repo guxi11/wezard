@@ -82,6 +82,8 @@ const mkWd = (o: {
   busy?: boolean;
   onIdle?: () => void;
   log?: ReturnType<typeof mkLog>["log"];
+  longTurnMs?: () => number;
+  longTurnNudge?: (uid: string, rooms: ReadonlySet<string>) => void;
 }) => {
   let listCalls = 0;
   const wd = createRoomWatchdog({
@@ -93,6 +95,8 @@ const mkWd = (o: {
     revive: mkRevive(o.store),
     onIdle: o.onIdle ?? (() => {}), kick: () => {},
     staleMs: () => STALE, intervalMs: () => INTERVAL,
+    ...(o.longTurnMs ? { longTurnMs: o.longTurnMs } : {}),
+    ...(o.longTurnNudge ? { longTurnNudge: o.longTurnNudge } : {}),
   });
   return { wd, listCalls: () => listCalls };
 };
@@ -444,6 +448,35 @@ const mkWd = (o: {
   assert.ok(reaped.cold, "⑪ 无 attach 计入汇总的 cold");
   const gone = await run(true);
   assert.ok(gone.n >= 1, "⑪ 仍 attach 却 pane 意外消失: 两次确认后照旧重建");
+}
+
+// ── ⑫ 长回合中途升级 (P1-1): 连续忙且仍欠着 duty 超过 longTurn → 每场连续忙只催一次;
+//     空闲 / 事件清零后新的一场重新催 ──
+{
+  const { store, room } = mk();
+  setupDuty(store, room, W); // W 名下有 1 条 open duty (人问的 ask)
+  const nudges: Array<{ uid: string; rooms: string[] }> = [];
+  const o = {
+    store, wiz: { [W]: { target: "chat:wrG", name: "w", paneId: "%1" } } as Wiz,
+    panes: () => ["%1"], busy: true,
+    longTurnMs: () => 30 * 60_000,
+    longTurnNudge: (u: string, rooms: ReadonlySet<string>) => { nudges.push({ uid: u, rooms: [...rooms] }); },
+  };
+  const { wd } = mkWd(o);
+  await wd.scan();                                  // 基线
+  clock += 6 * 60_000; await wd.scan();             // 首次观察到忙 (busySince = 这一拍)
+  assert.equal(nudges.length, 0, "刚开始忙: 不催");
+  clock += 29 * 60_000; await wd.scan();
+  assert.equal(nudges.length, 0, "连续忙 29 分钟: 还没到 longTurn");
+  clock += 1 * 60_000; await wd.scan();
+  assert.equal(nudges.length, 1, "连续忙满 30 分钟且持有 open duty → 催一次 progress");
+  assert.deepEqual(nudges[0]!.rooms, [room], "带上它持有 duty 的 room");
+  clock += 60 * 60_000; await wd.scan();
+  assert.equal(nudges.length, 1, "同一场连续忙只催一次");
+  o.busy = false; await wd.scan();                  // 闲下来 → touch 清零
+  o.busy = true; clock += 6 * 60_000; await wd.scan();
+  clock += 30 * 60_000; await wd.scan();
+  assert.equal(nudges.length, 2, "新的一场连续忙重新催");
 }
 
 console.log("room-watchdog: parse fixture+分隔符; 基线零动作; 两次确认后重建 pane (duty 不关, 封顶 REVIVE_MAX)/pane 回来不重建; 停摆与恢复; 一次扫描一行; 冷 wizard 与探活无定论不清账");
