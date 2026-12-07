@@ -152,7 +152,7 @@ import type { PlanStore } from "./plans.js";
 import { registerPlanRoutes } from "./plan-http.js";
 import { renderReminder } from "../shared/reminder.js";
 import { busyOf, createHandoffs, handedOff, handingOff, type Pending as PendingHandoff } from "./handoff.js";
-import { coldGateOf, wakeCostOf, decide, occupies, rankCandidates, routeDiagnostics, renderCandidates, tierFor, type RouteRow } from "./route.js";
+import { coldGateOf, wakeCostOf, decide, occupies, rankCandidates, routeDiagnostics, renderCandidates, signalReasons, tierFor, type RouteRow } from "./route.js";
 import { parseWhen, planHasOpenDuty, renderRoomRead, roomKindOf } from "../shared/room-view.js";
 import { memberLabel } from "../shared/room-label.js";
 import { roomFacts, nameTable } from "./room-facts.js";
@@ -3996,7 +3996,7 @@ const main = async (): Promise<void> => {
       const now = Date.now();
       const cands = rankCandidates(task, (b.cwd ?? "").trim() || m.getCwd(self).runningCwd, rows, { now, ttlMs: CACHE_TTL_FALLBACK_SEC * 1000 });
       const decision = decide(task, cands, now, CACHE_TTL_FALLBACK_SEC * 1000, force, tier);
-      json(res, 200, { ok: true, decision: decision.kind, reason: decision.why, tier, diagnostics: routeDiagnostics(task, cands, now, CACHE_TTL_FALLBACK_SEC * 1000, force, tier), text: `${cands.length > limit ? `共 ${cands.length} 个候选, 展示 ${limit} 个; diagnostics 保留全量。\n` : ""}${renderCandidates(task, cands.slice(0, limit), now, CACHE_TTL_FALLBACK_SEC * 1000, homedir(), { tier, force })}` });
+      json(res, 200, { ok: true, decision: decision.kind, reason: decision.why, tier, signals: signalReasons(task, false), diagnostics: routeDiagnostics(task, cands, now, CACHE_TTL_FALLBACK_SEC * 1000, force, tier), text: `${cands.length > limit ? `共 ${cands.length} 个候选, 展示 ${limit} 个; diagnostics 保留全量。\n` : ""}${renderCandidates(task, cands.slice(0, limit), now, CACHE_TTL_FALLBACK_SEC * 1000, homedir(), { tier, force })}` });
     });
 
     // 派活收成一步 (见 route.decide): 查候选 → 过成本门控 → 转给已有的或按档白板 spawn →
@@ -4059,7 +4059,7 @@ const main = async (): Promise<void> => {
       const diagnostics = { ...routeDiagnostics(task, cands, now, ttlMs, force, taskTier), deliveryFallback: "" };
       const shown = cands.map((e) => `${e.row.address || e.row.name}${e.row.busy ? " 忙" : ""}`);
       if (b.dryRun) {
-        json(res, 200, { ok: true, dryRun: true, diagnostics, decision: d.kind, reason: d.why, ...(d.kind === "existing" ? { name: to || (d.kind === "existing" && d.row ? d.row.address || d.row.name : "") } : { tier: taskTier }), ...(shown.length ? { candidates: shown } : {}) });
+        json(res, 200, { ok: true, dryRun: true, diagnostics, signals: signalReasons(task, lead), decision: d.kind, reason: d.why, ...(d.kind === "existing" ? { name: to || (d.kind === "existing" && d.row ? d.row.address || d.row.name : "") } : { tier: taskTier }), ...(shown.length ? { candidates: shown } : {}) });
         return;
       }
       // room? 给了: 在选人 / 生人之前验 room 目标, 不合法直接 4xx, 不生 wizard。
@@ -4107,7 +4107,7 @@ const main = async (): Promise<void> => {
         const t = await deliverTask(name);
         if (lead && t.status === 200) wizards.upsert(r.target, { lead: true,
           leadOf: [...(wizards.get(r.target)?.leadOf ?? []), String(t.body.id)] });
-        json(res, t.status, { ...t.body, diagnostics, decision: "existing", ...dispatchReason(t.status === 200, t.body.reason, d.why), ...(shown.length ? { candidates: shown } : {}) });
+        json(res, t.status, { ...t.body, diagnostics, signals: signalReasons(task, lead), decision: "existing", ...dispatchReason(t.status === 200, t.body.reason, d.why), ...(shown.length ? { candidates: shown } : {}) });
         return;
       }
       const name = (b.name ?? "").toString().trim();
@@ -4127,6 +4127,7 @@ const main = async (): Promise<void> => {
       json(res, t.status, {
         ...t.body,
         decision: "spawn",
+        signals: signalReasons(task, lead),
         ...dispatchReason(t.status === 200, t.body.reason, d.why),
         tier,
         ...(born.body.model ? { model: born.body.model } : {}),

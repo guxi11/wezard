@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Changed
+- **分派判档: 失败半径 + 多文件两个口子, 四问前置写进 charter** — 之前 light 档的误派不在 `tierFor` 代码, 而在 charter「低风险 coding 默认 light」被 host 过度套用 (26 条 light 实现任务 `tierFor` 全部判 standard)。现在 `daemon/route.ts` 的 `tierFor` 增加两类信号: `BLAST_RE` (推送 / 发版 / 合并 / rebase / 迁移 / 版本号 / CHANGELOG / 多仓 / 跨仓 → standard) 与「具名文件 ≥3 → standard」(纯函数 `fileRefs` 去重计数); 并把「只带『重构』一个判断词且有具名文件」的 phased 子任务放回 light 路径 (其余判断词 / 风险 / 全局 / 失败半径仍推回 standard)。新增纯函数 `signalReasons(task, lead)` 返回命中信号, 进 `route` / `delegate` 回包 (dryRun 也带), 让档位可解释、不再黑盒。charter (`daemon/wizard.ts`) 的 host 派活节、lead playbook、通用编排节与 `delegate` / `spawn_wizard` / `clone_wizard` 的 tier 说明统一为四问 (改哪里知道吗 / ≥3 文件吗 / 要 push·发版·合并·迁移吗 / 有能自动跑的验收吗), 四问全过才 light、拿不准 standard; 「保护 lead 注意力 → 另派 light」限定为只读核查; 执行者连败 2 次 / 发现 ≥3 文件 / 要发布时 `chat_reply need` 请示, 派活方用 `set_model` 同会话升档、执行者不自行改档。
+
 ## [3.0.18] - 2026-12-07
 
 ### Fixed

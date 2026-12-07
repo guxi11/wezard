@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { contextMaterials } from "../daemon/peers.js";
-import { commonStems, decide, isSmallTask, occupies, rankCandidates, renderCandidates, tierFor, type RouteRow } from "../daemon/route.js";
+import { commonStems, decide, isSmallTask, occupies, rankCandidates, renderCandidates, signalReasons, tierFor, type RouteRow } from "../daemon/route.js";
 
 const now = 1_000_000;
 const ttlMs = 60_000;
@@ -167,4 +167,15 @@ for (const task of ["看看", "处理一下", "核实路由行为", "查一下�
   assert.equal(tierFor(task, false), "standard", task);
 }
 assert.equal(tierFor("核实文件存在", true), "hard");
+// 失败半径 / 多文件: 即使有具名代码对象也不走 light。
+for (const task of ["修复 daemon/route.ts 并 push 到 origin", "发版 3.0.17 并打 tag", "收口合并冲突后 rebase 到 main", "两个仓库更新依赖并推送", "迁移 daemon/route.ts"]) {
+  assert.equal(tierFor(task, false), "standard", task);
+}
+assert.equal(tierFor("修改 a.ts b.ts c.ts 三处调用", false), "standard", "≥3 具名文件 → standard");
+assert.deepEqual(signalReasons("发版 3.0.17", false), ["失败半径 (推送/发版/合并/迁移/版本号) → standard"]);
+assert.deepEqual(signalReasons("修改 a.ts b.ts c.ts 三处调用", false), ["具名文件 3 个 → standard"]);
+// 具名文件的 phased 重构子任务放回 light; 只要带别的判断词就仍是 standard。
+assert.equal(tierFor("重构 gates.py 去掉工单门", false), "light");
+assert.equal(tierFor("重构 gates.py 的架构", false), "standard");
+assert.ok(signalReasons("重构 gates.py 去掉工单门", false)[0]?.includes("light"));
 console.log("Router routing: guidance, continuity, occupancy, force and task tiers passed");

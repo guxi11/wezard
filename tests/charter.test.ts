@@ -40,7 +40,7 @@ assert.ok(charter.includes("评论回**根帖**"), "charter: 帖子 room 是评�
 
 const codingChapter = chapter(charter, "## 怎么干活: 编排");
 assert.ok(codingChapter.includes("**Coding 默认编排**"));
-for (const fragment of ["范围清楚、低风险", "默认用 light", 'tier:"light"', "不递归派 coder"])
+for (const fragment of ["四问全过才 light", "拿不准 standard", 'tier:"light"', "不递归派 coder"])
   assert.ok(codingChapter.includes(fragment), `coding light-default contract must include ${fragment}`);
 // 回包是 JSON 文本, 不是对象 —— 不写这一句, 模型就会 `d.name` 读到 undefined, 群里写出「已经交给 .undefined」。
 // 派活不复述人的原话 (2026-11-25 人报): 接活者同在这个 room 就只写补充, 要指就写消息 id。

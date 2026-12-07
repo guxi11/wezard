@@ -174,7 +174,7 @@ const handoffSelf = (tool: string, brief: string) =>
 
 const DELEGATE_DESC =
       "派活一步到位: 给 task 或 taskFile+params。产出是一条 chat_ask —— 选中的 wizard 收到一条 duty, 只能用 chat_reply 交代, 没有别的回执通道; 返回实际决定、目标、room 与档位, dryRun 只返回决定与简短理由。lead 只在复杂任务使用。planId 只记录 event 与 plan 的关联，daemon 不会代替 owner 推进 DAG。\n" +
-      "先按验收目标分清独立新活和原任务续篇。独立新活另派不等于强制新生, 允许复用近期实际材料相关、空闲且无职责占用的非 lead; 按本次难度派, 不因同项目、公共 AGENTS.md/CLAUDE.md 或词面重叠塞给已有 lead。自动复用要求实质上下文证据、无 lead/任务占用、成本合适; 其余白板 spawn。难度看所需判断而非句长: 指明函数、接口、文件、按钮等具体对象且范围清楚的低风险 coding 默认 light; 其他常规任务默认 standard; 只有复杂方案判断、疑难升级或安全/并发/架构等高风险审查才显式 hard。\n" +
+      "先按验收目标分清独立新活和原任务续篇。独立新活另派不等于强制新生, 允许复用近期实际材料相关、空闲且无职责占用的非 lead; 按本次难度派, 不因同项目、公共 AGENTS.md/CLAUDE.md 或词面重叠塞给已有 lead。自动复用要求实质上下文证据、无 lead/任务占用、成本合适; 其余白板 spawn。难度看所需判断而非句长。给 light 前先过四问: 改哪里知道吗 / 要动 ≥3 个文件吗 / 要 push·发版·合并·迁移吗 / 有能自动跑的验收吗; 四问全过才 light, 定位、多文件、发布类、靠人验收一律 standard, 拿不准 standard; 只有复杂方案判断、疑难升级或安全/并发/架构等高风险审查才显式 hard。\n" +
       "task 不复述提问者所在 room 里人已经说过的话: 接活者就在那个 room、人的原话它看得到时, 只写人话里没有的补充 (目标 / 验收标准 / 指哪条消息 id); 只有它看不到那条话 (dm / adhoc, 或新生不在那个 room) 才带原话。\n" +
       "你不同意就**显式推翻**: `to` 用于人明确指定或已确认必需的上下文连续性, `spawn:true` 硬要新的, `force:true` 只越过缓存成本门控, 不放宽自动复用的相关性。复杂任务用 `lead:true`: lead 建 plan，按阶段创建执行者并验收；简单任务直接派活、不建 plan。并行改同一仓库的多个执行者要各自的 git worktree: delegate 不能指定目录, 这种活由 lead 建 worktree 后用 `spawn_wizard({cwd, task})` 派 (见其 `cwd`)。回包里的 `name` 是落定的执行者名字。\n" +
       DISPATCH_SAID_DOC + RESULT_IS_JSON_TEXT;
@@ -189,7 +189,7 @@ const DELEGATE_SCHEMA = {
       for: z.string().optional().describe(FOR_DOC),
       name: z.string().optional().describe("可选的新 wizard 短名, 不是已有执行者的地址 (指定已有执行者用 to)。推荐省略或空白，新建时由 daemon 分配全机唯一中性英文名，职责另存; 复用时忽略。"),
       description: z.string().optional().describe("可选的新 wizard 职责, 一句话。省略或空白 = 取 task 摘要; 复用时忽略。"),
-      tier: z.enum(TIERS).optional().describe("本次任务难度及 spawn 档位 (mini / light / standard / hard / ultra)。明确代码对象且范围清楚的低风险 coding 默认 light; 其他常规任务默认 standard; lead 默认 hard。只有复杂方案判断、疑难升级或安全/并发/架构等高风险审查才 hard / ultra。显式 tier 覆盖默认, 按所需判断而非句长选。复用已有 wizard 不会切换它的模型。"),
+      tier: z.enum(TIERS).optional().describe("本次任务难度及 spawn 档位 (mini / light / standard / hard / ultra)。给 light 前先过四问 (改哪里知道吗 / 要动 ≥3 个文件吗 / 要 push·发版·合并·迁移吗 / 有能自动跑的验收吗): 四问全过才 light, 其余 standard, 拿不准 standard; lead 默认 hard。只有复杂方案判断、疑难升级或安全/并发/架构等高风险审查才 hard / ultra。显式 tier 覆盖默认, 按所需判断而非句长选。复用已有 wizard 不会切换它的模型。"),
       to: z.string().optional().describe("显式选定已有 wizard (名字), 绕过自动选人。仅在人明确指定执行者或必需上下文已确认时使用; 不能仅因同项目或已有 lead 在场。原任务续篇用 chat_ask 指回原活。"),
       spawn: z.boolean().optional().describe("推翻默认: 不看候选, 一定白板 spawn。"),
       force: z.boolean().optional().describe("越过冷门控: 缓存冷且 ctx ≥100k 的候选默认不转; 确认这件活真依赖它那段上下文才给 true。"),
@@ -218,7 +218,7 @@ const offspringShape = {
   taskFile: z.string().optional().describe("(第一期不支持, 传了报错) 模板正文请改用 delegate 的 `taskFile`+`params`。"),
   params: z.record(z.string()).optional().describe("(第一期不支持, 传了报错) 同 `taskFile`。"),
   chat: z.string().optional().describe("把它生在另一个聊天里 (wizard_roster 里的 home 聊天名)。省略 = 你自己的聊天, 这是绝大多数情况。"),
-  tier: z.enum(TIERS).optional().describe("按难度选档 (由轻到重), 按 wrc.defaultCli 取 `models.backends.<backend>.tiers` 的 model / effort; mini = 机械一步, light = 有明确代码对象的范围清楚低风险 coding / 跑腿, standard = 其他常规任务, hard = 复杂方案判断、疑难升级或安全/并发/架构等高风险审查, ultra = 架构取舍、疑难排障、关键评审。coding 请显式指定 tier:light; 省略时保持 CLI 默认 (clone 继承来源档位); 显式 model / effort 优先。返回里的 via 说明每项来自显式、档位还是继承。当前各档见宪章或 config_get({path:'models'})。"),
+  tier: z.enum(TIERS).optional().describe("按难度选档 (由轻到重), 按 wrc.defaultCli 取 `models.backends.<backend>.tiers` 的 model / effort; mini = 机械一步, light = 范围清楚的低风险 coding / 跑腿, standard = 其他常规任务, hard = 复杂方案判断、疑难升级或安全/并发/架构等高风险审查, ultra = 架构取舍、疑难排障、关键评审。给 light 前先过四问 (改哪里知道吗 / 要动 ≥3 个文件吗 / 要 push·发版·合并·迁移吗 / 有能自动跑的验收吗): 四问全过才 light, 其余 standard; 省略时保持 CLI 默认 (clone 继承来源档位); 显式 model / effort 优先。返回里的 via 说明每项来自显式、档位还是继承。当前各档见宪章或 config_get({path:'models'})。"),
   model: z.string().optional().describe(MODEL_DOC),
   effort: z.enum(EFFORTS).optional().describe(EFFORT_DOC),
   planId: z.string().optional().describe("若task属于现有plan，指定plan id以关联派活event；plan仍由owner显式更新。"),

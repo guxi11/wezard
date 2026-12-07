@@ -89,7 +89,9 @@ export const termsOf = (text: string): Set<string> => {
 const GUIDANCE = new Set(["agents", "claude", "readme", "contributing", "code_of_conduct", "changelog", "license", "copilot-instructions", "gemini"]);
 const withoutGuidance = (text: string): string => text.replace(/[A-Za-z0-9_][A-Za-z0-9_.\-/]{2,}/g,
   (w) => GUIDANCE.has(stemOf(w).toLowerCase()) ? " " : w);
-const fileRefs = (text: string): string[] => text.match(/(?:\/|\.\/|\.\.\/)?[A-Za-z0-9_][A-Za-z0-9_.\/-]*\.[A-Za-z][A-Za-z0-9]*(?![A-Za-z0-9_.\/-])/g) ?? [];
+export const fileRefs = (text: string): string[] => text.match(/(?:\/|\.\/|\.\.\/)?[A-Za-z0-9_][A-Za-z0-9_.\/-]*\.[A-Za-z][A-Za-z0-9]*(?![A-Za-z0-9_.\/-])/g) ?? [];
+/** 去重后的具名文件数 —— 「要动几个文件」是判档信号, 同一路径提两遍不该算两面。 */
+const distinctRefCount = (text: string): number => new Set(fileRefs(text).map((f) => f.toLowerCase())).size;
 /** 挡自动复用的「任务占用」= 别的 wizard 用 chat_ask / delegate 开给它、还没关的 duty。
  *  人话 (human) 与 join-req 开的不算: 那是 room 的日常, 被叫一声不说明它手上压着别人的活。
  *  常驻 duty (如 lead 对上永不 done 的那条) 照算 —— 持有者是 lead, 本来就另有 lead veto。 */
@@ -394,11 +396,24 @@ const CODE_SYMBOL_RE = /(?<![A-Za-z0-9_])[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*(?![A
 const CODE_CONTEXT_RE = /函数|方法|参数|返回(?:值)?|空字符串|空输入|空值|回调|调用|校验|处理|点击|function|parameter|argument|return|empty (?:string|input)|callback|handler/i;
 const CODING_RISK_RE = /并发|竞态|死锁|安全|权限|认证|授权|隐私|加密|漏洞|支付|扣款|幂等|事务|回滚|迁移|(?<![A-Za-z0-9_])(?:security|concurren(?:cy|t)|race|deadlock|auth(?:entication|orization)?|permissions?|privacy|crypt(?:o|graph)|vulnerabilit(?:y|ies)|exploit|payment|charge|idempotenc\w*|transaction|rollback|migration)(?![A-Za-z0-9_])/i;
 const GLOBAL_SCOPE_RE = /全部|所有|整个|全局|全量|各个模块|跨(?:多个)?模块|跨项目|(?<![A-Za-z0-9_])(?:all|entire|across)(?![A-Za-z0-9_])/i;
-const isCodingTask = (task: string): boolean => !CODING_RISK_RE.test(task)
-  && !COMPLEX_RE.test(withoutGuidance(task))
-  && CODING_RE.test(withoutGuidance(task))
-  && (CODE_TARGET_RE.test(withoutGuidance(task))
-    || (CODE_SYMBOL_RE.test(withoutGuidance(task)) && CODE_CONTEXT_RE.test(withoutGuidance(task))));
+// 失败半径: 出错就落到共享远端 / 版本号 / 别人的仓库的动作。改动再小也不走 light —— 一次错
+// push / 错版本号的代价远超省下的输出成本。(merge.py 这类文件名不算: 要求 merge/push 两侧都不是 . - 或词字符)
+const BLAST_RE = /推送|发布|发版|上线|合并|解决冲突|(?<![A-Za-z0-9_.])conflict(?![A-Za-z0-9_.])|(?<![A-Za-z0-9_.])push(?![A-Za-z0-9_.])|(?<![A-Za-z0-9_.])merge(?![A-Za-z0-9_.])|rebase|迁移|版本号|CHANGELOG|多(?:个)?(?:仓库|repo)s?|跨(?:仓库|repo)/i;
+// COMPLEX_RE 里除「重构」以外的判断词: 命中任一个, 任务就不算机械改写。
+const COMPLEX_JUDGMENT_RE = /架构|疑难|排障|诊断|根因|设计|审查|评审|竞态|死锁|性能|安全|architecture|design|review|debug|diagnos|root cause|race condition|deadlock/i;
+/** 只带「重构」这一个判断词、且点名了文件 —— phased 重构的 2a/3b 这类子任务常长这样, 范围由
+ *  具名文件兜住, 按机械改写处理。另有风险 / 全局 / 失败半径 / 多文件四道门会把它推回 standard。 */
+const isScopedRefactor = (task: string): boolean => {
+  const t = withoutGuidance(task);
+  return /重构|refactor/i.test(t) && !COMPLEX_JUDGMENT_RE.test(t) && fileRefs(t).length > 0;
+};
+const isCodingTask = (task: string): boolean => {
+  const t = withoutGuidance(task);
+  return !CODING_RISK_RE.test(task)
+    && (!COMPLEX_RE.test(t) || isScopedRefactor(task))
+    && CODING_RE.test(t)
+    && (CODE_TARGET_RE.test(t) || (CODE_SYMBOL_RE.test(t) && CODE_CONTEXT_RE.test(t)));
+};
 const smallFor = (task: string, tier?: TierName): boolean => tier ? tier === "mini" || tier === "light" : isSmallTask(task);
 
 /** 证据弱 (没碰过这件活点到的文件; 小活则少于 3 个) 又贵 (冷且 ≥60k, 或热但 ≥150k) → 不划算。 */
@@ -546,9 +561,29 @@ export const decide = (task: string, cands: readonly Evidence[], now: number, tt
   };
 };
 
-/** spawn 时的默认档: 明确简单动作或有可识别代码对象的普通实现 → light; 其余 standard —— 默认不上 hard。
- *  以前按 COMPLEX_RE 把「设计 / 排障 / 审查」这类措辞自动升到 hard, 而这些词在真活里太常见,
- *  于是几乎每个派出去的活都落 opus; 现在 hard / ultra 只由调用方显式给 (`tier:"hard"`),
- *  lead 是唯一的例外 (它本来就是「要判断」的那一档)。 */
-export const tierFor = (task: string, lead: boolean): TierName =>
-  lead ? "hard" : CODING_RISK_RE.test(task) || GLOBAL_SCOPE_RE.test(task) ? "standard" : isSmallTask(task) || isCodingTask(task) ? "light" : "standard";
+/** 为什么判成这一档 —— 命中的信号, 进 delegate 回包 / 单测, 让档位可解释而非黑盒正则。 */
+export const signalReasons = (task: string, lead: boolean): string[] => {
+  if (lead) return ["lead → hard"];
+  const refs = distinctRefCount(task);
+  const blocking = [
+    ...(BLAST_RE.test(task) ? ["失败半径 (推送/发版/合并/迁移/版本号)"] : []),
+    ...(GLOBAL_SCOPE_RE.test(task) ? ["全局范围"] : []),
+    ...(CODING_RISK_RE.test(task) ? ["高风险词 (并发/安全/权限/事务)"] : []),
+    ...(refs >= 3 ? [`具名文件 ${refs} 个`] : []),
+  ];
+  if (blocking.length) return blocking.map((b) => `${b} → standard`);
+  if (isSmallTask(task)) return ["小活 (明确的单点动作) → light"];
+  if (isCodingTask(task)) return [`代码对象明确、文件 ${refs} 个 (<3) → light`];
+  return ["没有可识别的简单动作或代码对象 → standard"];
+};
+
+/** spawn 时的默认档: 明确简单动作、或「具名文件 <3 且有可识别代码对象」的普通实现 → light;
+ *  失败半径 / 全局范围 / 高风险词 / 具名文件 ≥3 → standard; 其余 standard; 默认不上 hard。
+ *  hard / ultra 只由调用方显式给 (`tier:"hard"`), lead 是唯一的例外。显式 tier 仍压过这里。 */
+export const tierFor = (task: string, lead: boolean): TierName => {
+  if (lead) return "hard";
+  if (BLAST_RE.test(task) || GLOBAL_SCOPE_RE.test(task) || CODING_RISK_RE.test(task)) return "standard";
+  if (isSmallTask(task)) return "light";
+  if (isCodingTask(task) && distinctRefCount(task) < 3) return "light";
+  return "standard";
+};
