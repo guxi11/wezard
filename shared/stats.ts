@@ -198,8 +198,8 @@ export const createCallTracker = (who: { s?: string; w?: string } = {}): CallTra
 // ── 5 分钟桶 ─────────────────────────────────────────────────────────
 export const AGG_STEP = 5 * 60_000;
 export const DAY_MS = 86_400_000;
-/** 参与 tok/s 的最小输出: 几个 token 的调用耗时全是排队 + 首字, 除出来的速率没有意义。 */
-export const TPS_MIN_OUT = 20;
+/** 参与 tok/s 的最小输出: 短调用的耗时全由排队 + 首字主导, 除出来的速率被压得没有意义, 只让输出 ≥300 tok 的调用进 tok/s 直方图。 */
+export const TPS_MIN_OUT = 300;
 export const SYNTHETIC = "<synthetic>";
 
 export interface ModelBucket {

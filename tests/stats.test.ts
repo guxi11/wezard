@@ -80,7 +80,7 @@ const turn = (s: number, e: number): TurnRow => ({ k: "t", s, e });
 {
   const rows: StatRow[] = [
     call({ id: "1", t: T0 + 60_000, o: 1000, d: 10_000 }),               // 100 tok/s
-    call({ id: "2", t: T0 + 120_000, o: 10, d: 2000 }),                   // 输出 <20: 不进 tok/s, 进耗时
+    call({ id: "2", t: T0 + 120_000, o: 299, d: 2000 }),                  // 输出 <300: 不进 tok/s, 进耗时
     call({ id: "3", t: T0 + AGG_STEP + 1, m: "sonnet", o: 500, d: 5000 }),
     call({ id: "4", t: T0 + AGG_STEP + 2, m: "<synthetic>", o: 0, d: 3000 }),
     call({ id: "5", t: T0 + 30_000, d: undefined, f: undefined, o: 7 }),  // 没起点: 只计 token
@@ -91,9 +91,9 @@ const turn = (s: number, e: number): TurnRow => ({ k: "t", s, e });
   const b = foldRows(rows, T0, T0 + 86_400_000);
   const k0 = String(T0 / AGG_STEP);
   assert.equal(b[k0]!.m.opus!.n, 3, "同桶同模型的调用合在一起");
-  assert.equal(b[k0]!.m.opus!.o, 1017, "输出 token 求和 (含没起点的那条)");
+  assert.equal(b[k0]!.m.opus!.o, 1306, "输出 token 求和 (含没起点的那条)");
   assert.equal(histCount(b[k0]!.m.opus!.dh), 2, "没起点的不进耗时直方图");
-  assert.equal(histCount(b[k0]!.m.opus!.th), 1, "输出 <20 的不进 tok/s");
+  assert.equal(histCount(b[k0]!.m.opus!.th), 1, "输出 <300 的不进 tok/s");
   assert.equal(b[k0]!.pm, 60_000, "跨桶的轮: 第一个桶只算落在里面的 1 分钟");
   assert.equal(b[String(T0 / AGG_STEP + 1)]!.pm, 5 * 60_000 + 2 * 60_000, "中间桶: 5 分钟 + 第二个轮的 2 分钟 = 7 轮·分");
   assert.equal(b[String(T0 / AGG_STEP + 1)]!.px, 2, "峰值并行 2");
@@ -107,7 +107,7 @@ const turn = (s: number, e: number): TurnRow => ({ k: "t", s, e });
   assert.equal(v.from, T0 + 6 * 3600_000 - 72 * AGG_STEP);
   assert.deepEqual(v.models, ["opus", "sonnet"], "按调用数排序, <synthetic> 不进模型列表");
   assert.equal(v.totals.opus!.calls, 3);
-  assert.equal(v.totals.opus!.out, 1017);
+  assert.equal(v.totals.opus!.out, 1306);
   assert.equal(v.totals.sonnet!.out, 500);
   assert.equal(v.totals.opus!.hit, Math.round((3000 / (30 + 3000)) * 1000) / 1000, "缓存命中 = cr / (in + cr + cw)");
   assert.ok(Math.abs(v.totals.opus!.tps50! - 100) / 100 < 0.1, `tok/s p50 ≈ 100: ${v.totals.opus!.tps50}`);
@@ -120,7 +120,7 @@ const turn = (s: number, e: number): TurnRow => ({ k: "t", s, e });
   assert.equal(v.par.dist["1"], 5 * 60_000, "并行 1 持续: 1 + (5-2) + 1 分钟");
   // 合并无损: 把 5 分钟桶并成 30 分钟再读, 合计不变
   const v30 = buildView(b, "7d", T0 + 86_400_000);
-  assert.equal(v30.totals.opus!.out, 1017);
+  assert.equal(v30.totals.opus!.out, 1306);
   assert.equal(v30.step, 30 * 60_000);
   // mergeBuckets 是纯的: 不改入参
   const snap = JSON.stringify(b);

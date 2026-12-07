@@ -46,7 +46,7 @@
 - 每行 `timestamp` (CLI 本机时钟, 毫秒); assistant 行带 `message.id` / `model` / `usage` / `requestId`; 一次 API 响应拆成多行, 共享 `message.id` (store 已按它去重, `usageMsgIds`)。
 - `system.subtype = turn_duration` 行带 `durationMs` (7 天 2068 行)。
 - 全机 1.5GB, 本工作区 162 个文件, 最早 11-20。`~/.claude/settings.json` 没设 `cleanupPeriodDays`; CLI 自己多久清一次 **没查证**, 回填要趁早。
-- 调用耗时的定义: `上一行 (user / tool_result) 的时刻 → 该 message.id 最后一行的时刻`。它是 **排队 + 首字 + 生成** 的合计, 含 thinking; 拿不到纯 TTFT。「首块耗时」(到第一条 assistant 行) 可作 TTFT 的上界。tok/s = `output_tokens / 耗时`。
+- 调用耗时的定义: `上一行 (user / tool_result) 的时刻 → 该 message.id 最后一行的时刻`。它是 **排队 + 首字 + 生成** 的合计, 含 thinking; 拿不到纯 TTFT。「首块耗时」(到第一条 assistant 行) 可作 TTFT 的上界。tok/s = `output_tokens / 耗时`, 只统计输出 ≥ 300 tok 的调用 (`TPS_MIN_OUT`) —— 短调用的耗时全由排队 + 首字主导, 速率被压得没有意义。
 - 坑: clone 的 transcript 以父会话的历史开头 (codebuddy 是字节拷贝), 回填必须按 `message.id` 全局去重; 实时路径不受影响 (mirror 本来就丢 `bornAt` 之前的轮)。subagent 在 `<sid>/subagents/agent-*.jsonl`, 记在父 wizard 名下并打标。codex 的 rollout 格式不同 (`shared/codex.ts`), 一期只给轮粒度。
 
 ### 1.3 room 账本 (`<stateDir>/rooms/*.jsonl`, 402 个文件, 11.6MB) [测]
