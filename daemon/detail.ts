@@ -276,7 +276,7 @@ const statsOnClose = (r: DetailRecord | undefined): void => {
   if (r?.kind !== "turn" || r.closed) return;
   if (r.sessionId) flushStatsSession(r.sessionId);
   if (r.agent) return; // 子 agent 的轮挂在父会话上, 不单独算并行
-  recordStatsTurn({ s: r.createdAt, e: Date.now(), ...(r.target ? { w: r.target } : {}), ...(r.model ? { m: r.model } : {}), ...(r.usage ? { n: r.usage.calls } : {}), id: r.id });
+  recordStatsTurn({ s: r.createdAt, e: Date.now(), ...(r.target ? { w: r.target } : {}), ...(r.model ? { m: r.model } : {}), ...(r.usage ? { n: r.usage.calls } : {}), ...(r.sessionId ? { x: r.sessionId.slice(0, 8) } : {}), id: r.id });
 };
 
 export const recordTurnClose = (id: string): void => {

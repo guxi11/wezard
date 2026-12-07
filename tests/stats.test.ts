@@ -102,6 +102,17 @@ const turn = (s: number, e: number): TurnRow => ({ k: "t", s, e });
   const cut = foldRows([turn(T0 - 60_000, T0 + 60_000)], T0, T0 + 86_400_000);
   assert.equal(cut[k0]!.pm, 60_000, "跨午夜的轮按天截断");
 
+  // 并行 = 不同会话数: 同一会话 (x 相同) 重叠的两个轮只算 1; 不同会话照加; 无 x 的老行各算各的 (旧口径)
+  const sess = (x: string, s: number, e: number): TurnRow => ({ k: "t", s, e, x });
+  const par = foldRows([sess("aaaaaaaa", T0, T0 + 4 * 60_000), sess("aaaaaaaa", T0 + 60_000, T0 + 3 * 60_000), sess("bbbbbbbb", T0 + 2 * 60_000, T0 + 3 * 60_000)], T0, T0 + 86_400_000)[String(T0 / AGG_STEP)]!;
+  assert.equal(par.px, 2, "同一会话两个重叠轮只算 1, 加上另一会话 = 峰值 2 (不是 3)");
+  assert.equal(par.pd["1"], 3 * 60_000, "只有 a 在跑: [0,2) + [3,4) 共 3 分钟 (a 的重叠段仍是 1)");
+  assert.equal(par.pd["2"], 60_000, "a 与 b 同时: [2,3) 1 分钟");
+  assert.equal(foldRows([turn(T0, T0 + 120_000), turn(T0 + 60_000, T0 + 180_000)], T0, T0 + 86_400_000)[String(T0 / AGG_STEP)]!.px, 2, "老行 (没有 x) 降级到旧口径: 重叠的两行算 2");
+  const shadow = foldRows([sess("aaaaaaaa", T0, T0 + 120_000), turn(T0 + 3_000, T0 + 121_000)], T0, T0 + 86_400_000)[String(T0 / AGG_STEP)]!;
+  assert.equal(shadow.px, 1, "没有 x 的老实时行被同一轮的回填行盖住过半 → 当影子丢掉, 不算成并行 2");
+  assert.equal(dedupeRows([sess("aaaaaaaa", 1, 2), sess("bbbbbbbb", 1, 2)]).length, 2, "同 (s,e) 不同会话的轮不互相去重");
+
   const v = buildView(b, "6h", T0 + 6 * 3600_000);
   assert.equal(v.n, 72, "6h / 5 分钟 = 72 格");
   assert.equal(v.from, T0 + 6 * 3600_000 - 72 * AGG_STEP);
