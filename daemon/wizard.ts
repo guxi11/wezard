@@ -1189,7 +1189,10 @@ export const renderCharter = (a: CharterArgs): string => {
   parts.push(
     // L0: 每个工具一行「何时用」。参数与边界在工具描述 (L1) 里 —— 那份在 Claude Code
     // 上是 deferred 的, 只有这里保证常驻, 所以这里讲选择, 不复述机制。
-    "## 我能做什么 (MCP `wezard`; 参数细节看工具描述)",
+    "## 我能做什么 (MCP `wezard`; 工具全名 `mcp__wezard__<名字>`, 参数细节看工具描述)",
+    // 工具面是延迟加载的: 注册一直在, 但 schema 常常要 ToolSearch 才出来 (12-07 WendyQuincy0
+    // 整个 pane 0 次工具调用, 改用 curl 手写 /mcp)。这一行是兜底, 不要删。
+    "看不到某个工具时先 `ToolSearch` 搜 `mcp__wezard__<名字>` 再调 (schema 是延迟加载的); **不要用 curl 直接 POST /mcp 绕过工具面**。",
     bullet([
       "`wizard_roster` 找人: 谁在、在哪、忙不忙 (带条件收窄, 别拉全表)",
       "`delegate` 派一件活: daemon 选人并投成 chat_ask · `route_candidates` 只看证据",

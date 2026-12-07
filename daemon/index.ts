@@ -536,7 +536,10 @@ const main = async (): Promise<void> => {
   };
   // 进程内 MCP: 同一个工具面 (mcp/tools.ts) 挂到 loopback 上, 每个请求一个 server+transport,
   // 身份从 x-wezard-pane / x-wezard-session 进 ALS —— 不读 env, daemon 只有一份 env。
-  registerMcpHttp(http, { tokenOk, log: log.child({ mod: "mcp-http" }) });
+  // onToolsListMissing: initialize 后 30s 没见 tools/list → 在它会话的下一次注入挂一行提示
+  // (实现挂在下面 notices 就绪之后, 这里只留钩子)。
+  let mcpToolGap: ((ident: { sessionId?: string; tmuxPane?: string }) => void) | undefined;
+  registerMcpHttp(http, { tokenOk, log: log.child({ mod: "mcp-http" }), onToolsListMissing: (ident) => mcpToolGap?.(ident) });
   const guarded = (h: Handler): Handler => async (req, res, url, ctx) => {
     if (tokenOk(req)) return h(req, res, url, ctx);
     json(res, 403, { ok: false, reason: `这条路由要出示 ${DAEMON_TOKEN_FILE} 里的口令 (header ${DAEMON_TOKEN_HEADER}); 正在跑的 wizard 若是旧版 MCP 进程, 重开会话即可` });
@@ -3363,6 +3366,17 @@ const main = async (): Promise<void> => {
       seen: createSeenRing(loadJsonMap<SeenRow>(cfg.wrc.mirror.noticeSeenFile, gcSeen), (t) => m.sessionInfo(t)?.sessionId ?? ""),
       cwdOf: (t) => ((c) => c.runningCwd || c.defaultCwd)(m.getCwd(t)),
     }));
+    // MCP 发现兜底 (P0-3): 工具是注册好的, 只是 CLI 侧延迟加载 —— 没有 tools/list 的会话
+    // 下一次注入带一行「工具全名 / ToolSearch」。target 按 pane / 会话反查 (一次线性扫, 罕见事件)。
+    mcpToolGap = (ident) => {
+      const target = wizards.all().flatMap((w) => {
+        const i = m.sessionInfo(w.target);
+        const hit = !!i && ((!!ident.tmuxPane && i.tmuxPane === ident.tmuxPane) || (!!ident.sessionId && i.sessionId === ident.sessionId));
+        return hit ? [w.target] : [];
+      })[0];
+      if (!target) return;
+      notices.post([target], "你的 MCP 工具面没被发现 (initialize 后 30s 没有 tools/list): 工具全名是 `mcp__wezard__<名字>`, 先 ToolSearch 搜它再调 —— 不要用 curl 直接 POST /mcp。");
+    };
     /** `who` = 这次变动的当事人 (见 hears): 不给 = 聊天自己的事 (改名), 全群都听。 */
     // 听众只在主角那个聊天里。
     const postRoster = (base: string, except: readonly string[], n: Notice, who?: Subject): void =>

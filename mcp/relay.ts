@@ -62,6 +62,8 @@ const post = (payload: string): Promise<Reply> =>
           "content-length": String(Buffer.byteLength(payload)),
           // 现读: daemon 可能在本进程起来之后才生成口令。
           [DAEMON_TOKEN_HEADER]: readDaemonToken(),
+          // 自报身份: daemon 对不带这个头的 tools/call 记 warn —— 那是在绕开工具面手写 /mcp。
+          "x-wezard-relay": "1",
           ...identityHeaders(),
         },
       },

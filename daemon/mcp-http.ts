@@ -23,6 +23,12 @@ import { json, readBody, type Handler, type HttpServer } from "./http.js";
 
 const PANE_HEADER = "x-wezard-pane";
 const SESSION_HEADER = "x-wezard-session";
+/** relay 自报头: 有这个头 = 来自 mcp/relay.ts。没有它的 tools/call 是绕开工具面的原始请求
+ *  (WendyQuincy0 12-07: 手写 curl POST /mcp 五次) —— 记一条 warn, 当场就能发现。 */
+const RELAY_HEADER = "x-wezard-relay";
+/** initialize 之后多久还没见过 tools/list 就判「这个会话的工具面没被发现」。CLI 的 MCP 工具面是
+ *  延迟加载的 (Claude Code 走 ToolSearch), 但注册本身一直在; 看不见是发现层的问题, 不是配置。 */
+const DISCOVERY_GRACE_MS = Number(process.env.WEZARD_MCP_DISCOVERY_MS) || 30_000;
 
 // Mirrors the stdio side's env reading: an empty value or a template that never
 // got expanded (`${WEZARD_PANE}` left verbatim in a config) is no identity at all.
@@ -43,7 +49,36 @@ const identityOf = (req: IncomingMessage): { sessionId?: string; tmuxPane?: stri
 type Rpc = { method?: string; params?: { name?: unknown } };
 const rpcOf = (body: unknown): Rpc[] => (Array.isArray(body) ? body : [body]).filter((m): m is Rpc => !!m && typeof m === "object");
 
-const handlePost = (log: Logger, tokenOk: (req: IncomingMessage) => boolean): Handler => async (req, res) => {
+/** 一个 pane / 会话的发现状态 (跨请求; 进程生命周期)。键 = pane id (会话 /clear 会换
+ *  sessionId, pane 不变), 没有 pane 时退回 sessionId。 */
+type Ident = { sessionId?: string; tmuxPane?: string };
+const discovery = new Map<string, { at: number; listed: boolean }>();
+const identKey = (ident: Ident): string => ident.tmuxPane || ident.sessionId || "";
+
+const markDiscovered = (ident: Ident): void => {
+  const rec = discovery.get(identKey(ident));
+  if (rec) rec.listed = true;
+};
+
+/** initialize 见了就起表; 到点还没见过 tools/list / tools/call 就 warn + 回调 (挂一行提示到它
+ *  下一次注入)。同一个 pane 只判一次。 */
+const armDiscovery = (ident: Ident, log: Logger, onMissing?: (ident: Ident) => void): void => {
+  const key = identKey(ident);
+  if (!key || discovery.has(key)) return;
+  const now = Date.now();
+  for (const [k, rec] of discovery) if (now - rec.at > 24 * 3600_000) discovery.delete(k); // 只留一天, 表不涨飞
+  const rec = { at: now, listed: false };
+  discovery.set(key, rec);
+  const timer = setTimeout(() => {
+    if (rec.listed || discovery.get(key) !== rec) return;
+    log.warn({ pane: ident.tmuxPane, session: ident.sessionId, graceMs: DISCOVERY_GRACE_MS },
+      "mcp: initialize 后没有 tools/list —— 这个会话的 MCP 工具面可能没被发现 (模型改用 curl /mcp 绕过)");
+    try { onMissing?.(ident); } catch { /* 提示投不进去不影响 MCP */ }
+  }, DISCOVERY_GRACE_MS);
+  timer.unref?.();
+};
+
+const handlePost = (log: Logger, tokenOk: (req: IncomingMessage) => boolean, onToolsListMissing?: (ident: Ident) => void): Handler => async (req, res) => {
   if (!tokenOk(req)) {
     json(res, 403, {
       ok: false,
@@ -55,6 +90,7 @@ const handlePost = (log: Logger, tokenOk: (req: IncomingMessage) => boolean): Ha
   const body = await readBody(req);
   const ident = identityOf(req);
   const rpcs = rpcOf(body);
+  const viaRelay = !!headerOf(req, RELAY_HEADER);
   const server = createWezardServer();
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   // 请求结束就收掉这一对: 不关的话每个请求都留一个 transport + 一份注册表。
@@ -73,6 +109,11 @@ const handlePost = (log: Logger, tokenOk: (req: IncomingMessage) => boolean): Ha
     for (const rpc of rpcs) {
       const tool = rpc.params && typeof rpc.params.name === "string" ? rpc.params.name : undefined;
       if (tool && rpc.method === "tools/call") toolLatency.record(tool, fields.ms);
+      if (rpc.method === "initialize") armDiscovery(ident, log, onToolsListMissing);
+      if (rpc.method === "tools/list" || rpc.method === "tools/call") markDiscovered(ident);
+      if (rpc.method === "tools/call" && !viaRelay) {
+        log.warn({ tool, ...fields }, "mcp: tools/call 不带 x-wezard-relay —— 绕开了 relay 的工具面 (多半是手写 curl / 自建 MCP 客户端)");
+      }
       if (rpc.method === "initialize" || rpc.method === "tools/call") log.info({ method: rpc.method, ...(tool ? { tool } : {}), ...fields }, "mcp http");
       else log.debug({ method: rpc.method, ...fields }, "mcp http");
     }
@@ -91,8 +132,8 @@ const notAllowed = (tokenOk: (req: IncomingMessage) => boolean): Handler => asyn
   json(res, 405, { ok: false, reason: "stateless MCP endpoint: only POST /mcp is served (no SSE stream, no sessions)" });
 };
 
-export const registerMcpHttp = (http: HttpServer, opts: { tokenOk: (req: IncomingMessage) => boolean; log: Logger }): void => {
-  const post = handlePost(opts.log, opts.tokenOk);
+export const registerMcpHttp = (http: HttpServer, opts: { tokenOk: (req: IncomingMessage) => boolean; log: Logger; onToolsListMissing?: (ident: { sessionId?: string; tmuxPane?: string }) => void }): void => {
+  const post = handlePost(opts.log, opts.tokenOk, opts.onToolsListMissing);
   http.register("POST /mcp", post);
   http.register("GET /mcp", notAllowed(opts.tokenOk));
   http.register("DELETE /mcp", notAllowed(opts.tokenOk));
