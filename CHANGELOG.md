@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.0.17] - 2026-12-07
+
 ### Added
 - **rolepage 关系图: 工作刚结束的 wizard 节点 3 分钟渐隐 (admin 消息 720)** — busy→idle 之后节点从醒目橙色线性渐变回空闲色, 3 分钟后回到常态; 图例加「刚结束」。结束时刻取名册 `lastTs` (空闲时即那一轮收口), 所以页面重载 / 晚开页按已过多久补算剩余 fade, 不重播满程。纯 CSS animation (`rvfade` + 负 `animation-delay`), 不给节点挂 JS 定时器, 过期的 class 由世界视图 6s 一拍的重画顺带摘掉; 只认有注册表事实的节点。
 - **rolepage 统计视图 (P1 落盘 + 回填 / P2 路由 + 前三张图; 设计 `docs/evolve/rolepage-stats-view.md`, 需求 admin 消息 708 / 711)** — 看「模型什么时候变慢」「并行开多少合适」。侧栏标题行新增 **📈 统计** (URL `#stats` 可分享): 一张按模型的数字表 (调用数 / 输出 tok / 总 tok 含缓存 / 缓存命中 / 耗时 p50·p90 及相对上一个同长窗口的涨跌 / tok/s p50·p10) + 三张共用时间轴、鼠标十字线联动的图, 窗口 6h / 24h / 7d / 30d 可切 (步长 5 分钟 / 5 分钟 / 30 分钟 / 2 小时):
@@ -24,6 +26,7 @@
   - 测试: `tests/stats-events.test.ts` (sys 行 → 事件主语、叫醒延迟、采样分类 / meminfo、采样 / 事件进视图、泳道)。
 
 ### Changed
+- **rolepage 统计视图 tok/s 只统计输出 ≥300 tok 的调用** — 最小输出阈值 20 → 300 (`TPS_MIN_OUT`, `shared/stats.ts`)。短调用耗时几乎全由排队 + 首字主导, 除出来的速率没有意义, 也让 tok/s p50 / p10 被拉低; 表头说明与设计稿改同一口径。
 - **rolepage 统计视图「并行」改按 wizard 数计 (admin 消息 737)** — 口径 = 同一时刻有轮在跑的**不同会话数** (sessionId 前 8 位去重, 同一会话重叠的轮 / subagent 只算 1), 不再是「同时在跑的轮数」。`TurnRow` 新增可选 `x` (实时 `daemon/detail.ts` 收口时带 `sessionId`, 回填 `cli/stats-backfill.ts` 带 transcript 的 sid); 读侧对没有 `x` 的老行降级到旧口径不报错, 且老实时行若被同一轮的回填行盖住过半就当影子丢掉 (否则回填 + 实时会把同一轮算两遍); `.agg.json` 版本 1→2 使旧缓存重算。标题 / 摘要 / 图例改为「并行 wizard 数」。本机 24h: 旧口径 峰值 7 / 均值 0.26 → 新口径 峰值 5 / 均值 0.16。已重跑 `cli/stats-backfill.ts` 使 11-18 起的历史口径一致。测试 `tests/stats.test.ts` 补 3 例 (同会话重叠只算 1 / 老行降级 / 影子行)。
 - **rolepage 看板的时间范围跟随左栏时间窗 (admin 消息 720)** — 去掉看板自带的 今天 / 7 天 / 30 天 / 自定义 (及 `wezard.role.boardRange` 本地存储), 改用左栏标题行 ⏱ 下拉选的窗 (1h … 2d / 全部 = 不设下界), 换窗立即重取; 看板头只留一枚只读的「⏱ 2d (跟随左栏)」。「仅当前 role / 全部」切换 (`全部` = 全部 room 的账, 走 `/api/duties` 不带 `who`, svr 转发与票据口径不变) 本就有, 默认仍是当前 role。
 
@@ -1790,7 +1793,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.16...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.17...HEAD
+[3.0.17]: https://github.com/guxi11/wezard/compare/v3.0.16...v3.0.17
 [3.0.16]: https://github.com/guxi11/wezard/compare/v3.0.15...v3.0.16
 [3.0.15]: https://github.com/guxi11/wezard/compare/v3.0.14...v3.0.15
 [3.0.14]: https://github.com/guxi11/wezard/compare/v3.0.13...v3.0.14
