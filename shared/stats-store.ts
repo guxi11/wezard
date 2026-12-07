@@ -38,12 +38,12 @@ const sigOf = (dir: string, day: string): string =>
 export const readDayRows = (dir: string, day: string): StatRow[] =>
   rawFiles(dir, day).flatMap((f) => { try { return parseStatLines(readFileSync(f, "utf8")); } catch { return []; } });
 
-interface AggFile { v: 1; sig: string; b: Buckets }
+interface AggFile { v: 2; sig: string; b: Buckets }
 
 const readAgg = (dir: string, day: string): AggFile | undefined => {
   try {
     const j = JSON.parse(readFileSync(join(dir, day + ".agg.json"), "utf8")) as AggFile;
-    return j && j.v === 1 && j.b && typeof j.b === "object" ? j : undefined;
+    return j && j.v === 2 && j.b && typeof j.b === "object" ? j : undefined;
   } catch { return undefined; }
 };
 
@@ -61,7 +61,7 @@ export const dayBuckets = (dir: string, day: string, now: number): Buckets => {
   if (past) {
     try {
       const tmp = join(dir, `${day}.agg.json.${process.pid}.tmp`);
-      writeFileSync(tmp, JSON.stringify({ v: 1, sig, b } satisfies AggFile));
+      writeFileSync(tmp, JSON.stringify({ v: 2, sig, b } satisfies AggFile));
       renameSync(tmp, join(dir, day + ".agg.json"));
     } catch { /* 下次再算 */ }
   }
