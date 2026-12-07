@@ -19,11 +19,15 @@ const pasted: Array<{ target: string; text: string }> = [];
 const mirrored: Array<{ row: MsgRow; cover?: string }> = [];
 const escs: string[] = [];
 let busy = new Set<string>();
+let keepBusyAfterEsc = false;
 // 有活 pane 的 target; 不在 = 冷 (reload 后没重挂 / pane 已死)
 let livePanes = new Set<string>(["chat:wrG", "chat:wrG#b"]);
 let next: PasteResult = "ok";
 let nowMs = 10_000;
 const activeMs = new Map<string, number>();
+// P0-1: 判忙升级前的「真在干活」判据 (测里直接控制)
+const inFlightTargets = new Set<string>();
+const inApprovalTargets = new Set<string>();
 const hub = createRoomHub({
   store, now: () => nowMs,
   wizardOf: (u) => wiz[u],
@@ -33,7 +37,9 @@ const hub = createRoomHub({
   live: async (t) => livePanes.has(t),
   idle: async (t) => !busy.has(t),
   activeAt: (t) => activeMs.get(t) ?? 0,
-  interrupt: async (t) => { escs.push(t); busy.delete(t); },
+  inFlight: (t) => inFlightTargets.has(t),
+  inApproval: (t) => inApprovalTargets.has(t),
+  interrupt: async (t) => { escs.push(t); if (!keepBusyAfterEsc) busy.delete(t); },
   paste: async (target, text) => { pasted.push({ target, text }); return next; },
 });
 const room = "chat:wrG";
@@ -368,6 +374,70 @@ const settle = () => hub.pump();
   assert.ok(store.get(roomB)!.msgs.some((m) => m.kind === "system" && /判忙已/.test(m.text ?? "")), "先写告警行");
   activeMs.delete("chat:wrG#b");
   busy = new Set();
+  nowMs = 10_000;
+}
+// P0-1: 判忙升级前的在飞判据 —— transcript 冻结但悬着 tool_use (长工具调用执行中) / 挂着审批卡
+// (在等人点) 都不算卡死, 不告警不 Esc; 两者都空才升级。升级后同一 uid 的 Esc 间隔指数退避
+// 5 → 10 → 20 → 40 分钟 (投递成功才清零)。
+{
+  const roomC = "chat:wrC";
+  store.ensure(roomC, { at: 1, kind: "wecom-group", by: DAEMON });
+  hub.write(roomC, [
+    { op: "join", at: 1, room: roomC, who: { kind: "wizard", id: A }, ord: 1, via: "founder", by: DAEMON },
+    { op: "join", at: 2, room: roomC, who: { kind: "wizard", id: B }, ord: 2, via: "spawn", by: { kind: "wizard", id: A } },
+  ]);
+  await hub.onIdle(B);
+  const n0 = pasted.length, e0 = escs.length;
+  const sysCount = (): number => store.get(roomC)!.msgs.filter((m) => m.kind === "system").length;
+  nowMs = 1_000_000;
+  activeMs.set("chat:wrG#b", 900_000); // transcript 冻在判忙起点之前: 只看 activeAt 就是卡死
+  busy = new Set(["chat:wrG#b"]);
+  hub.append(roomC, { author: { kind: "wizard", id: A }, kind: "ask", origin: "tool", to: [{ kind: "wizard", id: B }], text: "长工具" });
+  await settle();
+  inFlightTargets.add("chat:wrG#b");
+  nowMs += 20 * 60_000; // 远超 5 分钟
+  await settle();
+  assert.equal(escs.length, e0, "悬着 tool_use (长工具调用在跑) → 不 Esc");
+  assert.equal(pasted.length, n0, "也不投");
+  assert.equal(sysCount(), 0, "不写判忙告警行");
+  inFlightTargets.delete("chat:wrG#b");
+  inApprovalTargets.add("chat:wrG#b");
+  await settle();
+  assert.equal(escs.length, e0, "挂着审批卡 (等人在点) → 不 Esc");
+  inApprovalTargets.delete("chat:wrG#b");
+  // 两者都空 → 升级 (Esc 了但贴不进去: paste 失败, 这一场卡忙没结束)
+  keepBusyAfterEsc = true;
+  next = "failed";
+  await settle();
+  assert.equal(escs.length, e0 + 1, "真卡住 (无在飞调用 / 无审批卡) → Esc");
+  assert.ok(store.get(roomC)!.msgs.some((m) => m.kind === "system" && /判忙已/.test(m.text ?? "")), "告警行");
+  const escsAt = (): number => escs.length;
+  nowMs += 5 * 60_000;
+  await settle();
+  assert.equal(escsAt(), e0 + 1, "第 2 次 Esc 退避到 10 分钟: 5 分钟时不打断");
+  nowMs += 5 * 60_000 + 1;
+  await settle();
+  assert.equal(escsAt(), e0 + 2, "10 分钟到 → 再 Esc");
+  nowMs += 10 * 60_000;
+  await settle();
+  assert.equal(escsAt(), e0 + 2, "第 3 次 Esc 退避到 20 分钟");
+  nowMs += 10 * 60_000 + 1;
+  await settle();
+  assert.equal(escsAt(), e0 + 3, "20 分钟到 → 再 Esc");
+  nowMs += 20 * 60_000;
+  await settle();
+  assert.equal(escsAt(), e0 + 3, "第 4 次 Esc 退避到 40 分钟 (上限)");
+  nowMs += 20 * 60_000 + 1;
+  await settle();
+  assert.equal(escsAt(), e0 + 4, "40 分钟到 → 再 Esc");
+  // 投递成功 = 这一场卡忙结束: 退避计数清零, 下次重新从 5 分钟起算
+  next = "ok";
+  keepBusyAfterEsc = false;
+  busy = new Set();
+  await settle();
+  assert.ok(pasted.length >= n0 + 1);
+  assert.ok(pasted.at(-1)!.text.includes("长工具"), "终于投进去");
+  activeMs.delete("chat:wrG#b");
   nowMs = 10_000;
 }
 // 重开 store (模拟 reload): 账本状态一致

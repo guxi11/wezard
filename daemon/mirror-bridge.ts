@@ -2921,6 +2921,9 @@ export interface MirrorBridge {
   paneAliveFor: (target: string) => Promise<boolean>;
   /** 此刻停在审批卡 / 本地弹窗上 (注册表说闲、transcript 悬着工具调用)。认不得的后端 = false。 */
   parkedNow: (target: string) => boolean;
+  /** 此刻有在飞的工具调用 (tool_use 无 tool_result) —— 不关心会话状态: 工具执行期间
+   *  transcript 不写行, room-hub 的判忙升级靠它区分「长工具调用」与「真卡住」。 */
+  inFlight: (target: string) => boolean;
   /** 同步的忙闲: 只问注册表, 不抓 pane —— 给注入尾巴这种不能等的地方。认不得 = undefined。 */
   idleVerdict: (target: string) => boolean | undefined;
   /** Resolves the moment `target` turns idle (registry-event driven; pane polling
@@ -6739,6 +6742,18 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     const live = pane ? activeBackends().map((b) => sessionOnPane(b.homeDir, pane)).find(Boolean) : undefined;
     return live?.status === "idle" && hanging(target, live.sessionId, live.startedAt);
   };
+  /** 这一轮此刻有在飞的工具调用 (tool_use 后还没有 tool_result) —— 与 parkedNow 不同, 不看
+   *  会话状态: 工具执行期间 transcript 不写行, room-hub 的判忙只看 lastRecordAt 会把长工具
+   *  调用误判成卡死 (12-06 事故: 6m48s 的 run_channel_round 被 Esc)。resume 重生读到上一个
+   *  进程留下的悬空调用不算 (同 hanging 的 startedAt 口径); 注册表不认这个 pane 时退回绑定
+   *  transcript 直接数。 */
+  const inFlightNow = (target: string): boolean => {
+    const pane = paneOf(target);
+    const live = pane ? activeBackends().map((b) => sessionOnPane(b.homeDir, pane)).find(Boolean) : undefined;
+    if (live) return hanging(target, live.sessionId, live.startedAt);
+    const jsonl = jsonlOf(target);
+    return !!jsonl && existsSync(jsonl) && openToolUses(jsonl).length > 0;
+  };
   /** 当前屏幕, 不含 scrollback (裸 -p, 纯文本): 弹窗/布局判据只认它 —— scrollback 里已答过的
    *  confirm 永远在那儿, 拿它判 modal 会把 pane 永久判成「停在弹窗上」焊死 (同 detectModalPicker
    *  上面 1367-1371 的警告)。 */
@@ -7836,6 +7851,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     idleNow,
     paneAliveFor,
     parkedNow,
+    inFlight: inFlightNow,
     idleVerdict,
     untilIdle,
     setModel: async (target, wanted, scope) => {

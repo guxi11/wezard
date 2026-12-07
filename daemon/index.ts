@@ -1584,6 +1584,13 @@ const main = async (): Promise<void> => {
       live: (target) => m.paneAliveFor(target),
       idle: (target) => m.idleNow(target),
       activeAt: (target) => m.lastRecordAt(target),
+      // 判忙升级前的「真在干活」判据 (P0-1): 悬着 tool_use = 长工具调用在执行 (执行期间
+      // transcript 不写行), 挂着审批卡 = 在等人点。两者都空才是真卡住, 才 Esc。
+      inFlight: (target) => m.inFlight(target),
+      inApproval: (target) => {
+        const sid = m.sessionInfo(target)?.sessionId;
+        return !!sid && listPending().some((p) => p.meta.sessionId === sid);
+      },
       interrupt: async (target) => {
         const r = await m.interruptPane(target);
         if (!r.ok) roomLog.warn({ target, reason: r.reason }, "room: Esc 打断失败 (照常投递本条)");

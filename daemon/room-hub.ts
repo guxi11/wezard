@@ -51,6 +51,12 @@ export interface HubPorts {
    *  判忙期间它比上次观测大 = 这一轮还在调工具前进, 判忙起点重置、不升级; 连续
    *  BUSY_ESCALATE_MS 也不前进才是真卡住。缺省不给 = 老行为 (纯 5 分钟超时)。 */
   activeAt?: (target: string) => number;
+  /** 「真在干活」的两条判据 (判忙升级前现查, 任一为真就不 Esc):
+   *  inFlight = transcript 里有 tool_use 还没有 tool_result —— 长工具调用执行期间不写行,
+   *  activeAt 看着就是卡死; inApproval = 这个会话有一张挂着的审批卡在等人点。
+   *  缺省不给 = 老行为 (只看 activeAt)。 */
+  inFlight?: (target: string) => boolean;
+  inApproval?: (target: string) => boolean;
   interrupt: (target: string) => Promise<void>;
   /** `tail` = 这次唤醒要挂的提醒尾巴 (见 tailOf); pane 放行之后才由 injectText 渲染。 */
   paste: (target: string, text: string, tail?: WakeTail) => Promise<PasteResult>;
@@ -93,8 +99,12 @@ export const STOP_TEXT = (ids: readonly string[]): string =>
 
 /** 判忙多久算「不是这一轮」: 正常一轮的收口在秒级到分钟级, 5 分钟还贴不进去就只可能是
  *  探测误判或会话本身卡住 (2026-11-27 实测: 一次 handoff 卡死连带 5 条唤醒静默 12 分钟,
- *  全程只有一行 info)。到点往 room 写一行告警并强制 Esc 后投递, 之后再每 5 分钟试一次。 */
+ *  全程只有一行 info)。到点往 room 写一行告警并强制 Esc 后投递, 之后再试的间隔按
+ *  「同一 uid 已 Esc 几次」指数退避 5 → 10 → 20 → 40 分钟 —— 真卡住的会话不该被每 5 分钟
+ *  打断一次 (12-04~07 共 84 次, 其中长工具调用被误杀)。 */
 const BUSY_ESCALATE_MS = 5 * 60_000;
+/** 退避上限: 5 × 2^3 = 40 分钟。 */
+const BUSY_ESCALATE_MAX_MULT = 8;
 
 export const createRoomHub = (p: HubPorts) => {
   const now = (): number => p.now?.() ?? Date.now();
@@ -107,6 +117,7 @@ export const createRoomHub = (p: HubPorts) => {
   // uid → 连续判忙的起点 + 上次观测到的 transcript 进度记号 (升级判据)
   const busySince = new Map<string, { since: number; mark: number }>();
   const escalated = new Set<string>();         // uid → 这一场卡忙已写过告警行 (投成功/不忙时清掉)
+  const escCount = new Map<string, number>();  // uid → 这一场连续 Esc 了几次 (退避 5→10→20→40 分钟; 投成功时清)
   const replyHintGiven = new Set<string>(); // uid → 已随投递附过「用 chat_reply 交代」半句 (本进程内不再附; 重启重给一次)
   const failedAs = new Map<string, PasteResult>(); // uid → 上次投递失败的结果 (只在状态变化时打 warn, 30s 重踢不刷屏)
   let running: Promise<void> | undefined;
@@ -334,6 +345,8 @@ export const createRoomHub = (p: HubPorts) => {
     const w = p.wizardOf(uid);
     if (!w) return;
     const wantsInterrupt = [...rooms.values()].some((rows) => rows.some((r) => r.interrupt));
+    // 这一轮走了升级 (Esc) 路径: 收尾时不清退避状态, 判忙计时从 Esc 那一刻接着算。
+    let escalatedHere = false;
     // 没有活 pane ≠ 忙: 那是冷会话 (reload 后没重挂 / pane 已死), 贴进去会把它重生。
     // 只有活着的 pane 才需要等它闲 (或按 interrupt 先 Esc)。
     const live = p.live ? await p.live(w.target) : true;
@@ -344,16 +357,30 @@ export const createRoomHub = (p: HubPorts) => {
       const since = prev && active <= prev.mark ? prev.since : now();
       busySince.set(uid, { since, mark: Math.max(prev?.mark ?? 0, active) });
       const stuckMs = now() - since;
-      if (!wantsInterrupt && stuckMs < BUSY_ESCALATE_MS) {
+      const grace = BUSY_ESCALATE_MS * Math.min(2 ** (escCount.get(uid) ?? 0), BUSY_ESCALATE_MAX_MULT);
+      if (!wantsInterrupt && stuckMs < grace) {
         if (!busyNoted.has(uid)) {
           busyNoted.add(uid);
           p.log?.info({ uid, target: w.target, msgs: [...rooms.values()].flat().map((r) => r.id) }, "room: 目标忙, 等它这一轮结束");
         }
         return;
       }
+      // 真在干活 (长工具调用 / 停在审批卡上等人点) 就不升级: 工具执行期间 transcript 不写行,
+      // 只看 activeAt 会把 6 分钟的工具调用误判成卡死 (12-06 事故: run_channel_round 6m48s
+      // 被 Esc, 沙箱重跑)。判据是「悬着 tool_use」或「这个会话有挂着的审批卡」——两者都空
+      // 才是真卡住。显式 interrupt 不算 (那是人 / parent 明确要求的)。
+      if (!wantsInterrupt && ((p.inFlight?.(w.target) ?? false) || (p.inApproval?.(w.target) ?? false))) {
+        if (!busyNoted.has(uid)) {
+          busyNoted.add(uid);
+          p.log?.info({ uid, target: w.target, stuckMs, inFlight: p.inFlight?.(w.target) ?? false, inApproval: p.inApproval?.(w.target) ?? false },
+            "room: 目标在长工具调用 / 审批卡里, 不算卡死, 不升级");
+        }
+        return;
+      }
       // 判忙超过阈值: 不再无限等 (探测误判时它会静默卡到 pane 消失)。先往 room 写一行
       // 告警 (人看得见, 不只留 info 日志), 再按 interrupt 语义强制 Esc 后投递。
-      // 之后每 BUSY_ESCALATE_MS 再试一次, 不做成每 30s 一次的 Esc 风暴。
+      // 之后同一 uid 的 Esc 间隔指数退避 (5 → 10 → 20 → 40 分钟), 不做成每 30s 一次的 Esc 风暴,
+      // 也不每 5 分钟打断一次真在干活的会话。
       const msgs = [...rooms.values()].flat().map((r) => r.id);
       if (!escalated.has(uid)) {
         escalated.add(uid);
@@ -367,12 +394,15 @@ export const createRoomHub = (p: HubPorts) => {
           });
         }
       }
+      escCount.set(uid, Math.min((escCount.get(uid) ?? 0) + 1, 3));
+      // 退避从这次 Esc 起算: 下面不清 busySince (清了就退回「每轮从 0 重新等 grace」,
+      // 退避永远只生效一次)。
       busySince.set(uid, { since: now(), mark: Math.max(prev?.mark ?? 0, active) });
+      escalatedHere = true;
       await p.interrupt(w.target); // 先 Esc 打断再投, 不拆 pane (§3b I-1); 被打断那一轮的 duty 不关
     }
     busyNoted.delete(uid);
-    busySince.delete(uid);
-    escalated.delete(uid);
+    if (!escalatedHere) { busySince.delete(uid); escalated.delete(uid); }
     const { text, seen, msgs, hintGiven, shown } = render(uid, rooms);
     const tail = p.tailOf?.(w.target, [...rooms.values()].flat());
     let res = await p.paste(w.target, text, tail);
@@ -398,6 +428,9 @@ export const createRoomHub = (p: HubPorts) => {
       // 投递事实落盘: 轮终 / reload 之后短 id 还要能反查到是哪一批的哪一行。
       p.deliveryLog?.record(uid, { at: batchAt, rooms: shown });
       uncertain.delete(uid);
+      escCount.delete(uid); // 投进去了 = 这一场卡忙结束, 下次重新从 5 分钟起算
+      busySince.delete(uid);
+      escalated.delete(uid);
       if (hintGiven) replyHintGiven.add(uid);
       const t: TurnWake = turns.get(uid) ?? { rooms: new Set(), msgs: new Set(), replied: new Set(), at: now() };
       seen.forEach(({ room }) => t.rooms.add(room));
