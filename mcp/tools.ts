@@ -550,6 +550,19 @@ export const createWezardServer = (): McpServer => {
     async ({ room, who }) => unwrap("room_leave", await daemonPost("/room/leave", { room, ...(who ? { who } : {}) })),
   );
   server.registerTool(
+    "room_duty_cancel",
+    {
+      title: "Cancel a stuck duty (asker / host / human only)",
+      description:
+        "收掉一条开着的 duty —— 仅在处理人已被显式结束 (endedAt) 或它逾期超过 groupMin 时可用: 由 daemon 写一条 canceled reply 并唤醒提问者。**不要直写 state/rooms/*.jsonl**: 那条路会被 CLI 对工作区外写入的权限分类器拦, 而且收账本来就该由 daemon 做。权限 = 这条 duty 的提问者 / 本 room 的 host / 人; 处理人是人的 duty 不能用它收 (要人自己回一句)。",
+      inputSchema: currentAddressSchema({
+        re: z.string().describe("要收掉的那条 duty 的消息 id (账本行首方括号里的 `[id]`)"),
+        reason: z.string().optional().describe("一句话理由 (记进账本行: 为什么收掉), 例如「处理人已结束, 活改派给 .X」"),
+      }),
+    },
+    async ({ re, reason }) => unwrap("room_duty_cancel", await daemonPost("/room/duty-cancel", { re, ...(reason ? { reason } : {}) })),
+  );
+  server.registerTool(
     "room_members",
     {
       title: "Who is in this room",

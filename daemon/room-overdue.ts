@@ -31,6 +31,9 @@ export interface OverdueDeps {
   /** 处理人这一轮还在跑 / 停在审批框上 (isBusy 把 parked 也算忙): 忙就不催, 等它闲下来。
    *  缺省 = 都不忙 (单测 / 只读部署)。 */
   isBusy?: (uid: string) => Promise<boolean> | boolean;
+  /** 处理人与提问者都没有 home 群时的回落 (= cfg.defaultChat): 非绑定 room 的升级行发这里,
+   *  否则人永远看不见。缺省 = 只记账本。 */
+  defaultChat?: () => string;
 }
 
 const mins = (ms: number): number => Math.floor(ms / 60_000);
@@ -42,6 +45,12 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
     const base = t ? baseOfKey(t) : undefined;
     const s = base ? p.stateOf(base) : undefined;
     return base && s && isBoundRoom(base) ? base : undefined;
+  };
+  /** 兜底: 配置的默认聊天, 只在它确实是已有账本的绑定 room 时用。 */
+  const defaultRoomOf = (): string | undefined => {
+    const c = (p.defaultChat?.() ?? "").trim();
+    if (!c || !isBoundRoom(c)) return undefined;
+    return p.stateOf(c) ? c : undefined;
   };
 
   type Out = { remind: number; group: number; mirrored: number };
@@ -85,7 +94,7 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
       } catch (e) { p.log?.warn({ owner, msg: duty.msg, err: (e as Error).message }, "overdue: owner room 通知失败 (不补发)"); }
       return;
     }
-    const home = homeOf(holder) ?? homeOf(duty.asker);
+    const home = homeOf(holder) ?? homeOf(duty.asker) ?? defaultRoomOf();
     if (!home) { p.log?.info({ room, msg: duty.msg }, "overdue: 处理人与提问者都没有绑定的 home 群, 只记账本"); return; }
     // 取舍: 上面的 room 内记录已落盘 (去重靠它), home 通知失败 / 抛错就不补发 —— 宁可漏一次通知, 也不重复刷群。
     try {

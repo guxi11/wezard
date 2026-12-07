@@ -68,6 +68,7 @@ import { readMem, sampleOf } from "./stats-sampler.js";
 import { statEventsOfOps } from "../shared/stats-events.js";
 import { pruneLeaveOps, selectRoomPrune } from "./room-prune.js";
 import { createOverdueScan } from "./room-overdue.js";
+import { judgeDutyCancel } from "./room-duty-cancel.js";
 import { createRoomHub, type RoomHub } from "./room-hub.js";
 import { createExternal, type ExternalGateway } from "./external.js";
 import { extLabel, extNameOf, extReceptionTagOf, extReceptionTargetOf, receptionDenial } from "../shared/external.js";
@@ -1600,6 +1601,8 @@ const main = async (): Promise<void> => {
       tailOf: (target, triggers) => humanWakeTail(wakeTailPorts(cfg, m), target, triggers),
       // 感知懒建 (2026-11-24): 人话需要感知而本 room 还没有 perceptron 时, append 先建再判 (见 ensurePerceptron)。
       ensurePerceptron: (room: string) => { ensurePerceptron(room); },
+      // dm / adhoc 里人看不见的系统行 (undelivered): 没有 home 群时回落默认聊天, 让人也能看见。
+      defaultChat: () => cfg.defaultChat,
       paste: async (target, text, tail) => {
         const r = await m.injectText(target, text, wakeInjectOpts(tail));
         if (r.ok) roomActivityTouch(target); // 注入成功 = 该 wizard 有新事件, 看门狗的 stale 窗口重置
@@ -2185,6 +2188,43 @@ const main = async (): Promise<void> => {
       if (!s.members.has(whoKey(who))) { json(res, 409, { ok: false, reason: roomNameOf(who) + " 不是这个 room 的成员" }); return; }
       hub.write(r.room, leaveOps(s, who, me, Date.now(), (b.why ?? "").toString().trim() || undefined));
       json(res, 200, { ok: true, room: r.room, left: roomNameOf(who) });
+    });
+    /** 受支持的收账入口 (P0-2): 处理人已经被显式结束 (endedAt), 或这条 duty 逾期超过
+     *  groupMin 时, 提问者 / 本 room 的 host / 人 可以把它收掉。判定不绕过 judge ——
+     *  daemon 写一条 canceled reply 关账 (唤醒提问者), 谁也不用去直写 state/rooms/*.jsonl
+     *  (那条路被 CLI 的权限分类器拦, 而且本来就该由 daemon 收)。 */
+    http.register("POST /room/duty-cancel", async (req, res) => {
+      const { self, body } = await readPeerBody(req);
+      if (READ_ROOM_FAIL(res, self)) return;
+      const me = roomSelfOf(self);
+      if (!me) { json(res, 400, { ok: false, reason: "caller 不在名册上, 没有 uid" }); return; }
+      const b = body as { re?: string | string[]; reason?: string };
+      const refs = expandMsgRefs(self, idList(b.re));
+      if (refs.error) { json(res, 400, { ok: false, reason: refs.error }); return; }
+      const re = refs.ids!;
+      if (re.length !== 1) { json(res, 400, { ok: false, reason: "re 只收一条 (要收掉的那条 duty 的消息 id)" }); return; }
+      const msg = re[0]!;
+      const roomId = roomStore.roomOfMsg(msg);
+      const s = roomId ? roomState(roomId) : undefined;
+      if (!roomId || !s) { json(res, 400, { ok: false, reason: "认不出的消息 id: " + msg }); return; }
+      const v = judgeDutyCancel(s, msg, me, {
+        now: Date.now(),
+        groupMin: cfg.rooms?.overdue?.groupMin ?? 120,
+        remindMin: cfg.rooms?.overdue?.remindMin ?? 60,
+        ended: (uid) => { const r = wizards.byUid(uid); return !!r && !!wizards.get(r.target)?.endedAt; },
+      });
+      if (!v.ok) { json(res, v.status, { ok: false, reason: v.reason }); return; }
+      const holderRec = wizards.byUid(v.holder.id);
+      const why = (b.reason ?? "").toString().trim();
+      const row = hub.append(roomId, {
+        author: DAEMON, kind: "reply", re: [msg], status: "canceled", statusGiven: true, origin: "daemon", sys: "duty-cancel",
+        text: "[wezard] " + roomNameOf(me) + " 收掉了这条"
+          + (v.ended ? " (处理人 ." + (holderRec?.name || v.holder.id) + " 已结束)" : " (逾期 " + Math.round(v.idleMs / 60_000) + " 分钟)")
+          + (why ? ": " + why : ""),
+      });
+      if (!row.ok) { json(res, row.status ?? 500, { ok: false, reason: row.reason }); return; }
+      roomLog.info({ room: roomId, msg, holder: v.holder.id, by: me.id, ended: v.ended, idleMin: Math.round(v.idleMs / 60_000), why }, "room: duty 被收掉");
+      json(res, 200, { ok: true, room: roomId, msg, holder: holderRec?.name || v.holder.id, canceled: true, ...(row.row.wake.length ? { woken: true } : {}) });
     });
     // CLI 的 Stop hook (hooks/stop.sh) 在它要结束这一轮时来问: 唤醒它的 duty 有没有交代。
     // 回 {decision:"block", reason} = 让它同一轮接着 chat_reply; 回 {} = 放行。认不出调用方也放行 ——
@@ -2930,6 +2970,8 @@ const main = async (): Promise<void> => {
         const rec = roomWizardOf(uid);
         return rec ? await m.isBusy(rec.target) : false;
       },
+      // 处理人 / 提问者都没有 home 群时, dm / adhoc 的逾期升级回落默认聊天 (否则人永远看不见)。
+      defaultChat: () => cfg.defaultChat,
     });
     const overdueScan = (): void => {
       bg.track("room-overdue", () => overdue.scan()).catch((e) => roomLog.warn({ err: (e as Error).message }, "overdue: 扫描失败"));
@@ -4428,7 +4470,12 @@ const main = async (): Promise<void> => {
         const forgotten = b.forget ? forgetWizard(cold.target) : false;
         if (b.forget && !forgotten) { const again = planRetirementBlock(cold.target); json(res, again?.status ?? 409, { ok: false, reason: again?.reason ?? "wizard retirement is blocked" }); return; }
         // 记录留着 = 「有过身份、被人明确结束」: 泵不许再替它冷启动 (room-hub 的 coldStart 判据)。
-        if (!forgotten) wizards.upsert(cold.target, { endedAt: Date.now() });
+        if (!forgotten) {
+          wizards.upsert(cold.target, { endedAt: Date.now() });
+          // 名下的 duty 由 daemon 收掉 (leaveOps: 人问的转 host, 其余落 canceled 唤醒提问者) ——
+          // 不离开 room 的话它们会一直开着: 泵投不进去 (endedAt 禁止重生), 提问方永远收到 undelivered。
+          leaveRooms(cold.target, "实例结束");
+        }
         json(res, 200, { ok: true, target: cold.target, name: cold.name, mode: "end", forgotten, note: "它本来就没有会话在跑" });
         return;
         } finally { retiringWizardTargets.delete(cold.target); }
@@ -4488,6 +4535,10 @@ const main = async (): Promise<void> => {
       if (end && b.forget && !forgotten) { const blocked = planRetirementBlock(target); json(res, blocked?.status ?? 409, { ok: false, target, reason: blocked?.reason ?? "wizard retirement is blocked" }); return; }
       // 记录留着 = 「被人明确结束」: endedAt 让泵的冷启动判据认出它 (不许自动重生)。
       if (end && !forgotten && wizards.get(target)) wizards.upsert(target, { endedAt: Date.now() });
+      // 同时退出各 room (P0-2): 名下每条 open duty 由 daemon 收掉 (leaveOps —— 人问的转下一位
+      // host, 其余落 canceled reply 唤醒提问者)。只写 endedAt 不收账的话, 这些 duty 永远不会
+      // 被投递 (泵禁止替它重生), 提问方只能干等 (12-07 僵尸账: 146 分钟才被手工消掉)。
+      if (end && !forgotten) leaveRooms(target, "实例结束");
       // 打断只是停了它这一轮, 它还在; 只有结束才是名册变了。
       if (end) postRoster(baseOfKey(target), [target, self], { op: "ended", name: victim.name || target, by: displayName(self), ...(b.forget ? { why: "forgotten" } : {}) }, subjectOf(victimRec));
       json(res, 200, { ok: true, target, name: victim.name, mode: end ? "end" : "interrupt", forgotten: !!forgotten, ...(canceled ? { canceled } : {}) });

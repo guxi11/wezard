@@ -457,4 +457,40 @@ const prog = (s: S, ask: MsgRow, at: number): void => { say(s, { author: B, kind
   assert.equal(remindsIn(r), 2, "再久也不再 remind");
   assert.equal(store.get(r)!.msgs.filter((m) => m.sys?.startsWith("overdue-group")).length, 1, "到上限只落一次 group");
 }
+// P0-2: 处理人与提问者都没有 home 群 (目标不在任何已建账本的绑定 room) 时, 非绑定 room 的
+// 逾期升级回落 cfg.defaultChat —— 否则人永远看不见。
+{
+  const X = W(uid(7)), Y = W(uid(8));
+  const r = "adhoc:fb";
+  store.ensure(r, { at: 1, kind: "adhoc", by: DAEMON });
+  hub.write(r, [
+    { op: "join", at: 1, room: r, who: X, ord: 1, via: "founder", by: DAEMON },
+    { op: "join", at: 2, room: r, who: Y, ord: 2, via: "spawn", by: X },
+  ]);
+  const localNames: Record<string, { target: string; name: string }> = {
+    [X.id]: { target: "chat:wrNoHome#x", name: "x" },
+    [Y.id]: { target: "chat:wrNoHome#y", name: "y" },
+  };
+  const localName = (w: Who): string => (w.kind === "wizard" ? "." + (localNames[w.id]?.name ?? w.id) : w.id);
+  const a = hub.append(r, { author: X, kind: "ask", to: [Y], text: "没人可见的活" });
+  assert.ok(a.ok);
+  clock = a.row.at + 61 * MIN;
+  const local = createOverdueScan({
+    log, now: () => clock, thresholds: () => ({ remindMin: 60, groupMin: 120 }), rooms: () => [r],
+    stateOf: (id) => store.get(id),
+    append: (id, d, extra) => hub.append(id, d, extra),
+    wizardOf: (u) => localNames[u],
+    nameOf: localName, roomLabel: (id) => id,
+    defaultChat: () => "chat:wrG",
+  });
+  assert.deepEqual(await local.scan(), { remind: 1, group: 0, mirrored: 0 }, "先 remind");
+  const trig = store.get(r)!.msgs.find((m) => m.sys === "overdue-remind")!;
+  store.append(r, [{ op: "seen", at: clock, room: r, who: Y, seq: trig.seq }]);
+  clock = a.row.at + 121 * MIN;
+  const out = await local.scan();
+  assert.deepEqual(out, { remind: 0, group: 1, mirrored: 1 });
+  const home = store.get("chat:wrG")!.msgs.filter((m) => m.sys === "overdue-group" && m.text.includes("在 adhoc:fb)"));
+  assert.equal(home.length, 1, "回落默认聊天 (绑定的 home 群) 让人看见");
+  assert.match(home[0]!.text, /\.y 名下/);
+}
 console.log("room-overdue ok");

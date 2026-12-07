@@ -1196,6 +1196,7 @@ export const renderCharter = (a: CharterArgs): string => {
       "`chat_ask` 开一条 duty (对方只能 chat_reply 交代) · `chat_reply` 交代 / 关账 · `chat_say` 只说一句",
       "`notify` 说进别的 room 给人看, 不唤醒谁 · `send_file` 发文件 (`re` 只挂线程)",
       "`room_open` 开跟进 room (给 `title`) · `room_members` / `room_read` / `room_watch` (订阅: 每条人话花一轮) · `room_invite` / `room_join` / `room_approve` / `room_leave` 管成员 · `room_name` 起名 / 公告 (名字只是别名, 寻址用 id)",
+      "`room_duty_cancel` 收掉卡死的账 (处理人已结束 / 逾期过 groupMin; 提问者 / host / 人) —— 别直写 state/rooms",
       "频道: 每个帖子一个 room, 回话 = 评论根帖; 想在频道开新帖 = `chat_say` 到 `chat:<topic_id>`; 群源 `room_bind` / `room_unbind` 才是并 room (host / 人专属, 帖子不能绑)",
       "`peek_peer` 谁在干嘛 · `read_channel` 频道历史 (帖子 room 的唤醒头带 `topic=`)",
       "`clone_wizard` 共享已读材料 · `spawn_wizard` 白板起步, 去哪都归你管 —— " + tierLine(a.tiers),

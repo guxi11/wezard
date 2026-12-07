@@ -110,3 +110,36 @@ console.log("room-gone: ok");
   assert.ok(debugs.length > d0, "降成 debug");
 }
 console.log("room-gone ok");
+
+// P0-2: dm / adhoc 里的 undelivered 只在 rolepage 可见 —— 没有 home 群时回落 cfg.defaultChat
+// (绑定 room) 再记一行, 让人也能看见; 两边都按 re 去重。
+{
+  const store3 = openRoomStore(dir);
+  const dm = "dm:" + A + "|" + B;
+  const fallback = "chat:wrH";
+  store3.ensure(dm, { at: 1, kind: "dm", by: DAEMON });
+  store3.ensure(fallback, { at: 1, kind: "wecom-group", by: DAEMON });
+  const h = createRoomHub({
+    store: store3, log, now: () => 10_000,
+    wizardOf: (u) => wiz[u],
+    nameOf: (w: Who) => (w.kind === "wizard" ? "." + (wiz[w.id]?.name ?? w.id) : w.id),
+    roomLabel: (r) => r, mirror: async () => true, live: async () => false, idle: async () => true, interrupt: async () => {},
+    paste: async (target) => (target === "chat:wrG#b" ? "gone" : "ok"),
+    defaultChat: () => fallback,
+  });
+  h.write(dm, [
+    { op: "join", at: 1, room: dm, who: { kind: "wizard", id: A }, ord: 1, via: "founder", by: DAEMON },
+    { op: "join", at: 2, room: dm, who: { kind: "wizard", id: B }, ord: 2, via: "spawn", by: { kind: "wizard", id: A } },
+  ]);
+  const v = h.append(dm, { author: { kind: "wizard", id: A }, kind: "ask", origin: "tool", to: [{ kind: "wizard", id: B }], text: "dm 里投不进去" });
+  assert.ok(v.ok);
+  await h.pump();
+  const inDm = store3.get(dm)!.msgs.filter((m) => m.sys === "undelivered");
+  const inChat = store3.get(fallback)!.msgs.filter((m) => m.sys === "undelivered");
+  assert.equal(inDm.length, 1, "dm 账本里有一条");
+  assert.equal(inChat.length, 1, "默认聊天里也有一条 (人看得见)");
+  assert.ok(inChat[0]!.text.includes(v.ok ? v.row.id : ""), "正文带上原 ask 的消息 id");
+  assert.match(inChat[0]!.text, /没有会话/);
+  await h.pump();
+  assert.equal(store3.get(fallback)!.msgs.filter((m) => m.sys === "undelivered").length, 1, "两边都不重复写");
+}

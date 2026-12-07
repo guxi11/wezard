@@ -81,6 +81,9 @@ export interface HubPorts {
    *  judge 的 toMonitor 据此把这一行交给 perceptron。门控在 index.ts (有 wizard 成员即建,
    *  单聊 / .me / 引导中不建)。 */
   ensurePerceptron?: (room: string) => void;
+  /** 非绑定 room (dm / adhoc) 的系统行只在 rolepage 可见: undelivered 之类「要人看见」的话
+   *  没有 home 群时回落这里 (= cfg.defaultChat)。缺省不给 = 只记账本。 */
+  defaultChat?: () => string;
 }
 
 interface AfterScan { closed?: readonly string[]; fake?: boolean; only?: readonly string[] }
@@ -462,15 +465,31 @@ export const createRoomHub = (p: HubPorts) => {
       for (const d of openDuties(s)) {
         if (!sameWho(holderOf(s, d), who) || !rows.some((r) => r.id === d.msg || (r.re ?? []).includes(d.msg))) continue;
         if (s.msgs.some((m) => m.sys === "undelivered" && (m.re ?? []).includes(d.msg) && m.text.includes(uid))) continue;
+        const text = "[wezard] " + p.nameOf(who) + " 没有会话 (已被结束), " + d.msg + " 投不进去 (" + uid + "): 用 spawn_wizard 同名重生它, 或改派别人";
         append(room, {
           author: DAEMON, kind: "system", origin: "daemon", sys: "undelivered", re: [d.msg],
           ...(d.asker.kind !== "daemon" ? { to: [d.asker] } : {}),
-          text: "[wezard] " + p.nameOf(who) + " 没有会话 (已被结束), " + d.msg + " 投不进去 (" + uid + "): 用 spawn_wizard 同名重生它, 或改派别人",
+          text,
         });
         wrote++;
+        // 非绑定 room (dm / adhoc) 的这行不进企微 —— 没有 home 群时人永远看不见, 回落默认聊天再记一行。
+        if (!isBoundRoom(room)) humanFallback(d, text);
       }
     }
     return wrote;
+  };
+
+  /** 非绑定 room 里没人看得见的系统行, 在 cfg.defaultChat (绑定 room) 也记一条 (按正文去重 ——
+   *  那条 ask 在别的 room, 这里不能用 re 指它: judge 要求 re 都在本 room)。 */
+  const humanFallback = (d: Duty, text: string): void => {
+    const chat = (p.defaultChat?.() ?? "").trim();
+    if (!chat || !isBoundRoom(chat)) return;
+    let s: RoomState | undefined;
+    try { s = state(chat); } catch { return; }
+    if (!s) return;
+    if (s.msgs.some((m) => m.sys === "undelivered" && m.text === text)) return;
+    const v = append(chat, { author: DAEMON, kind: "system", origin: "daemon", sys: "undelivered", text });
+    if (!v.ok) p.log?.warn({ room: chat, msg: d.msg, reason: v.reason }, "room: 默认聊天回落通知被拒");
   };
 
   /** 串行泵: 跑着时再踢只记一笔「再来一轮」, 返回的是正在跑的那一轮 (调用方 await 到它跑完)。 */

@@ -134,6 +134,7 @@ send_file({ room?, path, kind?, caption?, title?, description?, re?: string })  
 - `room_join({ room, reason })`: 写 join-req, 唤醒 host。
 - `room_approve({ re, accept })`: 仅 host / 人。
 - `room_leave({ room, who? })`: 缺省自己; host / 人可移出别人。交接 = 先把接手方拉进来 (`room_invite`), 再自己 `room_leave` (`room_transfer` 已删; 老账本里的 move 行仍由 fold 折叠)。
+- `room_duty_cancel({ re, reason? })`: 受支持的收账入口 —— 处理人已被显式结束 (`endedAt`) 或 duty 逾期超过 `rooms.overdue.groupMin` 时, 提问者 / host / 人可收; daemon 写一条 `sys:"duty-cancel"` 的 canceled reply (唤醒提问者)。**不要直写 `state/rooms/*.jsonl`** (被 CLI 对工作区外写入的分类器拦, 且本就不属于模型)。**`stop_wizard` 的 end 已自动收账**: 实例退出各 room, 名下 duty 由 daemon 落 canceled (人问的转下一位 host)。
 - `room_members({ room? })` (取代 chat_members)。
 - `room_read({ room?, from?, since?, until?, limit?, all? })` (取代 read_chat; 默认 W-1)。
 - `room_watch({ room, on })`: B-3 订阅, 默认关。
