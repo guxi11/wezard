@@ -859,14 +859,15 @@ span.av.go:hover { background: var(--av-hot); box-shadow: 0 0 0 3px var(--av-hot
 .st-sec { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--card) }
 .st-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px }
 .st-h h3 { margin: 0; font-size: 13px; font-weight: 600 }
-.st-ro { margin-left: auto; min-height: 1.3em; font-size: 11.5px; color: var(--mute); font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+/* 读数框高度恒定 (单行 + 省略): 原先 min-height 只是下限, hover 时文字变长折行 → 标题行变高 → 整列下推 → 十字线跟着位移, 画面抖。 */
+.st-ro { flex: 1 1 0; min-width: 8em; text-align: right; height: 1.3em; line-height: 1.3em; max-width: 100%; font-size: 11.5px; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .st-lg { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11.5px; color: var(--mute) }
 .st-chart { position: relative; line-height: 0; cursor: crosshair }
 .st-svg { display: block; max-width: 100% }
 .st-grid { stroke: var(--line); stroke-width: 1 }
 .st-ax { fill: var(--faint); font-size: 10.5px }
 .st-cur { stroke: var(--mute); stroke-width: 1; stroke-dasharray: 3 3 }
-@media (max-width: 760px) { .st-ro { margin-left: 0; flex-basis: 100% } }
+@media (max-width: 760px) { .st-ro { flex-basis: 100%; text-align: left } }
 .st-h h3 small { margin-left: 4px; font-size: 11px; font-weight: 400; color: var(--faint) }
 .st-stalls { margin: 0; padding-left: 20px; font-size: 12.5px; line-height: 1.9 }
 .st-who { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer }
