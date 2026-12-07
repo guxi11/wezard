@@ -723,7 +723,7 @@ export const installInboundRouter = (
   const gate = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, text: string, who: string, asked = ""): Promise<{ stop: boolean }> => {
     const auths = authPrincipals(msg);
     // 每条现算: 全局名单是热配置 (认领 / config_set 会改它)。
-    const allow = [...cfg.wrc.allowFrom];
+    let allow = [...cfg.wrc.allowFrom];
     // Bootstrap / allowFrom operations are chat-scoped, not session-scoped;
     // use the chat principal, not the routed wizard — a first-time user typing
     // `.foo hello` still promotes them as `user:xxx` (not `user:xxx#foo`).
@@ -808,6 +808,8 @@ export const installInboundRouter = (
         log.error({ err: (e as Error).message }, "auto-claim persistClaim failed");
       }
       await ackAutoClaim(client, basePrincipal, log);
+      // 认领写的是活的内存 cfg —— 下面的准入不能看认领前的旧快照, 否则首条消息会被判未授权吞掉。
+      allow = [...cfg.wrc.allowFrom];
       // fall through to dispatch
     }
     if (!isAllowed(allow, auths) && !isMirrorTarget(bridge, who)) {
