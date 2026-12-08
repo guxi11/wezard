@@ -21,6 +21,7 @@ import {
 import type { WakeTail } from "./notices.js";
 import type { RoomStore } from "./rooms.js";
 import type { DeliveryBatch, ShortIdLog } from "./short-id-log.js";
+import type { DeliveryEvent } from "./delivery-log.js";
 import { sleep } from "../shared/std.js";
 import { STATUS_GUIDE } from "../shared/room-overdue.js";
 import { parseTopicRoomId } from "../shared/topic-room.js";
@@ -84,6 +85,12 @@ export interface HubPorts {
   /** 非绑定 room (dm / adhoc) 的系统行只在 rolepage 可见: undelivered 之类「要人看见」的话
    *  没有 home 群时回落这里 (= cfg.defaultChat)。缺省不给 = 只记账本。 */
   defaultChat?: () => string;
+  /** 结构化投递账 (state/delivery.jsonl): 每次投递尝试一行 —— 回答「为什么没投进去」。
+   *  缺省不给 = 只打日志。 */
+  delivery?: (e: DeliveryEvent) => void;
+  /** 这个 target 是不是被显式结束过 (WizardRecord.endedAt): 区分 gone 的原因
+   *  (ended / no-session), 写进投递账与 undelivered 文案。 */
+  endedOf?: (target: string) => boolean;
 }
 
 interface AfterScan { closed?: readonly string[]; fake?: boolean; only?: readonly string[] }
@@ -350,6 +357,8 @@ export const createRoomHub = (p: HubPorts) => {
     const wantsInterrupt = [...rooms.values()].some((rows) => rows.some((r) => r.interrupt));
     // 这一轮走了升级 (Esc) 路径: 收尾时不清退避状态, 判忙计时从 Esc 那一刻接着算。
     let escalatedHere = false;
+    let stuckMsSeen = 0;   // 这次尝试前连续判忙多久 (投递账用)
+    let coldVerdict: string | undefined; // coldStart 的裁决 (gone 的原因之一)
     // 没有活 pane ≠ 忙: 那是冷会话 (reload 后没重挂 / pane 已死), 贴进去会把它重生。
     // 只有活着的 pane 才需要等它闲 (或按 interrupt 先 Esc)。
     const live = p.live ? await p.live(w.target) : true;
@@ -360,6 +369,7 @@ export const createRoomHub = (p: HubPorts) => {
       const since = prev && active <= prev.mark ? prev.since : now();
       busySince.set(uid, { since, mark: Math.max(prev?.mark ?? 0, active) });
       const stuckMs = now() - since;
+      stuckMsSeen = stuckMs;
       const grace = BUSY_ESCALATE_MS * Math.min(2 ** (escCount.get(uid) ?? 0), BUSY_ESCALATE_MAX_MULT);
       if (!wantsInterrupt && stuckMs < grace) {
         if (!busyNoted.has(uid)) {
@@ -414,6 +424,7 @@ export const createRoomHub = (p: HubPorts) => {
     let revived = false;
     if (res === "gone" && p.coldStart) {
       const cold = await p.coldStart(uid, w.target);
+      coldVerdict = cold;
       if (cold !== "declined") {
         revived = true;
         if (cold === "started") {
@@ -446,6 +457,17 @@ export const createRoomHub = (p: HubPorts) => {
     if (res === "ok") failedAs.delete(uid);
     // gone: 只有这次真写了新的 undelivered 行才算新事实 warn; 账本里早有 → debug (failedAs 只在内存, 每次 boot 都会重打)
     const wrote = res === "gone" ? reportGone(uid, rooms) : 0;
+    // 结构化投递账 (P2-1): 一次尝试一行 → 「这条 duty 为什么没投进去」直接可答。
+    // reason: gone 分 ended / cold-declined / no-session / revived, failed 分 cold-declined。
+    const reason = res === "gone"
+      ? (revived ? "revived" : coldVerdict === "declined" ? "cold-declined" : p.endedOf?.(w.target) ? "ended" : "no-session")
+      : res === "failed" && coldVerdict === "declined" ? "cold-declined" : undefined;
+    if (p.delivery) {
+      const at = now();
+      for (const [room, rows] of rooms) for (const m of rows)
+        p.delivery({ t: at, uid, target: w.target, room, msg: m.id, result: res, ...(reason ? { reason } : {}),
+          lagMs: at - m.at, ...(stuckMsSeen ? { stuckMs: stuckMsSeen } : {}), ...(escalatedHere ? { esc: true } : {}) });
+    }
     if (res !== "ok" && res !== "uncertain" && failedAs.get(uid) !== res) {
       failedAs.set(uid, res);
       const lvl = res === "gone" && wrote === 0 ? "debug" : "warn";
@@ -465,7 +487,10 @@ export const createRoomHub = (p: HubPorts) => {
       for (const d of openDuties(s)) {
         if (!sameWho(holderOf(s, d), who) || !rows.some((r) => r.id === d.msg || (r.re ?? []).includes(d.msg))) continue;
         if (s.msgs.some((m) => m.sys === "undelivered" && (m.re ?? []).includes(d.msg) && m.text.includes(uid))) continue;
-        const text = "[wezard] " + p.nameOf(who) + " 没有会话 (已被结束), " + d.msg + " 投不进去 (" + uid + "): 用 spawn_wizard 同名重生它, 或改派别人";
+        // 原因写清楚 (P2-1): 被显式结束 / 根本没有会话绑定 —— 两种处置不一样 (重生 vs 补绑定)。
+        const ended = p.endedOf?.(p.wizardOf(uid)?.target ?? "") ?? false;
+        const text = "[wezard] " + p.nameOf(who) + (ended ? " 已被结束 (endedAt)" : " 没有会话")
+          + ", " + d.msg + " 投不进去 (" + uid + "): " + (ended ? "用 spawn_wizard 同名重生它, 或改派别人" : "用 spawn_wizard 重新起它, 或改派别人");
         append(room, {
           author: DAEMON, kind: "system", origin: "daemon", sys: "undelivered", re: [d.msg],
           ...(d.asker.kind !== "daemon" ? { to: [d.asker] } : {}),

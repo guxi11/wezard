@@ -767,6 +767,9 @@ export interface RosterRow extends WizardBrief {
   target: string;
   /** 记录的身份 id (v3): 金字塔 L0 的汇总按它去重 (同身份多化身算一个身份)。 */
   identity?: string;
+  /** 身份 uid (账本 / 工具寻址用的那个)。名字 forget 之后可以复用, 名册行尾给 6 位短码,
+   *  前后两个同名实例才分得开 (P2-3)。 */
+  uid?: string;
   /** 身份种类; L0 的「在场」永远包含学徒。 */
   kind?: WizardKind;
   /** home 聊天的名字; "" = 没起名。 */
@@ -827,10 +830,15 @@ export const agoOf = (ms: number, now: number): string => {
   return min < 1440 ? `${Math.floor(min / 60)} 小时前` : `${Math.floor(min / 1440)} 天前`;
 };
 
+/** uid 的 6 位短码 (名册 / peek 行尾): 名字 forget 后可以复用, 短码才分得开前后两个实例。
+ *  uid 形如 `w<12 hex>` —— 去掉前缀再取, 短码本身不带恒定字母。 */
+export const uidShort = (uid: string): string => uid.replace(/^w/, "").slice(0, 6);
+
 const rosterEntry = (r: RosterRow, now: number, home: string): string[] => {
   const state = r.busy ? "忙" : r.alive ? "闲" : "冷";
   const head = [
     `\`${addr(r)}\`${r.self ? " (你)" : ""} ${state}`,
+    r.uid ? `id ${uidShort(r.uid)}` : "",
     r.chat ? `${r.solo ? "单聊" : "群"} ${r.chat}` : "",
     r.cwd ? (home && r.cwd.startsWith(home) ? `~${r.cwd.slice(home.length)}` : r.cwd) : "",
     r.model ?? "",
@@ -993,7 +1001,8 @@ export const rosterL2 = (rows: readonly RosterRow[], a: { base: string; now: num
   }
   const chatLine = (b: string, kin: readonly RosterRow[]): string => {
     const named = kin.slice().sort((x, y) => (y.lastActivity ?? 0) - (x.lastActivity ?? 0));
-    const shown = named.slice(0, ROSTER_L2_NAMES).map((r) => r.address || r.name);
+    // 名字后面跟 6 位身份短码: 同名 (名字 forget 后被复用) 的两个实例能分开 (P2-3)。
+    const shown = named.slice(0, ROSTER_L2_NAMES).map((r) => (r.address || r.name) + (r.uid ? "#" + uidShort(r.uid) : ""));
     const rest = named.length - shown.length;
     const label = kin[0]?.chat || b;
     return label + " (" + named.length + (kin.some((r) => r.busy) ? "·忙" : "") + "): " + shown.join(" ") + (rest > 0 ? " +" + rest : "");

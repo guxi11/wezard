@@ -2410,7 +2410,8 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
           singleNote,
         });
         const remainSec = Math.ceil(autoWindowRemainingMs(approver) / 1000);
-        log.info({ toolName, sessionId, chatKey: approver, remainSec }, "danger-only auto-window allow");
+        // 12-04~07 这行打了 34,072 次, 把真正的信号埋了 —— 窗口自动放行是稳态, 降 debug。
+        log.debug({ toolName, sessionId, chatKey: approver, remainSec }, "danger-only auto-window allow");
         json(res, 200, {
           decision: "allow",
           reason: `auto_window:${remainSec}s (danger-only)`,

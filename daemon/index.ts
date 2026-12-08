@@ -69,6 +69,7 @@ import { statEventsOfOps } from "../shared/stats-events.js";
 import { pruneLeaveOps, selectRoomPrune } from "./room-prune.js";
 import { createOverdueScan } from "./room-overdue.js";
 import { judgeDutyCancel } from "./room-duty-cancel.js";
+import { openDeliveryLog } from "./delivery-log.js";
 import { createRoomHub, type RoomHub } from "./room-hub.js";
 import { createExternal, type ExternalGateway } from "./external.js";
 import { extLabel, extNameOf, extReceptionTagOf, extReceptionTargetOf, receptionDenial } from "../shared/external.js";
@@ -127,6 +128,7 @@ import {
   rosterLayerOf,
   rosterCensus,
   handoffAt,
+  uidShort,
   memoryNudgeAt,
   MEMORY_NUDGE_FLOOR,
   MEMORY_MAX,
@@ -1060,7 +1062,7 @@ const main = async (): Promise<void> => {
         name: peerAddress(cfg, target),
         busy: peek.busy ?? false,
         ...(waiting.length ? { waiting } : {}),
-        text: [`${displayName(target)} · ${state}${foreign ? ` · 住在群 ${chatNameOf(cfg, target) || "(未命名)"}` : ""}`, peek.dialog ?? `(${peek.reason})`].join("\n"),
+        text: [`${displayName(target)} · ${state}${foreign ? ` · 住在群 ${chatNameOf(cfg, target) || "(未命名)"}` : ""}${((u) => (u ? ` · id ${uidShort(u)}` : ""))(wizards.get(target)?.uid)}`, peek.dialog ?? `(${peek.reason})`].join("\n"),
       });
     });
 
@@ -1583,6 +1585,9 @@ const main = async (): Promise<void> => {
       store: hubStore, log: roomLog,
       // 短 id 补全的依据: 每一批成功投递过哪些行, 落 stateDir (轮终 / reload 后仍能反查)。
       deliveryLog: openShortIdLog(join(expandHome(cfg.daemon.stateDir), "short-id-deliveries.json")),
+      // 结构化投递账 (P2-1): 每次投递尝试一行, 7 天后开机清掉; 「为什么没投进去」不再去 50MB 日志里捞。
+      delivery: openDeliveryLog(expandHome(cfg.daemon.stateDir), roomLog),
+      endedOf: (target) => !!wizards.get(target)?.endedAt,
       wizardOf: roomWizardOf, nameOf: roomNameOf, roomLabel,
       mirror: roomMirror,
       live: (target) => m.paneAliveFor(target),
@@ -2232,13 +2237,22 @@ const main = async (): Promise<void> => {
     // CLI 的 Stop hook (hooks/stop.sh) 在它要结束这一轮时来问: 唤醒它的 duty 有没有交代。
     // 回 {decision:"block", reason} = 让它同一轮接着 chat_reply; 回 {} = 放行。认不出调用方也放行 ——
     // 这条路只能催, 不能把一个 pane 卡在「结束不了」里。
+    /** 轮末也看得到交接提醒 (P2-2): 只判「越过交接线」, 不动注入侧的节流计数。 */
+    const handoffStopLine = (target: string): string => {
+      const i = m.sessionInfo(target);
+      if (!i?.sessionId || !i.contextTokens) return "";
+      const line = handoffLineOf(wizards, target, lastModel(i.jsonlPath) || i.model);
+      if (i.contextTokens < line) return "";
+      return "你的上下文已到 " + Math.round(i.contextTokens / 1000) + "k (交接线 " + Math.round(line / 1000) + "k): 这一段做完就判断要不要 handoff (值得跨会话留下的先 wizard_remember)。";
+    };
     http.register("POST /room/stop-check", async (req, res) => {
       const { self } = await readPeerBody(req);
       const me = self ? roomSelfOf(self) : undefined;
       if (!me) { json(res, 200, {}); return; }
       const r = hub.onStop(me.id);
       if (r.block) roomLog.info({ target: self, uid: me.id }, "room: Stop hook 拦住未交代的一轮");
-      json(res, 200, r.block ? { decision: "block", reason: r.block } : {});
+      const extra = r.block ? handoffStopLine(self) : "";
+      json(res, 200, r.block ? { decision: "block", reason: extra ? r.block + "\n\n" + extra : r.block } : {});
     });
     http.register("POST /room/members", async (req, res) => {
       const { self, body } = await readPeerBody(req);
@@ -2544,6 +2558,21 @@ const main = async (): Promise<void> => {
       } catch { /* 目录还没有 = 0 字节 */ }
     };
     roomsGuard();
+    // 老日志清理 (P2-1): 轮转出来的 daemon.log.N 超过 7 天就删 —— 旧版没有轮转, 留过 600MB 的 .2,
+    // 而且这些文件从不再被写。只动带数字后缀的轮转文件, 不碰正在写的 daemon.log。
+    const pruneRotatedLogs = (): void => {
+      const file = expandHome(cfg.daemon.logFile);
+      const dir = dirname(file), prefix = basename(file) + ".";
+      const cutoff = Date.now() - 7 * 24 * 3600_000;
+      try {
+        for (const name of readdirSync(dir)) {
+          if (!name.startsWith(prefix) || !/^[0-9]+$/.test(name.slice(prefix.length))) continue;
+          const p = join(dir, name);
+          try { if (statSync(p).mtimeMs < cutoff) { unlinkSync(p); log.info({ file: p }, "daemon: 清掉超 7 天的轮转日志"); } } catch { /* 下一个 */ }
+        }
+      } catch { /* 目录不在 = 无事 */ }
+    };
+    pruneRotatedLogs();
     const roomsGuardTimer = setInterval(bg.wrap("rooms-guard", roomsGuard), 24 * 3600_000);
     roomsGuardTimer.unref?.();
     // ── B: 接入 (人话 / trigger / 轮界 / 卡片) ────────────────────────────
@@ -3330,13 +3359,21 @@ const main = async (): Promise<void> => {
       nudged.add(i.sessionId);
       return [`你的上下文已到 ${Math.round(i.contextTokens / 1000)}k, 快到自动压缩了: 这段里学到的、值得跨会话活下来的东西, 先 \`wizard_remember\` 记下 (自己的选 self, 属于群 / 仓库的选 chat / workspace), 再考虑 \`handoff\``];
     };
-    // 越过交接判断线 (handoffAt) 也只提一次: 交接不是压缩, 不该等快满。同样每段会话一次 ——
-    // 交接后换了 sid, 新会话再越线会再提。
-    const handoffNudged = new Set<string>();
+    // 越过交接判断线 (handoffAt): 每涨 50k 上下文或又过了 40 次注入再提一次 —— 以前每段会话
+    // 只提一次 (12-07: 单会话 cacheRead 最高 66M, 提一次等于没提)。轮末的 Stop hook block 文案
+    // 也带同一句 (见 /room/stop-check), 那里不消耗这里的节流。
+    const handoffSeen = new Map<string, { ctx: number; probes: number }>();
     const handoffNudge = (t: string): string[] => {
       const i = m.sessionInfo(t);
-      if (!i?.sessionId || handoffNudged.has(i.sessionId) || i.contextTokens < handoffLineOf(wizards, t, lastModel(i.jsonlPath) || i.model)) return [];
-      handoffNudged.add(i.sessionId);
+      if (!i?.sessionId) return [];
+      const line = handoffLineOf(wizards, t, lastModel(i.jsonlPath) || i.model);
+      if (i.contextTokens < line) return [];
+      const prev = handoffSeen.get(i.sessionId);
+      if (prev && i.contextTokens - prev.ctx < 50_000 && prev.probes < 40) {
+        handoffSeen.set(i.sessionId, { ctx: prev.ctx, probes: prev.probes + 1 });
+        return [];
+      }
+      handoffSeen.set(i.sessionId, { ctx: i.contextTokens, probes: 0 });
       return [`你的上下文已到 ${Math.round(i.contextTokens / 1000)}k: 该判断要不要 \`handoff\` 了 —— 手上这摊活告一段落、或往后的活不再依赖前面的大段材料, 就交接 (值得跨会话留下的先 \`wizard_remember\`); 还在一件离不开它们的活中间, 做完这一段再交`];
     };
     // 挂起事项的提醒 (见 pending-items.digest): 只给管家 —— 各群的默认会话, 同时挂着多件活、
@@ -3789,6 +3826,7 @@ const main = async (): Promise<void> => {
         return {
           ...b,
           target: p.target,
+          ...((u) => (u ? { uid: u } : {}))(wizards.get(p.target)?.uid),
           chat: chatNameOf(cfg, p.target) || p.chat,
           solo: baseOfKey(p.target).startsWith("user:"),
           jsonlPath: p.jsonlPath,
@@ -3810,6 +3848,7 @@ const main = async (): Promise<void> => {
         .map((w) => ({
           ...briefOf(self, w.target),
           target: w.target,
+          uid: w.uid,
           chat: chatNameOf(cfg, w.target),
           solo: baseOfKey(w.target).startsWith("user:"),
           jsonlPath: "",

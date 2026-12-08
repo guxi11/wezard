@@ -35,6 +35,19 @@ const row = (o: Partial<RosterRow> & { target: string }): RosterRow => ({
 });
 const lines = (s: string): string[] => s.split(String.fromCharCode(10));
 
+// ── 0. 身份短码 (P2-3): 名字可复用, L1 条目与 L2 名字串尾随 6 位 uid ──────────
+{
+  const a = row({ target: "chat:wrG#a", name: "alice", uid: "w0123456789ab" });
+  const b = row({ target: "chat:wrG#b", name: "bob" });
+  const l1 = rosterL1([a, b], { base: "chat:wrG", now: NOW });
+  assert.match(l1, /id 012345/, "L1 条目带 6 位 uid 短码 (同名实例可区分)");
+  const bobLine = l1.split("\n").find((x) => x.includes("bob")) ?? "";
+  assert.ok(bobLine && !bobLine.includes("id "), "没有 uid 的行不画空码");
+  const l2 = rosterL2([a, b], { base: "chat:wrG", now: NOW });
+  assert.match(l2, /alice#012345/, "L2 名字串尾随 #短码");
+  assert.ok(!l2.includes("bob#"), "没有 uid 的不画 #");
+}
+
 // ── 1. L0: 行数硬顶、成员构成、48h 窗口、census 行 ──────────────────────
 {
   const flood = Array.from({ length: 50 }, (_, i) =>
