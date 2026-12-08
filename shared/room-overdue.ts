@@ -6,7 +6,11 @@
 // group 去重: 最后活动之后已有 `sys:overdue-group@<holderUid>` 的行; 且必须等 remind 真的送到
 // (holder 的 seen 游标越过那条 trigger) —— 否则处理人在跑长 turn、提醒还没投递, 群里就先说「没有动静」了。
 // 无主的 duty (holder 已不是成员 / 名册上查无此人) 直接跳过: 它归 watchdog 的 canceled 路径收尾。
-// 人名下的 duty (wizard 的 need / 点名人的 ask) 叫不醒人: 不发 remind, 只到 groupMs 在群里让人看见一行;
+// 人名下的 duty (wizard 的 need / 点名人的 ask) 叫不醒人: 不发 remind, 到 groupMs 在群里让人看见一行, 之后按
+// `backoff` 把间隔翻倍 (groupMs, groupMs×backoff, groupMs×backoff² …) 再提醒, 最多 `humanMaxReminds` 次
+// (缺省 3, 0 = 不设上限), 每行标「第 k 次」; 只落 system 行, 不带 to、不唤醒谁。
+// 计数按「自最后一次活动以来已落了几行」算, 人自己 / 提问者的一句新话 (lastActivity 前移) 就把它清零 ——
+// 不按「给过就不再给」判, 否则人不说话就永远只提醒一次。
 // 提问的 wizard 已不在 room 里就不催了。反过来, wizard 名下那条若它最后一句是 need、而它那句 need
 // 在人名下开的账还开着 —— 球在人那边, 不对这个 wizard 计逾期。
 // 派出去的子件也算 holder 的活动: duty 的 msg id 被别的 task / ask 行当作 `for` (血缘) 时, 那些子行自身的时刻、
@@ -19,16 +23,17 @@
 // **球在别处不催 (ballElsewhere)**: holder 最后一句是 need (对人或对 wizard) 且球还在对方手里 —— 对人: 那句 need 在人名下开的账还开着;
 // 对 wizard: 提问者没有在那句 need 之后再说过话; 或这条 duty 自己还有未满足的 after (holder 根本没被唤醒) —— 只抑制 remind,
 // group 级照旧按 groupMs 走 (两个 wizard 互相 need 的静默死锁要让人看见)。对人 (人名下那条 need 账还开着) 两级都不计, 如旧:
-// 人那条自己会在 groupMs 到群里报一行, holder 再报一行只是重复刷群。
+// 人那条自己会按 humanMaxReminds 到群里报几行, holder 再报一行只是重复刷群。
 // **退避 + 上限**: 同一条 duty 自「最后一次非 progress 的实质行」(anchor) 以来, 每催一次只换来 progress, 下一次提醒的间隔就乘
 // `backoff` (60→120→240); 连续催了 `maxReminds` 次后不再唤醒 holder, 改落**一次** group 行 (hit.exhausted: 「球可能不在 .X 手里」)。
 // 第 1 次 remind 照旧 remindMs。backoff ≤ 1 = 不退避, maxReminds 0 = 不设上限。
 import { DAEMON, HOST_SLOT, afterSatisfied, holderOf, openDuties, sameWho, whoKey, type Duty, type MsgRow, type RoomState, type Who } from "./room.js";
 
 export type OverdueLevel = "remind" | "group";
-export interface OverdueThresholds { remindMs: number; groupMs: number; backoff?: number; maxReminds?: number }
-/** exhausted = 这是「连催 maxReminds 次只换来 progress」后落的那一行 group。 */
-export interface OverdueHit { duty: Duty; holder: Who; level: OverdueLevel; idleMs: number; exhausted?: boolean; reminds?: number }
+export interface OverdueThresholds { remindMs: number; groupMs: number; backoff?: number; maxReminds?: number; humanMaxReminds?: number }
+/** exhausted = 这是「连催 maxReminds 次只换来 progress」后落的那一行 group;
+ *  final = 人名下这次是 `humanMaxReminds` 允许的最后一行 (之后 daemon 不再提醒, 如实写在正文里)。 */
+export interface OverdueHit { duty: Duty; holder: Who; level: OverdueLevel; idleMs: number; exhausted?: boolean; final?: boolean; reminds?: number }
 
 /** 提醒 / Stop hook 共用的「该写哪个 status」口径: progress 只给新事实, 等别人就 need 点名, 做完 done —— 不再有「还在做就报一句」。 */
 export const STATUS_GUIDE =
@@ -36,6 +41,8 @@ export const STATUS_GUIDE =
 
 export const DEFAULT_BACKOFF = 2;
 export const DEFAULT_MAX_REMINDS = 2;
+/** 人名下的 duty 最多提醒几次 (人一说话就清零; 人那条不唤醒谁, 所以可以比 wizard 的 maxReminds 多一次)。 */
+export const DEFAULT_HUMAN_MAX_REMINDS = 3;
 
 export const SYS_OVERDUE_REMIND = "overdue-remind";
 export const SYS_OVERDUE_GROUP = "overdue-group";
@@ -129,8 +136,11 @@ const anchorOf = (s: RoomState, d: Duty, holder: Who): number => Math.max(
 const remindsTo = (s: RoomState, d: Duty, holder: Who, since: number): MsgRow[] =>
   s.msgs.filter((r) => r.sys === SYS_OVERDUE_REMIND && (r.re ?? []).includes(d.msg) && r.at > since && (r.to ?? []).some((t) => sameWho(t, holder)));
 
-const groupGiven = (s: RoomState, d: Duty, holder: Who, since: number): boolean =>
-  s.msgs.some((r) => r.sys === groupSysOf(holder.id) && (r.re ?? []).includes(d.msg) && r.at > since);
+/** 自 `since` 起, 这条 duty 在人名下已落的 group 提醒行 (按 holder 分开; 重新计时后从 0 数)。 */
+const groupRowsTo = (s: RoomState, d: Duty, holder: Who, since: number): MsgRow[] =>
+  s.msgs.filter((r) => r.sys === groupSysOf(holder.id) && (r.re ?? []).includes(d.msg) && r.at > since);
+
+const groupGiven = (s: RoomState, d: Duty, holder: Who, since: number): boolean => groupRowsTo(s, d, holder, since).length > 0;
 
 export const overdueDue = (
   s: RoomState, now: number, o: OverdueThresholds, known: (uid: string) => boolean = () => true,
@@ -143,8 +153,15 @@ export const overdueDue = (
     if (holder.kind === "human") {
       if (duty.asker.kind === "wizard" && !s.members.has(whoKey(duty.asker))) return [];
       const last = lastActivity(s, duty, holder, descendantActivity);
-      return o.groupMs > 0 && now - last >= o.groupMs && !groupGiven(s, duty, holder, last)
-        ? [{ duty, holder, level: "group", idleMs: now - last }] : [];
+      // 人名下可重复: 第 k 次 (k ≥ 1) 的间隔 = groupMs × backoff^(k-1); 计数按「自 last 起已落了几行」,
+      // 人 / 提问者的一句新话把 last 前移即清零。到达 humanMaxReminds 后不再落 (0 = 不设上限)。
+      const given = groupRowsTo(s, duty, holder, last).length;
+      const max = o.humanMaxReminds ?? DEFAULT_HUMAN_MAX_REMINDS;
+      if (o.groupMs <= 0 || (max > 0 && given >= max)) return [];
+      const factor = Math.max(1, o.backoff ?? DEFAULT_BACKOFF);
+      const nextMs = o.groupMs * Math.pow(factor, Math.min(given, 10));
+      return now - last >= nextMs
+        ? [{ duty, holder, level: "group", idleMs: now - last, reminds: given + 1, ...(max > 0 && given + 1 >= max ? { final: true } : {}) }] : [];
     }
     if (holder.kind !== "wizard" || !known(holder.id)) return [];
     // 下游还开着: 先催下游 (它自己也在这一轮被逐条判定), 上游两级都不催。
@@ -176,6 +193,7 @@ export const overdueDue = (
 /** 看板的「已超时」口径: 与 `overdueDue` 同一套 holder / 子件 / 球在别处判定, 但不看已落的提醒行 ——
  *  `overdueDue` 是「这一刻该不该落一行」(落过就不再命中), 看板要的是「这条账此刻是不是超时状态」, 所以单独一个稳定谓词。
  *  阈值: wizard 名下过 remindMs (球在同伴手里时只认 groupMs); 人名下过 groupMs; 子件还开着 / 球在人那边 / 没有可催的 holder = 不超时。
+ *  人名下的 `humanMaxReminds` 上限不进来: 它只关「还催不催」, 人一直不回, 看板就该一直显示已超时。
  *  退避与连催上限不进来 (那是「要不要再催一次」, 不是「超没超时」)。idleMs = 距最后一次活动多久 (无 holder 时从开账算)。 */
 export const overdueStateOf = (
   s: RoomState, duty: Duty, now: number, o: OverdueThresholds, known: (uid: string) => boolean = () => true,

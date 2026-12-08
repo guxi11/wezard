@@ -9,7 +9,7 @@ import { createRoomHub } from "../daemon/room-hub.js";
 import { createOverdueScan } from "../daemon/room-overdue.js";
 import { applyOp, DAEMON, type MsgRow, type Who } from "../shared/room.js";
 import { buildClosedDone, buildDescendantActivity, buildOpenChildDuties, groupSysOf, overdueDue } from "../shared/room-overdue.js";
-import { room as mkRoom, say, uid, W } from "./room-fixture.js";
+import { H, room as mkRoom, say, uid, W } from "./room-fixture.js";
 
 const MIN = 60_000;
 const O = { remindMs: 60 * MIN, groupMs: 120 * MIN };
@@ -90,7 +90,48 @@ const seen = (s: S, who: Who, seq: number): void => { applyOp(s, { op: "seen", a
   assert.deepEqual(levels(s, 999 * MIN), [], "join-req 不算");
 }
 
-// ── daemon 扫描 ────────────────────────────────────────────────────────
+// ── 人名下的 duty: 可重复提醒 (groupMs 首行 → backoff 翻倍间隔 → humanMaxReminds 上限 → 活动清零) ────
+{
+  const Hu = H("user:u1");
+  const s = mkRoom("adhoc:hu", [A, Hu]);
+  const ask = say(s, { author: A, kind: "ask", to: [Hu], text: "请确认" }, { now: 0 });
+  const lv = (now: number, o = O) => overdueDue(s, now, o).filter((h) => h.duty.msg === ask.id).map((h) => h.level + ":" + h.reminds + (h.final ? ":final" : ""));
+  assert.deepEqual(lv(119 * MIN), [], "不到 groupMs");
+  assert.deepEqual(lv(120 * MIN), ["group:1"], "第 1 次: groupMs");
+  daemonRow(s, groupSysOf(Hu.id), 120 * MIN, ask.id);
+  assert.deepEqual(lv(239 * MIN), [], "第 2 次间隔 = 120×2");
+  assert.deepEqual(lv(240 * MIN), ["group:2"], "第 2 次: backoff 翻倍");
+  daemonRow(s, groupSysOf(Hu.id), 240 * MIN, ask.id);
+  assert.deepEqual(lv(479 * MIN), [], "第 3 次间隔 = 120×4");
+  assert.deepEqual(lv(480 * MIN), ["group:3:final"], "第 3 次 = humanMaxReminds 缺省 3, 标 final");
+  daemonRow(s, groupSysOf(Hu.id), 480 * MIN, ask.id);
+  assert.deepEqual(lv(9999 * MIN), [], "到上限后不再提醒 (也不刷屏)");
+  // 上限可配: 0 = 不设上限; 1 = 只提醒一次; backoff 1 = 间隔不退避
+  assert.deepEqual(lv(9999 * MIN, { ...O, humanMaxReminds: 0 }), ["group:4"], "0 = 不设上限 (120×2³)");
+  const s2 = mkRoom("adhoc:hu2", [A, Hu]);
+  const ask2 = say(s2, { author: A, kind: "ask", to: [Hu], text: "只催一次" }, { now: 0 });
+  const lv2 = (now: number, o = O) => overdueDue(s2, now, o).filter((h) => h.duty.msg === ask2.id).map((h) => h.level + ":" + h.reminds + (h.final ? ":final" : ""));
+  assert.deepEqual(lv2(120 * MIN, { ...O, humanMaxReminds: 1 }), ["group:1:final"]);
+  daemonRow(s2, groupSysOf(Hu.id), 120 * MIN, ask2.id);
+  assert.deepEqual(lv2(9999 * MIN, { ...O, humanMaxReminds: 1 }), []);
+  daemonRow(s2, groupSysOf(Hu.id), 200 * MIN, ask2.id);
+  assert.deepEqual(lv2(320 * MIN, { ...O, backoff: 1, humanMaxReminds: 0 }), ["group:3"], "backoff 1: 每次间隔都是 groupMs");
+  const s3 = mkRoom("adhoc:hu3", [A, Hu]);
+  say(s3, { author: A, kind: "ask", to: [Hu], text: "关掉" }, { now: 0 });
+  assert.deepEqual(overdueDue(s3, 9999 * MIN, { remindMs: 60 * MIN, groupMs: 0 }), [], "groupMs 0 = 关这一级");
+  // 人 / 提问者的一句新话把计数清零
+  const s4 = mkRoom("adhoc:hu4", [A, Hu]);
+  const ask4 = say(s4, { author: A, kind: "ask", to: [Hu], text: "确认一下" }, { now: 0 });
+  const lv4 = (now: number) => overdueDue(s4, now, O).filter((h) => h.duty.msg === ask4.id).map((h) => h.level + ":" + h.reminds);
+  daemonRow(s4, groupSysOf(Hu.id), 120 * MIN, ask4.id);
+  assert.deepEqual(lv4(240 * MIN), ["group:2"]);
+  say(s4, { author: A, kind: "say", re: [ask4.id], text: "补充一句" }, { now: 300 * MIN });
+  assert.deepEqual(lv4(419 * MIN), [], "活动后重新计时");
+  assert.deepEqual(lv4(420 * MIN), ["group:1"], "计数清零, 又从第 1 次起算");
+  say(s4, { author: Hu, kind: "say", text: "收到" }, { now: 500 * MIN });
+  assert.deepEqual(lv4(9999 * MIN), [], "人回话关账");
+}
+
 const dir = mkdtempSync(join(tmpdir(), "room-overdue-"));
 const store = openRoomStore(dir);
 let clock = 1_000_000;
@@ -493,4 +534,50 @@ const prog = (s: S, ask: MsgRow, at: number): void => { say(s, { author: B, kind
   assert.equal(home.length, 1, "回落默认聊天 (绑定的 home 群) 让人看见");
   assert.match(home[0]!.text, /\.y 名下/);
 }
+// 人名下的 duty (daemon): 每行都是不唤醒的 system 行, 标「第 k 次」; 非绑定 room 每次都转 home 群;
+// 到 humanMaxReminds (缺省 3) 后不再提醒; 人回话关账
+{
+  const r = "adhoc:human";
+  const Hu = H("user:u9");
+  store.ensure(r, { at: 1, kind: "adhoc", by: DAEMON });
+  hub.write(r, [
+    { op: "join", at: 1, room: r, who: A, ord: 1, via: "founder", by: DAEMON },
+    { op: "join", at: 2, room: r, who: Hu, ord: 2, via: "invite", by: A },
+  ]);
+  const k = hub.append(r, { author: A, kind: "ask", origin: "tool", to: [Hu], text: "请人确认" });
+  assert.ok(k.ok);
+  const kid = k.ok ? k.row.id : "";
+  const at0 = k.ok ? k.row.at : clock;
+  const rows = (): MsgRow[] => store.get(r)!.msgs.filter((m) => (m.re ?? []).includes(kid));
+  const homeRows = (): MsgRow[] => store.get("chat:wrG")!.msgs.filter((m) => m.text.includes(kid) && m.sys === "overdue-group");
+  const sc = mkScan();
+  clock = at0 + 121 * MIN;
+  await sc.scan();
+  assert.equal(rows().length, 1, "第 1 次");
+  assert.match(rows()[0]!.text, /第 1 次提醒/);
+  assert.deepEqual(rows()[0]!.wake, [], "不唤醒谁");
+  assert.equal(homeRows().length, 1, "非绑定 room 转 home 群");
+  clock = at0 + 240 * MIN;
+  await sc.scan();
+  assert.equal(rows().length, 2, "第 2 次 (间隔翻倍)");
+  assert.match(rows()[1]!.text, /第 2 次提醒/);
+  clock = at0 + 479 * MIN;
+  await sc.scan();
+  assert.equal(rows().length, 2, "第 3 次还没到 (120×4)");
+  clock = at0 + 480 * MIN;
+  await sc.scan();
+  assert.equal(rows().length, 3, "第 3 次 = 缺省上限");
+  assert.match(rows()[2]!.text, /这是最后一次提醒/);
+  clock = at0 + 9999 * MIN;
+  await sc.scan();
+  assert.equal(rows().length, 3, "到上限后不再提醒");
+  assert.equal(homeRows().length, 3, "home 群同样最多 3 行");
+  // 人回话 (关账), 之后不再有任何行
+  hub.append(r, { author: Hu, kind: "say", origin: "inbound", text: "收到, 我确认" });
+  const n2 = rows().length;
+  clock += 9999 * MIN;
+  await sc.scan();
+  assert.equal(rows().length, n2, "关账后不再提醒");
+}
+
 console.log("room-overdue ok");

@@ -2,7 +2,9 @@
 //   remind → trigger 行唤醒处理人 (hub 的 scanOwed 认 trigger 的 re, 它必须交代);
 //   group  → 逾期 room 里记一行 system (去重用), 非绑定 room 再往处理人 (退到提问者) 的 home 群
 //            写一行 system 让人看见。两条都不带 to: wakeTargets 对 system 行不唤醒任何人。
-//   人名下的 duty (wizard 的 need / 点名人的 ask): 叫不醒人, 只有 group 一级 —— 话直接对人说「⏰ 人 有一条 .wizard 的提问 N 分钟没回」。
+//   人名下的 duty (wizard 的 need / 点名人的 ask): 叫不醒人, 只有 group 一级 —— 话直接对人说「⏰ 第 k 次:
+//   人 有一条 .wizard 的提问 N 分钟没回」; 到 groupMs 落第 1 行, 之后间隔按 backoff 翻倍再落, 最多
+//   humanMaxReminds 次 (人 / 提问者一句新话即清零), 每行标第几次, 最后一次写明「之后不再提醒」。
 //   处理人正忙 (跑着这一轮 / 停在审批框上) 就这一轮不催: 提醒要贴进它的会话, 忙时的提醒只会排队变味。
 //   球在别处 (holder 最后一句是 need 且对方还没回 / 前置 after 未满足) 不发 remind, group 照旧;
 //   催了 maxReminds 次只换来 progress → 不再唤醒, 落一次 group「球可能不在 .X 手里」, 间隔按 backoff 翻倍。
@@ -18,7 +20,7 @@ export interface OverdueDeps {
   log?: Logger;
   now: () => number;
   /** 分钟; 0 = 关该级。每次扫描现读 (hot)。 */
-  thresholds: () => { remindMin: number; groupMin: number; backoff?: number; maxReminds?: number };
+  thresholds: () => { remindMin: number; groupMin: number; backoff?: number; maxReminds?: number; humanMaxReminds?: number };
   rooms: () => readonly string[];
   stateOf: (room: string) => RoomState | undefined;
   append: (room: string, d: Draft, extra?: Partial<JudgeCtx>) => Verdict;
@@ -54,8 +56,9 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
   };
 
   type Out = { remind: number; group: number; mirrored: number };
-  const act = (room: string, s: RoomState, { duty, holder, level, idleMs, exhausted, reminds }: OverdueHit, out: Out): void => {
+  const act = (room: string, s: RoomState, { duty, holder, level, idleMs, exhausted, final, reminds }: OverdueHit, out: Out): void => {
     const holderName = p.nameOf(holder), askerName = p.nameOf(duty.asker), n = mins(idleMs);
+    const humanText = (where: string): string => `[wezard] ⏰ 第 ${reminds ?? 1} 次提醒: ${holderName} 有一条 ${askerName} 的提问 (${duty.msg}${where}) 已 ${n} 分钟没回${final ? " (这是最后一次提醒, 之后不再催)" : ""}`;
     if (level === "remind") {
       // 不走唤醒预算 (照 room-hub reconcileAfter): 预算用尽时 trigger 照写但 wake=[], 去重又认它给过 —— 提醒就静默丢了。
       const v = p.append(room, {
@@ -69,7 +72,7 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
     const human = holder.kind === "human";
     const v = p.append(room, {
       author: DAEMON, kind: "system", origin: "daemon", sys: groupSysOf(holder.id), re: [duty.msg],
-      text: human ? `[wezard] ⏰ ${holderName} 有一条 ${askerName} 的提问 (${duty.msg}) ${n} 分钟没回`
+      text: human ? humanText("")
         : exhausted ? `[wezard] ⏰ 球可能不在 ${holderName} 手里: ${duty.msg} (来自 ${askerName}) 已提醒 ${reminds ?? 0} 次, 每次只回了 progress, ${n} 分钟没有实质进展`
         : `[wezard] ⏰ ${holderName} 名下 ${duty.msg} (来自 ${askerName}) 已 ${n} 分钟没有动静`,
     });
@@ -100,7 +103,7 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
     try {
       const m = p.append(home, {
         author: DAEMON, kind: "system", origin: "daemon", sys: SYS_OVERDUE_GROUP,
-        text: human ? `[wezard] ⏰ ${holderName} 有一条 ${askerName} 的提问 (${duty.msg}, 在 ${p.roomLabel(room)}) ${n} 分钟没回`
+        text: human ? humanText(", 在 " + p.roomLabel(room))
           : exhausted ? `[wezard] ⏰ 球可能不在 ${holderName} 手里: ${duty.msg} (来自 ${askerName}, 在 ${p.roomLabel(room)}) 已提醒 ${reminds ?? 0} 次, 每次只回了 progress, ${n} 分钟没有实质进展`
           : `[wezard] ⏰ ${holderName} 名下 ${duty.msg} (来自 ${askerName}, 在 ${p.roomLabel(room)}) 已 ${n} 分钟没有动静`,
       });
@@ -111,7 +114,7 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
   let running = false; // 上一轮还没跑完 (探 pane 慢) 就跳过这一拍
   const scan = async (): Promise<Out> => {
     const c = p.thresholds();
-    const o = { remindMs: c.remindMin * 60_000, groupMs: c.groupMin * 60_000, backoff: c.backoff, maxReminds: c.maxReminds };
+    const o = { remindMs: c.remindMin * 60_000, groupMs: c.groupMin * 60_000, backoff: c.backoff, maxReminds: c.maxReminds, humanMaxReminds: c.humanMaxReminds };
     const out: Out = { remind: 0, group: 0, mirrored: 0 };
     if (o.remindMs <= 0 && o.groupMs <= 0) return out;
     // 探忙要 await 探 pane, 一轮可能越过下个节拍: 串行化, 不并发写提醒。

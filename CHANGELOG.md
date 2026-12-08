@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Changed
+- **人名下的 duty 可重复提醒: 不再是「人家不说话就永远只提醒一次」** — `shared/room-overdue.ts` 的 human 分支此前只看「自上次活动以来是否已落过一行 group」, 人不回应就再也不催, 看板上那批「wizard 用 `need` 反问了人、原账不关」的停滞 duty 整条泳道长红。现在: 首次过 `rooms.overdue.groupMin` (缺省 120 分钟) 落一行, 之后间隔按 `rooms.overdue.backoff` (缺省 2) 翻倍再落 (120→240→480…), 最多 `rooms.overdue.humanMaxReminds` 次 (新增, 缺省 3, 0 = 不设上限), 每行标「第 k 次」, 最后一行写明「这是最后一次提醒」。仍只落 system 行、不带 `to`、不唤醒谁; 绑定 room 照旧镜像进企微, 非绑定 room 每次都转处理人 (退到提问者) 的 home 群。计数按「自最后一次活动以来已落几行」算 —— 人自己或提问者的一句新话 (`lastActivity` 前移) 即清零重来。看板「已超时」口径不变 (`overdueStateOf` 仍按 `groupMin`, 上限只关「还催不催」)。测试: `tests/room-overdue.test.ts` 补首次 / 退避 / 上限 / 活动清零 / 配置边界, `tests/room-human-duty.test.ts` 的「给过不再给」改为「按退避再给」。
+
 ## [3.0.19] - 2026-12-08
 
 ### Added

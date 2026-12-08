@@ -199,9 +199,10 @@ const heldBy = (s: ReturnType<typeof room>, w: Who) => dutiesHeldBy(s, w);
   assert.deepEqual(tag(100 * MIN), [], "B 的账最后是 need, 人那条还没到 groupMin → 都不报");
   assert.deepEqual(tag(125 * MIN), ["human:T1:group"], "人名下只有 group, 没有 remind; B 不计逾期");
   assert.deepEqual(tag(125 * MIN, () => false), ["human:T1:group"], "人不看名册");
-  // 去重: group 给过就不再给
+  // 去重 / 重复: 按「上次提醒 + 已提醒次数」判 —— 首行后按 backoff 翻倍再提醒, 到 humanMaxReminds (3) 才停
   applyOp(s, { op: "msg", at: 126 * MIN, room: s.id, id: "g1", seq: s.seq + 1, author: DAEMON, ord: 0, speak: "daemon", kind: "system", text: "t", re: [n.id], wake: [], origin: "daemon", sys: groupSysOf("T1") });
-  assert.deepEqual(tag(999 * MIN), [], "给过不再给 (B 仍不计)");
+  assert.deepEqual(tag(244 * MIN), [], "第 2 次还没到 (last=5, 间隔 120×2), B 仍不计");
+  assert.deepEqual(tag(245 * MIN), ["human:T1:group"], "到退避间隔 → 再提醒一次");
   // 人答了: 人名下关掉, B 那条重新计时 (人话是它的收话人, 又开了一条 human duty 给 B)
   say(s, { author: T1, kind: "say", origin: "inbound", text: "main" }, { now: 200 * MIN });
   const after = tag(200 * MIN + 61 * MIN);
@@ -271,7 +272,7 @@ const heldBy = (s: ReturnType<typeof room>, w: Who) => dutiesHeldBy(s, w);
   clock = at + 130 * MIN;
   assert.deepEqual(await mkScan().scan(), { remind: 0, group: 1, mirrored: 0 }, "绑定 room: 本群一行, 不再转 home");
   const row = store.get(g)!.msgs.find((m) => m.sys === "overdue-group@T1")!;
-  assert.match(row.text, /⏰ T1 有一条 \.b 的提问 .* 130 分钟没回/);
+  assert.match(row.text, /⏰ 第 1 次提醒: T1 有一条 \.b 的提问 .* 已 130 分钟没回/);
   assert.deepEqual(row.wake, []);
   assert.ok(mirrored.some((t) => t.includes("130 分钟没回")), "镜像进企微");
   assert.deepEqual(await mkScan().scan(), { remind: 0, group: 0, mirrored: 0 }, "不重复");
@@ -298,7 +299,7 @@ const heldBy = (s: ReturnType<typeof room>, w: Who) => dutiesHeldBy(s, w);
   assert.equal(out.group, 1);
   assert.equal(out.mirrored, 1, "转给提问者的 home 群让人看见");
   const home = store.get(g)!.msgs.filter((m) => m.sys === "overdue-group").pop()!;
-  assert.match(home.text, /T1 有一条 \.b 的提问 .*adhoc:h1.* 125 分钟没回/);
+  assert.match(home.text, /第 1 次提醒: T1 有一条 \.b 的提问 \(.*adhoc:h1.* 已 125 分钟没回/);
 }
 
 console.log("room-human-duty ok");
