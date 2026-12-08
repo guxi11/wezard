@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [3.0.19] - 2026-12-08
+
+### Added
+- **长回合中途升级: 连续忙超 `rooms.longTurn` 催一条 progress** — 持有未结 duty 的 wizard 连续忙满阈值 (缺省 60 分钟, 0 = 关) 时, 看门狗排一条 trigger (re = 它欠的 duty) 交泵投递, 文案「回一条 progress, 不用停手」, 随后按安全判定 (无在飞工具调用 / 无挂起审批卡) 按一次 Esc; 每场连续忙只催一次, 空闲 / 轮终清零。长活不再只剩「判忙强杀」一条路, 账本上先看得见进展。
+
+### Fixed
+- **频道帖的「[不支持的内容]」: 审批 / 提问卡不再投帖子 native 群, 改投问话人私聊** — 帖子 room 的模板卡曾优先投该帖 native 群 chatid (`channel-posts` 的裸 `opk…`, d234e66 起): 企微收下 (errcode 0) 但频道帖评论区画不出模板卡片, 客户端在帖下渲染成一行「[不支持的内容]」, 按钮也点不了 (三次人报都紧跟一次 `batch flushed`; 全量日志里 `template_card_event` 的点击零来自该群)。现在 `daemon/channel.ts` 一律投问话人私聊 (`lastAsker`, 单聊是 aibot 支持按钮卡片的会话), 点击仍按 reqId 回到 approval, 交代照旧评论回原帖; 没有问话人时显式失败, 由 approval 在评论区留一行「投递失败、未被放行」, 不再往帖下贴占位。测试 `tests/channel-topic-card.test.ts` / `tests/channel-no-stream.test.ts` / `tests/strict-channel.test.ts` 跟着改。
+- **MCP 工具面可发现性: relay 自报头 + 发现超时告警 + 宪章写全名** — CLI 的 MCP schema 是延迟加载的, 注册一直在、模型却常看不见 (12-07 有一个 pane 整轮 0 次 `mcp__wezard__` 调用, 改用 curl 手写 /mcp)。charter 的工具名统一写成 `mcp__wezard__<名字>` 并给出 ToolSearch 兜底与「别 curl 绕过」; `mcp-http` 在 initialize 后 30s 仍没见到 `tools/list` / `tools/call` 就 warn, 并在该 pane 下一次注入挂一行提示; relay 请求带 `x-wezard-relay:1`, 不带该头的 `tools/call` 记 warn, 当场发现绕过。
+- **`stop_wizard` end 收账 + `room_duty_cancel` 入口 + 非绑定 room 的停滞提示回落默认聊天** — end 分支补 `leaveRooms`: 实例退出各 room, 名下 open duty 由 daemon 收掉 (人问的转下一位 host, 其余落 canceled 并唤醒提问者), 不再留永远投不进去的僵尸账; 新增 `room_duty_cancel({re, reason})` 作为受支持的收账入口 (处理人已 ended 或逾期过 `groupMin` 时, 提问者 / host / 人可收); dm / adhoc 的 `undelivered` 与 `overdue-group` 没有 home 群时回落 `cfg.defaultChat`, 否则人永远看不见。
+- **判忙升级前先判在飞工具调用 / 挂起审批卡, Esc 指数退避** — 长工具调用执行期间 transcript 不写行, 只看 `lastRecordAt` 会把几分钟的工具调用误判成卡死并强杀 (12-04~07 共 84 次判忙 Esc)。升级前查悬着的 `tool_use` (`mirror-bridge` inFlight) 与会话挂着的审批卡 (`listPending`), 两者都空才 Esc; 同一 uid 的 Esc 间隔按 5 → 10 → 20 → 40 分钟退避, 投递成功才清零。
+
 ### Changed
 - **分派判档: 失败半径 + 多文件两个口子, 四问前置写进 charter** — 之前 light 档的误派不在 `tierFor` 代码, 而在 charter「低风险 coding 默认 light」被 host 过度套用 (26 条 light 实现任务 `tierFor` 全部判 standard)。现在 `daemon/route.ts` 的 `tierFor` 增加两类信号: `BLAST_RE` (推送 / 发版 / 合并 / rebase / 迁移 / 版本号 / CHANGELOG / 多仓 / 跨仓 → standard) 与「具名文件 ≥3 → standard」(纯函数 `fileRefs` 去重计数); 并把「只带『重构』一个判断词且有具名文件」的 phased 子任务放回 light 路径 (其余判断词 / 风险 / 全局 / 失败半径仍推回 standard)。新增纯函数 `signalReasons(task, lead)` 返回命中信号, 进 `route` / `delegate` 回包 (dryRun 也带), 让档位可解释、不再黑盒。charter (`daemon/wizard.ts`) 的 host 派活节、lead playbook、通用编排节与 `delegate` / `spawn_wizard` / `clone_wizard` 的 tier 说明统一为四问 (改哪里知道吗 / ≥3 文件吗 / 要 push·发版·合并·迁移吗 / 有能自动跑的验收吗), 四问全过才 light、拿不准 standard; 「保护 lead 注意力 → 另派 light」限定为只读核查; 执行者连败 2 次 / 发现 ≥3 文件 / 要发布时 `chat_reply need` 请示, 派活方用 `set_model` 同会话升档、执行者不自行改档。
 
@@ -1801,7 +1812,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.18...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.19...HEAD
+[3.0.19]: https://github.com/guxi11/wezard/compare/v3.0.18...v3.0.19
 [3.0.18]: https://github.com/guxi11/wezard/compare/v3.0.17...v3.0.18
 [3.0.17]: https://github.com/guxi11/wezard/compare/v3.0.16...v3.0.17
 [3.0.16]: https://github.com/guxi11/wezard/compare/v3.0.15...v3.0.16
