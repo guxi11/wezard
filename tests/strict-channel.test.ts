@@ -37,10 +37,9 @@ await client.sendMessage("topicX", { msgtype: "markdown", markdown: { content: "
 assert.ok(calls.some((c) => c.via === "cmd" && c.cmd === "aibot_topic_send_post" && c.content?.includes("频道新帖")), "频道 room → send_post");
 assert.ok(!calls.some((c) => c.cmd === "aibot_topic_send_reply"), "频道 room 不评论任何帖子");
 
-// ② 审批卡改投问话人私聊 (频道没有按钮卡片); 非 markdown 丢弃; 普通 chatid 原样放行。
+// ② 审批卡改投问话人私聊 (频道没有按钮卡片); 没问话人时显式失败; 非 markdown 丢弃; 普通 chatid 原样放行。
 calls.length = 0;
-await client.sendMessage("topicX", { msgtype: "template_card", template_card: {} });
-assert.ok(!calls.some((c) => c.via === "cmd"), "无 asker 时整卡丢弃");
+await assert.rejects(client.sendMessage("topicX", { msgtype: "template_card", template_card: {} }), /topic_card_no_target/, "无 asker 时显式失败, 不假装发成功");
 assert.ok(!calls.some((c) => c.via === "send" && c.chatid === "topicX"));
 calls.length = 0;
 await client.sendMessage("topicX", { msgtype: "image", image: {} });

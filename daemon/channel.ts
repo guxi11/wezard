@@ -16,7 +16,7 @@ import type { Config } from "../shared/config.js";
 import { sleep } from "../shared/std.js";
 import { BUILTIN_BOT_NAMES, hasBareMention, leadsWithName, mentionIds, mentionedOthers, mentionsSelf } from "../shared/mention-filter.js";
 import { endsWithBotFooter } from "../shared/message-footer.js";
-import { channelRefOf, learnChannel, learnChannelPost, postBaseOf, postRefOf, topicRoomOf, type ChannelPostRef } from "./channel-posts.js";
+import { channelRefOf, learnChannel, learnChannelPost, postRefOf, topicRoomOf, type ChannelPostRef } from "./channel-posts.js";
 import { parseTopicRoomId, type TopicRoomRef } from "../shared/topic-room.js";
 import { expandHome } from "../shared/paths.js";
 import { inboxName, saveToInbox, sniffExt } from "./media.js";
@@ -445,26 +445,21 @@ export const rawReplyStream = (client: WSClient): ((...args: any[]) => Promise<a
 export const installChannelTransport = (client: WSClient, log: Logger, cfg?: Config): void => {
   log.info("channel transport installed");
   const origSend = client.sendMessage.bind(client);
-  // 帖子 room 的审批 / 提问卡投给谁: 该帖的 native 群 chatid (channel-posts 配对表, 落盘,
-  // reload 后仍在) 优先 —— 它是这个帖子自己的企微群, 按钮卡在那里能正常渲染与回点;
-  // 配不上对 (从没 @ 过机器人) 才退问话人私聊 (lastAsker); 两样都没有就抛 ——
-  // 没送出去的卡绝不静默成功, 否则 approval 会当成「发过了」白等到超时, 用户只觉得被拒。
+  // 帖子 room 的审批 / 提问卡投给谁: **一律问话人私聊**。
+  // 曾经投该帖的 native 群 chatid (channel-posts 配对表里的 opk…) —— 企微收下 (errcode 0),
+  // 但频道帖的评论区画不出模板卡片, 客户端把那帧渲染成一条「[不支持的内容]」, 既点不了又
+  // 挂在帖下 (2026-12-05 / 12-07 / 12-08 三次人报「又发不支持的内容」, 每次都在一次
+  // `batch flushed` 后几分钟内; 帖下评论全部是纯文本评论, 没有 stream / standalone)。
+  // 单聊 (chatid = userid) 是 aibot 支持卡片的两种会话之一 (另一种是群), 点了照样按 reqId
+  // 回到 approval, 交代仍评论回原帖。没有问话人就抛 —— 没送出去的卡绝不静默成功,
+  // approval 会在评论区留一行「投递失败、未被放行」, 也不会再往帖下贴一条占位。
   const sendCardToTopic = (tr: TopicRoomRef, body: any): Promise<any> => {
-    const native = cfg ? postBaseOf(cfg, tr.channel, tr.post) : undefined;
-    const nativeId = native ? native.replace(/^(chat|group):/, "") : "";
     const asker = lastAsker.get(tr.channel) ?? "";
-    if (nativeId) {
-      return origSend(nativeId, body).catch((e: Error) => {
-        log.warn({ topicId: tr.channel, post: tr.post, nativeChat: nativeId, err: e?.message }, "channel: card to native post chat failed");
-        if (asker && asker !== nativeId) return origSend(asker, body);
-        throw e;
-      });
-    }
     if (asker) {
-      log.info({ topicId: tr.channel, post: tr.post, asker }, "channel: card routed to asker DM");
+      log.info({ topicId: tr.channel, post: tr.post, asker }, "channel: card → asker DM (帖子评论区不能渲染卡片)");
       return origSend(asker, body);
     }
-    log.error({ topicId: tr.channel, post: tr.post }, "channel: template_card has no deliverable target");
+    log.error({ topicId: tr.channel, post: tr.post }, "channel: template_card has no deliverable asker");
     return Promise.reject(new Error(`topic_card_no_target:${tr.channel}/${tr.post}`));
   };
   // ── 出站：topic 不走群 chatid，改成频道新帖 ──

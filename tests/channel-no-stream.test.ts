@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pino from "pino";
 import { ConfigSchema } from "../shared/config.js";
-import { installChannelTransport, rawReplyStream } from "../daemon/channel.js";
+import { installChannelEvents, installChannelTransport, rawReplyStream } from "../daemon/channel.js";
 import { learnChannelPost } from "../daemon/channel-posts.js";
 
 const ROOT = mkdtempSync(join(tmpdir(), "channel-no-stream-"));
@@ -40,6 +40,16 @@ const client: any = {
 installChannelTransport(client, log, cfg);
 
 const channelFrame = { headers: {}, body: { chatid: OPK, compat_info: { source: "channel" } } };
+
+// ⑧ 用: 一个频道事件就记下问话人 (卡片投它私聊, 见 ⑧)。
+const ASKER = "T03880027A";
+installChannelEvents(client, cfg, log, { roomFor: () => `topic:${T}/${P}` });
+client.wsManager.handleFrame({
+  cmd: "aibot_topic_event_callback",
+  body: { topic_id: T, msgid: "m-seed", from: { userid: ASKER }, event: { eventtype: "topic_event", topic_event: { type: 1, post_id: "p-seed" } } },
+});
+await new Promise((r) => setTimeout(r, 20));
+calls.length = 0;
 
 // ① 频道帖的 ack / 进度帧: 直接丢弃, 不进行任何传输。
 calls.length = 0;
@@ -93,15 +103,16 @@ calls.length = 0;
 await client.replyStream({ headers: {}, body: { chatid: "wrOtherGroup" } }, "s5", "群里正文", true);
 assert.equal(calls.filter((c) => c.via === "stream").length, 1, "普通群的 stream 行为不变");
 
-// ⑧ replyStreamWithCard: 频道帖的收口正文评论回根帖, 详情卡投帖子原生群 (按钮才点得动), 不落原生 stream。
+// ⑧ replyStreamWithCard: 频道帖的收口正文评论回根帖, 详情卡投**问话人私聊**
+//    (帖子 native 群收下卡片只会在帖下贴一条「[不支持的内容]」, 按钮点不了), 不落原生 stream。
 calls.length = 0;
 const card = { card_type: "button_interaction", main_title: { title: "本轮工具调用" }, task_id: "t1", button_list: [] };
 await client.replyStreamWithCard(mirrorFrame, "s6", "带卡收口正文", true, { templateCard: card });
 assert.equal(calls.filter((c) => c.via === "stream-card").length, 0, "频道帖带卡收口不落原生 stream");
 assert.ok(calls.some((c) => c.via === "cmd" && (c.data as any).cmd === "aibot_topic_send_reply"), "正文评论回根帖");
 const cardSend = calls.find((c) => c.via === "send") as any;
-assert.ok(cardSend, "详情卡投帖子原生群");
-assert.equal(cardSend.data.chatid, OPK);
+assert.ok(cardSend, "详情卡投问话人私聊");
+assert.equal(cardSend.data.chatid, ASKER);
 assert.equal(cardSend.data.body.msgtype, "template_card");
 
 console.log("channel-no-stream: ok");
