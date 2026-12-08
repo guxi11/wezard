@@ -152,6 +152,50 @@ export const workspaceTrustPrompt = (
   };
 };
 
+export interface ExternalImportsPrompt {
+  /** 高亮停在第几项 (0 起)。按按键策略只看它, 不看数字快捷键。 */
+  selected: number;
+  /** 「Yes, allow external imports」的位置 —— 代按前必须把高亮移到它。 */
+  choice: number;
+  labels: string[];
+}
+
+/** Claude Code v2.1.331 启动期的「Allow external CLAUDE.md file imports?」两选框
+ *  (`ClaudeMdExternalIncludesDialog`)。它由祖先目录的 `.claude/rules` / @import 经软链
+ *  解析到 cwd 之外触发, 不产生任何 tool_use, 因而永远不进审批通道 —— 只能由 spawn 侧
+ *  按键或人亲手点。
+ *  只认完整已知形状: 标题 + 「External imports:」+ 至少一条绝对路径 + 恰好两个固定选项
+ *  (其一高亮, 无数字快捷键) + `Enter to confirm · Esc to cancel` 尾行且尾行之后无内容。
+ *  任一不符返回 undefined —— 调用方退回「只通知、不按键」。焦点默认在 No; 盲发 Enter
+ *  等于静默关掉外部导入, 所以这里只报告形状, 按不按由调用方按授权口径决定。 */
+export const externalImportsPrompt = (screen: string): ExternalImportsPrompt | undefined => {
+  const lines = linesOf(screen);
+  if (!lines.some((line) => /^Allow external CLAUDE\.md file imports\?$/u.test(line))) return undefined;
+  const importsAt = lines.findIndex((line) => /^External imports:$/u.test(line));
+  if (importsAt < 0) return undefined;
+  // 框只在真有外部导入时出现; 列表里至少一条绝对路径才算读到了完整形状。
+  if (!lines.slice(importsAt + 1).some((line) => line.startsWith("/"))) return undefined;
+  const footerAt = lines.findIndex((line) => /^Enter to confirm [•·] Esc to cancel$/u.test(line));
+  if (footerAt <= importsAt) return undefined;
+  if (lines.slice(footerAt + 1).some((line) => line.length > 0)) return undefined;
+  const optionRe = /^(?:([❯›>])\s*)?(?:\d+[.)]\s*)?(Yes, allow external imports|No, disable external imports)$/u;
+  const options: { label: string; selected: boolean }[] = [];
+  for (const line of lines.slice(0, footerAt)) {
+    const match = optionRe.exec(line);
+    if (match) options.push({ label: match[2]!, selected: Boolean(match[1]) });
+    // 同一屏上还有别的选择光标 / 数字选项行 → 形状不唯一, 不认识。
+    else if (/^(?:[❯›>]\s+|\d+[.)]\s+)\S/u.test(line)) return undefined;
+  }
+  if (options.length !== 2
+    || options.filter((option) => option.label === "Yes, allow external imports").length !== 1
+    || options.filter((option) => option.selected).length !== 1) return undefined;
+  return {
+    selected: options.findIndex((option) => option.selected),
+    choice: options.findIndex((option) => option.label === "Yes, allow external imports"),
+    labels: options.map((option) => option.label),
+  };
+};
+
 export interface CodebuddyTrustPicker {
   /** 屏上唯一的绝对路径 (canonicalize 后 = 本次 spawn 的 cwd)。 */
   directory: string;

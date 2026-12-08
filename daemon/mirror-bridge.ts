@@ -3552,6 +3552,23 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       .catch(() => undefined);
   };
 
+  // Claude Code 启动期的外部 CLAUDE.md 导入确认框停在屏上、而 spawn 按授权口径没有代按
+  // (该 cwd 的导入没全部落进 wrc.externalImports.allow): 一条 [mirror] 通知让人回 pane
+  // 点 Yes —— 不点的话粘贴会被模态吞掉。同一个 pane 只发一次; 重生会换 pane, 那是新的
+  // 一次出生, 该再说一遍。
+  const externalImportNoticed = new Set<string>();
+  const noticeExternalImports = (a: AttachState | undefined, target: string, blocked: "external-imports" | undefined): void => {
+    if (blocked !== "external-imports") return;
+    const pane = a?.tmuxPane ?? "";
+    const key = `${target}\u0000${pane}`;
+    if (externalImportNoticed.has(key)) return;
+    externalImportNoticed.add(key);
+    const text = "[mirror] ⚠ pane 停在「Allow external CLAUDE.md file imports?」确认框, 需要回 CLI 手动点 Yes 才会继续"
+      + " —— wezard 未代按: 该 cwd 的外部导入没有全部落进 wrc.externalImports.allow。";
+    if (a) sendStandalone(a, text);
+    else log.warn({ target, blocked }, "external imports prompt waiting for a human (无附着, 只落日志)");
+  };
+
   // Like sendStandalone but skips withTagHeader — content already contains the tag header (e.g. as a link).
   const sendRaw = (a: AttachState, content: string): void => {
     const eventId = a.activeEventId;
@@ -6229,6 +6246,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       // 只有换过 pane 才是断点 —— 首次建会话时 prev 为空, 那不是"不连续", 是开局。
       if (prev) markCut(target, spawned.sessionId, "new");
     }
+    noticeExternalImports(spawned, target, r.blocked);
     // Clear the chat's pendingCwd on the BASE record too — the queued switch
     // has just been consumed by this respawn. Without this, a subsequent /new
     // #other would re-apply the same cd and diverge from user intent.
@@ -6443,6 +6461,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       // 开场白不是谁在群里问的: 带活的是私聊派活, 不带的是守护进程让它自报家门 —— 都只进 rolepage。
       spawned.pendingChannel = { channel: "", at: Date.now() };
     }
+    noticeExternalImports(spawned, args.target, r.blocked);
     lg.info({ parent: args.parent, sessionId: fork.sessionId }, "clone: forked");
     afterSpawn();
     return { ok: true, sessionId: fork.sessionId, cwd: r.cwd, inherited: true, model: r.model, modelWarning: r.modelWarning, effort: r.effort };
@@ -8096,6 +8115,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         const deadPane = probe.state === "shell" ? probedPane : "";
         a.tmuxPane = r.tmuxPane;
         a.tmuxSession = r.tmuxSession ?? a.tmuxSession;
+        noticeExternalImports(a, target, r.blocked);
         if (r.cwd) a.runningCwd = r.cwd;
         void retireShellPane(deadPane);
         // What the pane really landed on: a recorded string the CLI refused was
@@ -8676,6 +8696,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
             const deadPane = probe.state === "shell" ? a.tmuxPane : "";
             a.tmuxPane = r.tmuxPane;
             a.tmuxSession = r.tmuxSession;
+            noticeExternalImports(a, a.target, r.blocked);
             void retireShellPane(deadPane);
             if (r.cwd) a.runningCwd = r.cwd;
             freshSpawn = true;

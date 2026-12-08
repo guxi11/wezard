@@ -42,7 +42,7 @@ import { selectModel } from "./model-select.js";
 import type { Effort } from "../shared/effort.js";
 import { hasRegistry, sessionOnPane } from "./wezard-session.js";
 import { memAvailableMb, memShortfall } from "../shared/mem-guard.js";
-import { codebuddyTrustPrompt, externalIncludesWithin, startupConfirmation, startupDialog, workspaceTrustPrompt, workspaceTrustConfig } from "../shared/workspace-trust.js";
+import { codebuddyTrustPrompt, externalImportsPrompt, externalIncludesWithin, startupConfirmation, startupDialog, workspaceTrustPrompt, workspaceTrustConfig } from "../shared/workspace-trust.js";
 import { isModalPane } from "../shared/modal-pane.js";
 import { prepareSessionHooks, sessionHookArgs, type SessionHookSpec } from "../shared/session-hooks.js";
 import { daemonSocketPath } from "../shared/daemon-addr.js";
@@ -576,13 +576,15 @@ const buildSpare = async (
     }
     log.info({ tmuxName: warm, winName: "spare", tmuxPane: pane, cwd: dir, sessionId, cli: spec.backend.name, spare: true }, "spawn-tmux: pane created");
     // 与正常启动同一套就绪判据 (注册表 idle / 输入框 / 退出标记)。
-    const tui = await waitForTuiReady(pane, line, spec.backend, dir, log);
+    const tui = await waitForTuiReady(pane, line, spec.backend, dir, log, cfg);
     // 建不成就是建不成: 失败只 kill, 绝不重试 —— 认不出的 model id 会被重试一次次砸在
     // 同一个判据上, 而备用本来只是提速。
     if (!tui.ready || tui.exited) {
       await runTmux(["kill-pane", "-t", pane]);
       poolRemove(sessionId);
-      log.warn({ pane, cwd: dir, reason: tui.exited ?? "TUI 未就绪", ms: Date.now() - t0 }, "spawn-tmux: spare unusable");
+      const reason = tui.exited
+        ?? (tui.blocked ? "外部导入确认框等人点 (wrc.externalImports.allow 未覆盖该 cwd 的导入)" : "TUI 未就绪");
+      log.warn({ pane, cwd: dir, reason, ...(tui.blocked ? { blocked: tui.blocked } : {}), ms: Date.now() - t0 }, "spawn-tmux: spare unusable");
       return;
     }
     if (spec.model && spec.backend.modelFlag && modelNotRecognized(await capturePaneBottom(pane, "-"), spec.model)) {
@@ -646,6 +648,8 @@ const claimSpare = async (
   const screen = captured.ok ? captured.stdout : "";
   const tuiUp = TUI_READY_RE.test(screen) || sessionOnPane(want.backend.homeDir, spare.pane)?.status === "idle";
   if (cliExit(screen)) return reject("cli exited");
+  // 外部导入框: 名字直说 —— 与人看到的框一致, 而不是笼统的「startup confirmation」。
+  if (externalImportsPrompt(screen)) return reject("external imports prompt on screen (等人点)");
   if (startupConfirmation(screen)) return reject("startup confirmation on screen");
   if (workspaceTrustPrompt(screen, want.backend.name, want.cwd, realpathSync)) return reject("workspace trust prompt on screen");
   if (codebuddyTrustPrompt(screen, want.cwd, realpathSync)) return reject("codebuddy trust prompt on screen");
@@ -798,6 +802,9 @@ interface TuiState {
   ready: boolean;
   /** The CLI quit before it ever took input — why, as far as the screen says. */
   exited?: string;
+  /** 停在启动期的外部 CLAUDE.md 导入确认框上, 且未获授权代按 —— 等人在 pane 里点。
+   *  与「就绪」区分开: 调用方据此给备用 pane 一个说得出的作废理由, 并落一条通知。 */
+  blocked?: "external-imports";
 }
 
 // Active verification that the AI session inside the pane is up and waiting
@@ -857,12 +864,43 @@ export const answerCodebuddyTrust = async (pane: string, cwd: string, log: Logge
   return true;
 };
 
+// Claude Code 启动期的「Allow external CLAUDE.md file imports?」两选框 (形状见
+// shared/workspace-trust.ts 的 externalImportsPrompt)。授权口径与 trustWorkspace 完全一致:
+// 只有 externalIncludesWithin(cwd) 为 true (每一处外部导入都落在 wrc.externalImports.allow
+// 里) 才代按 Yes; 否则一个键都不发 —— 焦点默认在 No, 盲发 Enter 会静默关掉导入。
+// 返回 "waiting-human" = 框在屏上、要人点 (调用方据此落通知并给 pane 一个明确状态)。
+export const answerExternalImports = async (
+  pane: string, cwd: string, authorized: boolean, log: Logger, screen?: string,
+): Promise<"answered" | "waiting-human" | "none"> => {
+  const capture = async (): Promise<string> => {
+    const r = await runTmux(["capture-pane", "-t", pane, "-p"]);
+    return r.ok ? r.stdout : "";
+  };
+  const before = externalImportsPrompt(screen ?? await capture());
+  if (!before) return "none";
+  if (!authorized) return "waiting-human";
+  if (before.selected !== before.choice) {
+    const moved = await runTmux(["send-keys", "-t", pane, before.selected < before.choice ? "Down" : "Up"]);
+    if (!moved.ok) return "none";
+    await sleep(150);
+  }
+  // 与 workspaceTrustPrompt 同一条铁律: 按键前后都重读屏, 形状或高亮变了就不按。
+  const after = externalImportsPrompt(await capture());
+  if (!after || after.selected !== after.choice || after.labels.join("\n") !== before.labels.join("\n")) return "none";
+  const pressed = await runTmux(["send-keys", "-t", pane, "Enter"]);
+  if (!pressed.ok) return "none";
+  log.info({ pane, cwd }, "external imports: confirmed (every import is inside wrc.externalImports.allow)");
+  await sleep(300);
+  return "answered";
+};
+
 const waitForTuiReady = async (
   pane: string,
   cmd: string,
   backend: CliBackend,
   cwd: string,
   log: Logger,
+  cfg: Config,
 ): Promise<TuiState> => {
   const registry = hasRegistry(backend.homeDir);
   const t0 = Date.now();
@@ -870,6 +908,10 @@ const waitForTuiReady = async (
   let resent = false;
   let sawSession = false;
   let lastCap = 0;
+  let blocked: TuiState["blocked"];
+  let externalAnswered = false; // 已经按过一次就不再按: 屏还没重绘时补第二个 Enter 会落进输入框
+  // 外部导入框的授权只按 spawn 时刻的 cwd 算一次: 屏上每拍只做形状识别与按键。
+  const externalAuthorized = externalIncludesWithin(cwd, cfg.wrc.externalImports.allow, [expandHome(backend.homeDir)]);
   // 认不出的启动确认框: ready 判定照旧不放行 (留给本地人工, 不按任何键)。
   while (Date.now() < deadline) {
     await sleep(registry ? REGISTRY_POLL_MS : SCREEN_POLL_MS);
@@ -891,6 +933,13 @@ const waitForTuiReady = async (
     if (exited) return { ready: false, exited };
     if (await answerWorkspaceTrust(pane, backend.name, cwd, log, cap)) continue;
     if (await answerCodebuddyTrust(pane, cwd, log, cap)) continue;
+    // 外部导入框: allow 覆盖全部导入时代按 Yes, 否则只记下「等人」, 一个键都不发。
+    const external = externalAnswered
+      ? "none" as const
+      : await answerExternalImports(pane, cwd, externalAuthorized, log, cap);
+    if (external === "answered") { externalAnswered = true; continue; }
+    // 只以本拍为准: 人点掉之后同一轮里不该继续背着「等人」的旧状态。
+    blocked = external === "waiting-human" ? "external-imports" : undefined;
     if (startupDialog(cap)) continue;
     if (registryIdle) return { ready: true };
     // 注册表认不到这个 pane (schema 不认识 / 后端不写) 时, pane 读屏就是唯一证人;
@@ -913,6 +962,11 @@ const waitForTuiReady = async (
   const exited = cliExit(last);
   if (exited) return { ready: false, exited };
   if (!startupDialog(last) && sawSession && TUI_READY_RE.test(last)) return { ready: true };
+  // 明确原因而不是一句「超时」: 人没点之前, 这个 pane 就是在等人。
+  if (blocked) {
+    log.warn({ pane, cwd, blocked }, "spawn-tmux: external imports prompt waiting for a human (no key sent)");
+    return { ready: false, blocked };
+  }
   log.warn({ pane, registry, sawSession }, "spawn-tmux: TUI ready timeout, proceeding anyway");
   return { ready: false };
 };
@@ -996,6 +1050,11 @@ export interface SpawnResult {
   /** Effort the pane was launched with; absent when none was asked or the
    *  backend can't take it. */
   effort?: Effort;
+  /** The pane is up but parked on Claude Code's external-CLAUDE.md-imports
+   *  prompt and we deliberately sent no key (the imports are not all inside
+   *  `wrc.externalImports.allow`). Callers that own a chat surface should tell
+   *  the human to click Yes in the pane; the paste will otherwise be swallowed. */
+  blocked?: "external-imports";
 }
 
 // Pre-write the "trust this folder" + onboarding markers for `cwd` into
@@ -1277,7 +1336,7 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
     return `${supportsC ? cmd : `cd ${shQuote(cwd)} && ${cmd}`}${EXIT_TAIL}`;
   };
 
-  type Launched = { ok: true; pane: string; ready: boolean; failure?: string } | { ok: false; reason: string };
+  type Launched = { ok: true; pane: string; ready: boolean; failure?: string; blocked?: TuiState["blocked"] } | { ok: false; reason: string };
   // One pane, one CLI process, verified up. `failure` = the CLI couldn't take
   // `flagModel`: it quit, or came up not knowing it.
   const launch = async (flagModel: string | undefined, retry = false): Promise<Launched> => {
@@ -1322,11 +1381,11 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
     // missing jsonl and starts emitting once claude writes the first line.
     let keepPane = false;
     try {
-      const tui = await waitForTuiReady(pane, line, backend, cwd, log);
+      const tui = await waitForTuiReady(pane, line, backend, cwd, log, cfg);
       if (tui.exited) return { ok: true, pane, ready: false, failure: tui.exited };
       const unknown = !!flagModel && tui.ready && modelNotRecognized(await capturePaneBottom(pane, "-"), flagModel);
       keepPane = true;
-      return { ok: true, pane, ready: tui.ready, ...(unknown ? { failure: `CLI 不认识 --model ${flagModel} (欢迎框原样回显, 首轮会 400)` } : {}) };
+      return { ok: true, pane, ready: tui.ready, ...(tui.blocked ? { blocked: tui.blocked } : {}), ...(unknown ? { failure: `CLI 不认识 --model ${flagModel} (欢迎框原样回显, 首轮会 400)` } : {}) };
     } finally {
       if (script) try { unlinkSync(script); } catch { /* already removed */ }
       // A CLI that exited leaves the shell (and sometimes its window/session)
@@ -1406,9 +1465,10 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
     }
     recordCodexPaneSession({ sessionId, jsonlPath, cwd, pane: tmuxPane, startedAt: Date.now() }, cfg.daemon.stateDir);
   }
-  log.info({ tmuxName, tmuxPane, sessionId, jsonlPath, cwd, cli: backend.name, model: resolvedModel, viaFlag, relaunched: !!launchFailure, effort: effortArg, spare: !!spare }, "spawn-tmux: ready");
+  log.info({ tmuxName, tmuxPane, sessionId, jsonlPath, cwd, cli: backend.name, model: resolvedModel, viaFlag, relaunched: !!launchFailure, effort: effortArg, spare: !!spare, ...(landed.blocked ? { blocked: landed.blocked } : {}) }, "spawn-tmux: ready");
   return {
     ok: true, sessionId, jsonlPath, tmuxPane, tmuxSession: tmuxName, cwd, cli: backend.name,
+    ...(landed.blocked ? { blocked: landed.blocked } : {}),
     ...(wanted ? { model: resolvedModel, ...(modelWarning ? { modelWarning } : {}) } : {}),
     ...(effortArg ? { effort: effortArg } : {}),
   };

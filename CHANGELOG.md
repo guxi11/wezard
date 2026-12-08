@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **启动期的「Allow external CLAUDE.md file imports?」确认框: 认得它, 按同一授权口径代按或明确上报** — Claude Code v2.1.331 在祖先目录 `.claude/rules` 经软链解析到 cwd 之外时, 会在 REPL 之前弹一个独立模态 (`Yes, allow external imports` / `No, disable external imports`, 焦点默认在 No)。它不产生 tool_use, 永远不进审批通道; spawn 侧此前只认得目录信任 / CodeBuddy 两个选择器, 对这个框只能干等到 15s 超时后照常注入 —— 注入被模态吞掉, 备用 pane 也只记一句「TUI 未就绪」(12-08 UmaLane0 实测卡了 134s, 全靠人回 pane 点 Yes)。现在 `shared/workspace-trust.ts` 新增 `externalImportsPrompt` 严格形状识别 (标题 + `External imports:` 至少一条绝对路径 + 两个固定选项 + Enter/Esc 尾行, 任一不符即拒认), `daemon/spawn-tmux.ts` 的 `answerExternalImports` 按与 `trustWorkspace` 完全相同的口径处理: **只有 `externalIncludesWithin(cwd)` 为 true (每处导入都落进 `wrc.externalImports.allow`) 才把高亮移到 Yes 并单发一次 Enter, 按键前后都重读屏**; 否则一个键都不发, `waitForTuiReady` 返回 `blocked:"external-imports"` (不再与「就绪」混在一起), 备用 pane 的作废理由写明「外部导入确认框等人点」, `claimSpare` 也单独报这条; `daemon/mirror-bridge.ts` 在新会话 / 分身 / 两条重生路径上按 pane 去重地落一条 `[mirror] ⚠` 通知, 让人回 CLI 手动点。绝不盲发 Enter —— 焦点在 No, 盲按会静默关掉外部导入。测试 `tests/external-imports-prompt.test.ts`。
+
 ### Changed
 - **人名下的 duty 可重复提醒: 不再是「人家不说话就永远只提醒一次」** — `shared/room-overdue.ts` 的 human 分支此前只看「自上次活动以来是否已落过一行 group」, 人不回应就再也不催, 看板上那批「wizard 用 `need` 反问了人、原账不关」的停滞 duty 整条泳道长红。现在: 首次过 `rooms.overdue.groupMin` (缺省 120 分钟) 落一行, 之后间隔按 `rooms.overdue.backoff` (缺省 2) 翻倍再落 (120→240→480…), 最多 `rooms.overdue.humanMaxReminds` 次 (新增, 缺省 3, 0 = 不设上限), 每行标「第 k 次」, 最后一行写明「这是最后一次提醒」。仍只落 system 行、不带 `to`、不唤醒谁; 绑定 room 照旧镜像进企微, 非绑定 room 每次都转处理人 (退到提问者) 的 home 群。计数按「自最后一次活动以来已落几行」算 —— 人自己或提问者的一句新话 (`lastActivity` 前移) 即清零重来。看板「已超时」口径不变 (`overdueStateOf` 仍按 `groupMin`, 上限只关「还催不催」)。测试: `tests/room-overdue.test.ts` 补首次 / 退避 / 上限 / 活动清零 / 配置边界, `tests/room-human-duty.test.ts` 的「给过不再给」改为「按退避再给」。
 
