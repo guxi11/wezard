@@ -45,6 +45,7 @@ import { chatPolicyOf } from "./chat-name.js";
 import { isStewardTarget } from "./steward.js";
 import { wizardStore } from "./wizard.js";
 import { makeStewardGuard } from "./steward-guard.js";
+import { onTurnClosed } from "../shared/turn-events.js";
 import { faceOf, faceRefusal } from "./tool-face.js";
 import { sessionNameFor } from "./session-name.js";
 import { reachable } from "./reach.js";
@@ -1946,6 +1947,8 @@ export const forceCardFor = (
 
 export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarget, flushBeforeCard, nativeModal, externalPrincipals }: ApprovalDeps): Handler => {
   const stewardGuard = makeStewardGuard();
+  // 轮结束按会话清管家手闸的本轮预算 (turn id 缺失时的唯一复位途径, 见 steward-guard.ts)。
+  onTurnClosed((sid) => stewardGuard.resetTurn(sid));
   setCardQuoteMax(cfg.approval.cardQuoteMaxChars);
   const detailUrlFor = (id: string, approver?: string): string =>
     buildDetailUrl(cfg.daemon.detailPublicBase, cfg.daemon.host, cfg.daemon.port, id, approver ? targetChatId(approver) : undefined);
@@ -2194,16 +2197,16 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
     }
     // 管家手闸只看 role (wiring B: 出站门已废, 契约 §7 改由 role 触发)。
     if (owner && isStewardTarget(cfg, wizardStore(), owner)) {
-      const reason = stewardGuard({
+      const verdict = stewardGuard({
         sessionId,
         turn: openTurnsOf(owner, sessionId)[0]?.id ?? "",
         toolName,
         toolInput,
         budget: chatPolicyOf(cfg, owner).stewardBudget,
       });
-      if (reason) {
-        log.info({ toolName, sessionId, owner }, "steward guard reject");
-        json(res, 200, { decision: "deny", reason } satisfies ApproveResp);
+      if (verdict) {
+        log.info({ toolName, sessionId, owner, kind: verdict.kind, command: verdict.command }, "steward guard reject");
+        json(res, 200, { decision: "deny", reason: verdict.reason } satisfies ApproveResp);
         return;
       }
     }

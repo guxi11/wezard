@@ -12,8 +12,12 @@ const FREE = new Set(["ToolSearch", "TodoWrite", "AskUserQuestion", "EnterPlanMo
 /** 亲手干活: 管家一次都不做。 */
 const HANDS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "Agent", "Task"]);
 
-/** 只读的 shell 命令: 只认命令位 (行首或 `;` `&&` `||` `(` `$(` 之后) —— 管道后面的 grep / head 读的是上游输出 (`git log | grep x`), 不算。 */
-const SHELL_READ = /(?:^|[;&|(]\s*|\$\(\s*)(?:cat|head|tail|sed|awk|grep|egrep|rg|ag|less|more|bat|nl|xxd|od|git\s+(?:show|diff|blame|grep))\b/;
+/** 只读的 shell 命令: 只认命令位 (行首或 `;` `&&` `||` `(` `$(` 之后) —— 管道后面的 grep / head 读的是上游输出 (`git log | grep x`), 不算。
+ *  清单按 12-04~07 的 reject 日志补全: git status/log/branch/tag/remote/rev-parse 这些看一眼状态的命令
+ *  以前全算 look (每轮 budget = 4), 管家光「看看它在哪」就把配额用光, 正事只能 delegate。
+ *  tmux 只认列 / 读类子命令 (send-keys / kill-* 不算); `./cli/wezard.sh status|logs` 同理。
+ *  写操作仍由下面的 bashWrites 先判 (find -delete / -exec 也在那里拦)。 */
+const SHELL_READ = /(?:^|[;&|(]\s*|\$\(\s*)(?:cat|head|tail|sed|awk|grep|egrep|rg|ag|less|more|bat|nl|xxd|od|ls|find|wc|jq|file|stat|du|df|tree|which|type|command|git\s+(?:show|diff|blame|grep|status|log|shortlog|ls-files|ls-tree|rev-parse|rev-list|describe|branch|tag|remote|cat-file|show-ref|name-rev)|tmux\s+(?:list-[\w-]+|display-message|capture-pane|show-options|show-environment)|(?:\.\/)?cli\/wezard\.sh\s+(?:status|logs?))\b/;
 const shellReads = (cmd: string): boolean =>
   cmd.split(/\n/).some((line) => SHELL_READ.test(line.replace(/\|\|/g, ";").replace(/\|[^|;&]*/g, "")));
 
@@ -24,6 +28,8 @@ const REDIRECT = /(?:^|[\s;|&(])\d*>>?\s*([^\s&|]+)/g;
 const bashWrites = (command: string): boolean => {
   if (/\bsed\b[^|;&]*\s-\w*i/.test(command)) return true;
   if (/\btee\b/.test(command)) return true;
+  // find 的写动作: -delete / -exec (含 -exec rm / -exec sh -c)。只读的 find 照常放行。
+  if (/\bfind\b[^|;&]*\s-(?:delete|exec)\b/.test(command)) return true;
   for (const m of command.matchAll(REDIRECT)) {
     if (!(m[1] ?? "").startsWith("/dev/")) return true;
   }
@@ -76,31 +82,60 @@ const kindOf = (toolName: string, toolInput: unknown): Kind => {
   return shellReads(cmd) ? "free" : "look";
 };
 
+/** 日志要的命令摘要 (前 120 字): Bash 取 command, REPL 取 code, 其余取输入 JSON。 */
+const commandOf = (toolName: string, toolInput: unknown): string => {
+  const raw = toolName === "Bash"
+    ? (toolInput as { command?: unknown } | null)?.command
+    : toolName === "REPL"
+      ? (toolInput as { code?: unknown } | null)?.code
+      : toolInput;
+  const text = typeof raw === "string" ? raw : raw === undefined ? "" : JSON.stringify(raw);
+  return text.replace(/\s+/g, " ").trim().slice(0, 120);
+};
+
 const DELEGATE = "`delegate({task, name, description})` 交出去 (task 写目标加你知道的背景; 接活者在同一个 room 看得到人的话时别复述原话, 只写补充与验收标准)";
 const handsReason = (toolName: string): string =>
   toolName === "REPL"
     ? `你是这个群的管家, 这段 REPL 在亲手干活 (写文件 / 开子代理) —— 管家一律不做, 用 ${DELEGATE}。这是守护进程拦的, 重试结果一样。`
     : toolName === "Bash"
-    ? `你是这个群的管家, 这条 Bash 在写文件 —— 改文件管家一律不做 (sed -i / 重定向 / tee 也算), 用 ${DELEGATE}。这是守护进程拦的, 重试结果一样。`
+    ? `你是这个群的管家, 这条 Bash 在写文件 —— 改文件管家一律不做 (sed -i / 重定向 / tee / find -delete 也算), 用 ${DELEGATE}。这是守护进程拦的, 重试结果一样。`
     : `你是这个群的管家, ${toolName} 是亲手干活 —— 改文件、开子代理管家一律不做, 用 ${DELEGATE}。这是守护进程拦的, 重试结果一样。`;
 const budgetReason = (budget: number): string =>
   `这一轮你已经自己跑了 ${budget} 次命令 —— 管家每轮只够看一两眼状态。还要接着查, 说明这是一件活: 用 ${DELEGATE}, 结论回来再向人交代。这是守护进程拦的, 别重试。`;
 
+/** 一次拒绝: 理由给模型, kind / command 给日志 (2026-12-07: 日志只有 toolName, 分不出
+ *  是预算用尽还是越位, 也看不出它当时在跑什么)。 */
+export interface StewardReject {
+  reason: string;
+  kind: "hands" | "budget";
+  command: string;
+}
+
 /** 一个管家会话本轮已查的次数; 轮次一换就归零。 */
 interface Tally { turn: string; used: number }
 
-/** 判一次管家的工具调用: 放行 = undefined, 拒 = 理由。`turn` 换了即新一轮; budget < 0 = 不设闸。 */
-export const makeStewardGuard = () => {
+export interface StewardGuard {
+  (a: { sessionId: string; turn: string; toolName: string; toolInput: unknown; budget: number }): StewardReject | undefined;
+  /** 轮结束 (shared/turn-events.ts 的 emitTurnClosed): 按会话清零。
+   *  turn id 缺失时 (openTurnsOf 空, 常见于 CLI 自己开的轮) 旧实现把键退化成 "", 预算跨轮累计、
+   *  永不复位 —— 这条复位是那个 bug 的兜底。 */
+  resetTurn: (sessionId: string) => void;
+}
+
+/** 判一次管家的工具调用: 放行 = undefined, 拒 = {reason, kind, command}。`turn` 换了即新一轮; budget < 0 = 不设闸。 */
+export const makeStewardGuard = (): StewardGuard => {
   const tallies = new Map<string, Tally>();
-  return (a: { sessionId: string; turn: string; toolName: string; toolInput: unknown; budget: number }): string | undefined => {
+  const guard = (a: { sessionId: string; turn: string; toolName: string; toolInput: unknown; budget: number }): StewardReject | undefined => {
     if (a.budget < 0) return undefined;
     const kind = kindOf(a.toolName, a.toolInput);
     if (kind === "free") return undefined;
-    if (kind === "hands") return handsReason(a.toolName);
+    if (kind === "hands") return { reason: handsReason(a.toolName), kind: "hands", command: commandOf(a.toolName, a.toolInput) };
     const prev = tallies.get(a.sessionId);
     const used = prev?.turn === a.turn ? prev.used : 0;
-    if (used >= a.budget) return budgetReason(a.budget);
+    if (used >= a.budget) return { reason: budgetReason(a.budget), kind: "budget", command: commandOf(a.toolName, a.toolInput) };
     tallies.set(a.sessionId, { turn: a.turn, used: used + 1 });
     return undefined;
   };
+  guard.resetTurn = (sessionId: string): void => { tallies.delete(sessionId); };
+  return guard;
 };

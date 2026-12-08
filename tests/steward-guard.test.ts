@@ -1,6 +1,6 @@
 // 单元测试: daemon/steward-guard.ts — 运行: npx tsx tests/steward-guard.test.ts
 import assert from "node:assert";
-import { makeStewardGuard } from "../daemon/steward-guard.js";
+import { makeStewardGuard, type StewardReject } from "../daemon/steward-guard.js";
 
 let passed = 0;
 let failed = 0;
@@ -16,13 +16,13 @@ const t = (name: string, fn: () => void): void => {
 };
 
 // 每个用例独立 guard + 会话, 互不污染计数。
-const probe = (toolName: string, toolInput: unknown, budget = 4): string | undefined => {
+const probe = (toolName: string, toolInput: unknown, budget = 4): StewardReject | undefined => {
   const guard = makeStewardGuard();
   return guard({ sessionId: "s", turn: "t", toolName, toolInput, budget });
 };
 const repl = (code: string): { code: string } => ({ code });
 /** 把同一会话同一轮跑 n 次, 返回每次的判定。 */
-const runN = (n: number, toolName: string, toolInput: unknown, budget = 4): (string | undefined)[] => {
+const runN = (n: number, toolName: string, toolInput: unknown, budget = 4): (StewardReject | undefined)[] => {
   const guard = makeStewardGuard();
   return Array.from({ length: n }, () => guard({ sessionId: "s", turn: "t", toolName, toolInput, budget }));
 };
@@ -93,7 +93,7 @@ t("REPL 又读又写 → 按写拒", () => {
 t("REPL 非读 Bash 吃配额, 超额拒且理由指向 delegate", () => {
   const rs = runN(5, "REPL", repl('return await Bash({ command: "npm install" });'));
   assert.equal(rs[3], undefined);
-  assert.ok(rs[4]?.includes("delegate"));
+  assert.ok(rs[4]?.reason.includes("delegate"));
 });
 t("REPL 纯计算 (无可识别调用) 仍按 look 吃配额", () => {
   const rs = runN(5, "REPL", repl("return 1 + 1;"));
@@ -120,6 +120,50 @@ t("REPL toolInput 无 code 字段 → 保守按 look", () => {
 t("budget < 0 不设闸", () => {
   assert.equal(probe("REPL", repl('await Write({ file_path: "/a", content: "x" });'), -1), undefined);
   assert.equal(probe("Bash", { command: "rm -rf /" }, -1), undefined);
+});
+
+// ── 只读命令补全 (P1-3): 看一眼状态的命令不该吃配额 ──────────────────────
+t("git status/log/branch/remote 与 ls/find/wc/jq/tmux 列 都算只读", () => {
+  for (const command of [
+    "git status",
+    "git log --oneline -5",
+    "git branch -a",
+    "git remote -v",
+    "git rev-parse HEAD",
+    "ls -la daemon",
+    "find . -name '*.ts' -newer x",
+    "wc -l daemon/index.ts",
+    "jq '.rooms' state.json",
+    "tmux list-panes -a -F '#{pane_id}'",
+    "tmux display-message -p '#{pane_id}'",
+    "./cli/wezard.sh status",
+    "cli/wezard.sh logs -f",
+  ]) {
+    const rs = runN(9, "Bash", { command });
+    assert.ok(rs.every((r) => r === undefined), command + " 应放行且不占配额");
+  }
+});
+t("find -delete / -exec 仍是 hands", () => {
+  assert.ok(probe("Bash", { command: "find . -name '*.log' -delete" }));
+  assert.ok(probe("Bash", { command: "find . -name '*.ts' -exec rm {} \\;" }));
+});
+t("拒绝带 kind 与 command (日志可审计)", () => {
+  const hands = probe("Bash", { command: "echo x > daemon/f.ts" });
+  assert.equal(hands?.kind, "hands");
+  assert.equal(hands?.command, "echo x > daemon/f.ts");
+  const rs = runN(5, "Bash", { command: "npm test" });
+  assert.equal(rs[4]?.kind, "budget");
+  assert.equal(rs[4]?.command, "npm test");
+  const long = probe("Bash", { command: "npm " + "x".repeat(400) }, 0);
+  assert.equal(long?.command.length, 120, "command 截到 120 字");
+});
+t("resetTurn: turn 缺失 (键恒为 \"\") 的会话在轮终按会话清零", () => {
+  const guard = makeStewardGuard();
+  const look = { sessionId: "sess-r", turn: "", toolName: "Bash", toolInput: { command: "npm test" }, budget: 1 };
+  assert.equal(guard(look), undefined);
+  assert.equal(guard(look)?.kind, "budget", "同一轮超预算");
+  guard.resetTurn("sess-r");
+  assert.equal(guard(look), undefined, "轮终复位后重新计数");
 });
 
 console.log(failed === 0 ? `\n全部 ${passed} 组通过` : `\n${failed} 组失败`);

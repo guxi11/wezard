@@ -34,6 +34,7 @@ import { canonicalDir, daemonSourceOf } from "../shared/instance-id.js";
 import { roomsDirOf } from "../shared/room.js";
 import { createStatsReader, statsDirOf, type StatsReader } from "../shared/stats-store.js";
 import { feedStatsLine, flushStatsSession, initStatsLog, recordStatsTurn } from "./stats-log.js";
+import { emitTurnClosed } from "../shared/turn-events.js";
 import type { TxLine } from "../shared/stats.js";
 
 export type { ToolDetailRecord, ApprovalDetailRecord, TurnDetailRecord, MarkDetailRecord, TurnItem, TurnInject, TurnUsage, CtxCut, TurnFrom, TurnAgentMeta } from "../shared/detail-store.js";
@@ -281,8 +282,10 @@ const statsOnClose = (r: DetailRecord | undefined): void => {
 
 export const recordTurnClose = (id: string): void => {
   if (!store) return;
-  statsOnClose(store.get(id));
+  const r = store.get(id);
+  statsOnClose(r);
   store.closeTurn(id);
+  if (r?.kind === "turn" && r.sessionId) emitTurnClosed(r.sessionId);
   const full = store.get(id);
   if (full) forwardToRemote(full);
 };
@@ -292,7 +295,9 @@ export const recordCloseOpenTurns = (scope: { target?: string; sessionId?: strin
   if (!store) return;
   const before = new Map(store.list().filter((r) => r.kind === "turn" && !r.closed).map((r) => [r.id, r] as const));
   for (const id of store.closeOpenTurns(scope)) {
-    statsOnClose(before.get(id));
+    const r = before.get(id);
+    statsOnClose(r);
+    if (r?.kind === "turn" && r.sessionId) emitTurnClosed(r.sessionId);
     const full = store.get(id);
     if (full) forwardToRemote(full);
   }
