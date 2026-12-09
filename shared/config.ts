@@ -490,6 +490,10 @@ export const ConfigSchema = z.object({
       perScan: z.number().int().min(1).max(200).default(20).describe("每轮扫描最多归档几个 room (逐个异步, 不堵事件循环)"),
       scanMin: z.number().int().min(1).default(10).describe("归档扫描的最小间隔 (分钟); 搭看门狗的节拍跑, boot 后第一轮也要等满这么久"),
     }).default({}).describe("冷 room 归档 (每次扫描现读)"),
+    tidy: z.object({
+      settleMin: z.number().int().min(0).default(360).describe("room 成员自动清退 (daemon/room-tidy.ts): 非绑定 room (dm / adhoc) 里的 wizard 成员不是 host / dm 两端、名下没有未结 duty、没有自己开出去未关的 duty、没订阅、游标之后没有叫它的行, 且这么多分钟没动静 (说话 / 刚入群), 由 daemon 写 leave (「交差退群」); 退了的人被 room_invite / spawn|delegate 带 room 点名照常回来。名册里已无此身份的 uid 不看这个值, 任何 room 都退。0 = 只清名册已无的, 不清闲置"),
+      perScan: z.number().int().min(1).max(200).default(20).describe("每拍 (看门狗节拍) 最多处理几个 room"),
+    }).default({}).describe("room 成员自动清退 (每拍现读)"),
     zombiePanes: z.object({
       idleMin: z.number().int().min(0).default(360).describe("僵尸 pane 回收 (daemon/zombie-panes.ts): 主 tmux session 里带 @wezard_managed、前台是 shell 且没有任何子进程、窗口独占、没人 attach、没有任何绑定认领 (pane id / shell pid / CLI pid)、窗口已空闲这么多分钟的裸 bash 壳 (earlyoom 杀掉 claude 后的遗留), 连续两拍都满足才 kill-pane; 回收前先追加 <stateDir>/reclaimed-panes.jsonl。0 = 关"),
       perScan: z.number().int().min(1).max(100).default(10).describe("每拍 (看门狗节拍) 最多回收几块"),

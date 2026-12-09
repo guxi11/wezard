@@ -93,7 +93,7 @@ export const present = (tool: string, raw: unknown, input?: Row): unknown => {
     ? { text: row.text.replace("; diagnostics 保留全量。", "。") }
     : {};
   if (tool === "plan_create" || tool === "plan_get" || tool === "plan_update") return {
-    ...pick(row, ["ok"]), ...(row.plan === undefined ? {} : { plan: planBrief(row.plan) }),
+    ...pick(row, ["ok", "shape", "warnings"]), ...(row.plan === undefined ? {} : { plan: planBrief(row.plan) }),
   };
   if (tool === "plan_list") return {
     ...pick(row, ["ok"]), ...(Array.isArray(row.plans) ? { plans: row.plans.map(planBrief) } : {}),

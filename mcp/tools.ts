@@ -176,7 +176,7 @@ const DELEGATE_DESC =
       "派活一步到位: 给 task 或 taskFile+params。产出是一条 chat_ask —— 选中的 wizard 收到一条 duty, 只能用 chat_reply 交代, 没有别的回执通道; 返回实际决定、目标、room 与档位, dryRun 只返回决定与简短理由。lead 只在复杂任务使用。planId 只记录 event 与 plan 的关联，daemon 不会代替 owner 推进 DAG。\n" +
       "先按验收目标分清独立新活和原任务续篇。独立新活另派不等于强制新生, 允许复用近期实际材料相关、空闲且无职责占用的非 lead; 按本次难度派, 不因同项目、公共 AGENTS.md/CLAUDE.md 或词面重叠塞给已有 lead。自动复用要求实质上下文证据、无 lead/任务占用、成本合适; 其余白板 spawn。难度看所需判断而非句长。给 light 前先过四问: 改哪里知道吗 / 要动 ≥3 个文件吗 / 要 push·发版·合并·迁移吗 / 有能自动跑的验收吗; 四问全过才 light, 定位、多文件、发布类、靠人验收一律 standard, 拿不准 standard; 只有复杂方案判断、疑难升级或安全/并发/架构等高风险审查才显式 hard。\n" +
       "task 不复述提问者所在 room 里人已经说过的话: 接活者就在那个 room、人的原话它看得到时, 只写人话里没有的补充 (目标 / 验收标准 / 指哪条消息 id); 只有它看不到那条话 (dm / adhoc, 或新生不在那个 room) 才带原话。\n" +
-      "你不同意就**显式推翻**: `to` 用于人明确指定或已确认必需的上下文连续性, `spawn:true` 硬要新的, `force:true` 只越过缓存成本门控, 不放宽自动复用的相关性。复杂任务用 `lead:true`: lead 建 plan，按阶段创建执行者并验收；简单任务直接派活、不建 plan。并行改同一仓库的多个执行者要各自的 git worktree: delegate 不能指定目录, 这种活由 lead 建 worktree 后用 `spawn_wizard({cwd, task})` 派 (见其 `cwd`)。回包里的 `name` 是落定的执行者名字。\n" +
+      "你不同意就**显式推翻**: `to` 用于人明确指定或已确认必需的上下文连续性, `spawn:true` 硬要新的, `force:true` 只越过缓存成本门控, 不放宽自动复用的相关性。后一步依赖前一步产出的串行链整件交给一个执行者 (或 lead), 别拆成多次 delegate 接力; 复杂任务用 `lead:true`: lead 建 plan，按阶段创建执行者并验收；简单任务直接派活、不建 plan。并行改同一仓库的多个执行者要各自的 git worktree: delegate 不能指定目录, 这种活由 lead 建 worktree 后用 `spawn_wizard({cwd, task})` 派 (见其 `cwd`)。回包里的 `name` 是落定的执行者名字。\n" +
       DISPATCH_SAID_DOC + RESULT_IS_JSON_TEXT;
 
 const DELEGATE_SCHEMA = {
@@ -345,7 +345,7 @@ export const createWezardServer = (): McpServer => {
 
   server.registerTool("plan_create", {
     title: "Create a plan",
-    description: "为复杂任务创建自己的可变 DAG 计划。计划只记录状态，不自动派活或验收；可先创建空任务图，再逐步补全。task.executor 可选，写执行者 wizard 的全局名字 (.name，带不带点都行)，由你自己指派 —— daemon 不自动填。",
+    description: "为复杂任务创建自己的可变 DAG 计划。计划只记录状态，不自动派活或验收；可先创建空任务图，再逐步补全。task.executor 可选，写执行者 wizard 的全局名字 (.name，带不带点都行)，由你自己指派 —— daemon 不自动填。节点可标 kind / writes / oracle; 回包的 shape (依赖图宽度与关键路径) 与 warnings 是只读体检, 不拦写入。",
     inputSchema: PlanInputSchema.shape,
   }, async (a) => unwrap("plan_create", await daemonPost("/plans/create", a as Record<string, unknown>)));
   server.registerTool("plan_get", {
@@ -360,7 +360,7 @@ export const createWezardServer = (): McpServer => {
   }, async (a) => unwrap("plan_list", await daemonPost("/plans/list", a)));
   server.registerTool("plan_update", {
     title: "Update a plan",
-    description: "以 revision 做 CAS 更新。tasks 是整份 DAG 替换；owner 显式推进、暂停、恢复、完成或取消计划。取消不等于完成。task.executor 可选，写执行者 wizard 的全局名字 (.name，带不带点都行) —— 不指派就不写，daemon 不自动填、不给旧记录补值；rolepage 上缺执行者的节点按 plan owner 展示。",
+    description: "以 revision 做 CAS 更新。tasks 是整份 DAG 替换；owner 显式推进、暂停、恢复、完成或取消计划。取消不等于完成。task.executor 可选，写执行者 wizard 的全局名字 (.name，带不带点都行) —— 不指派就不写，daemon 不自动填、不给旧记录补值；rolepage 上缺执行者的节点按 plan owner 展示。节点可标 kind / writes / oracle; 回包的 shape (依赖图宽度与关键路径) 与 warnings 是只读体检, 不拦写入。",
     inputSchema: { planId: z.string().trim().min(1), ...PlanUpdateSchema.innerType().shape },
   }, async (a) => unwrap("plan_update", await daemonPost("/plans/update", a as Record<string, unknown>)));
 

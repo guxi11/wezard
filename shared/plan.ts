@@ -21,6 +21,9 @@ export const PlanTaskSchema = z.object({
    *  plan_update 时自己写; daemon 不自动指派、不默认填充、不迁移旧 journal 行 (缺了就当没有)。
    *  读侧 (rolepage) 按名字解到 wizard 节点, 解不出按 plan owner 展示。 */
   executor: z.string().trim().min(1).max(120).optional().describe("执行者 wizard 的全局名字 (.name, 带不带前导点都行)。可选, 由 plan owner 自己写; 不指派就省略 —— daemon 不自动填。"),
+  kind: z.enum(["contract", "build", "integrate", "verify"]).optional().describe("节点类别: contract 先定接口/类型/schema · build 实现 · integrate 合并分支 · verify 跑判据验收。缺 = 不归类; 只供 plan 体检用。"),
+  writes: z.array(z.string().trim().min(1).max(500)).max(50).optional().describe("这个节点会写的路径 (文件或目录前缀, 允许尾部 /**); 供体检查并行节点写集是否相交。"),
+  oracle: z.string().trim().min(1).max(2000).optional().describe("判据: 证明这个节点做完的命令或标准 (如 npm run typecheck); integrate / verify 节点应写。"),
 }).strict();
 
 const PlanFields = {
