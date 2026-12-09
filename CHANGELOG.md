@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### Added
+- **plan 形状体检: 并行不加速串行链 (admin 消息 740 / 742; 设计 `docs/evolve/plan-shape.md`, P1)** — plan 节点加可选 `kind` (contract / build / integrate / verify) · `writes` · `oracle`; `plan_create` / `plan_get` / `plan_update` 回包多带 `shape` (未完成节点数 · 关键路径 · 最宽 → 串行链 / 窄 / 宽 + 就绪节点, 宽时附 N×25k 起步成本) 与 `warnings` (R1~R7: 窄链多执行者 · 并行写集相交 · 缺契约祖先 · 缺集成/验收收口 · 缺 oracle · 需分 worktree · 依赖已取消节点), 纯 advisory 不拦写入; 宪章「编排」改按依赖图宽度判拆分, lead 打法加「拆分看宽度」, `delegate` 描述提醒串行链别接力。
 - **rolepage 关系图: 工作刚结束的 wizard 节点 3 分钟渐隐 (admin 消息 720)** — busy→idle 之后节点从醒目橙色线性渐变回空闲色, 3 分钟后回到常态; 图例加「刚结束」。结束时刻取名册 `lastTs` (空闲时即那一轮收口), 所以页面重载 / 晚开页按已过多久补算剩余 fade, 不重播满程。纯 CSS animation (`rvfade` + 负 `animation-delay`), 不给节点挂 JS 定时器, 过期的 class 由世界视图 6s 一拍的重画顺带摘掉; 只认有注册表事实的节点。
 - **rolepage 统计视图 (P1 落盘 + 回填 / P2 路由 + 前三张图; 设计 `docs/evolve/rolepage-stats-view.md`, 需求 admin 消息 708 / 711)** — 看「模型什么时候变慢」「并行开多少合适」。侧栏标题行新增 **📈 统计** (URL `#stats` 可分享): 一张按模型的数字表 (调用数 / 输出 tok / 总 tok 含缓存 / 缓存命中 / 耗时 p50·p90 及相对上一个同长窗口的涨跌 / tok/s p50·p10) + 三张共用时间轴、鼠标十字线联动的图, 窗口 6h / 24h / 7d / 30d 可切 (步长 5 分钟 / 5 分钟 / 30 分钟 / 2 小时):
   - **用量**: 按模型堆叠的 **tokens/分钟** 时间轴, 可切 输出 / 输入 (新鲜) / 缓存读 / 缓存写 / 合计 / 调用数, 或「按类型」把 input / output / cache 分开堆。
