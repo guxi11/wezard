@@ -68,6 +68,7 @@ import { readMem, sampleOf } from "./stats-sampler.js";
 import { statEventsOfOps } from "../shared/stats-events.js";
 import { pruneLeaveOps, selectRoomPrune } from "./room-prune.js";
 import { createOverdueScan } from "./room-overdue.js";
+import { selectTidy, tidyLeaveOps } from "./room-tidy.js";
 import { createRoomHub, type RoomHub } from "./room-hub.js";
 import { createExternal, type ExternalGateway } from "./external.js";
 import { extLabel, extNameOf, extReceptionTagOf, extReceptionTargetOf, receptionDenial } from "../shared/external.js";
@@ -2929,6 +2930,26 @@ const main = async (): Promise<void> => {
     const overdueTimer = setInterval(overdueScan, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     overdueTimer.unref?.();
     setTimeout(overdueScan, 20_000).unref?.();
+    // room 成员自动清退: 名册已无的 uid 任何 room 都退, dm / adhoc 里交差的执行者退 (规则见 room-tidy.ts)。
+    // 名册空 (还没载入) 不判; 每拍至多 perScan 个 room, 写不进去只 warn, 下一拍再来。
+    const tidyScan = (): void => {
+      if (!wizards.all().length) return;
+      const now = Date.now();
+      const ctx = { now, settleMs: (cfg.rooms?.tidy?.settleMin ?? 360) * 60_000, graceMs: 10 * 60_000, known: (uid: string) => !!wizards.byUid(uid) };
+      roomStore.ids().flatMap((id) => {
+        const s = roomState(id);
+        const drops = s ? selectTidy(s, ctx) : [];
+        return drops.length && s ? [{ s, drops }] : [];
+      }).slice(0, cfg.rooms?.tidy?.perScan ?? 20).forEach(({ s, drops }) => {
+        try {
+          hub.write(s.id, tidyLeaveOps(s, drops, now));
+          roomLog.info({ room: s.id, left: drops.map((d) => d.who.id + " (" + d.why + ")") }, "room-tidy: 已写 leave");
+        } catch (e) { roomLog.warn({ room: s.id, err: errText(e) }, "room-tidy: 写 leave 失败"); }
+      });
+    };
+    const tidyTimer = setInterval(tidyScan, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
+    tidyTimer.unref?.();
+    setTimeout(tidyScan, 30_000).unref?.();
     // 统计视图的 60s 状态采样 (P3): 不碰 tmux, 读注册表 / transcript / 账本 (见 stats-sampler.ts); 与看门狗同一类后台任务。
     const statsSample = async (): Promise<void> => {
       const owing = new Set<string>();
