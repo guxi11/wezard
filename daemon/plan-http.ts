@@ -1,8 +1,10 @@
 import type { IncomingMessage } from "node:http";
-import { PlanInputSchema, PlanUpdateSchema, type PlanOrigin } from "../shared/plan.js";
+import { PlanInputSchema, PlanUpdateSchema, type PlanOrigin, type PlanRecord } from "../shared/plan.js";
 import { ZodError } from "zod";
 import type { HttpServer } from "./http.js";
 import { json } from "./http.js";
+import { planReport } from "../shared/plan-shape.js";
+import { FRESH_CTX } from "./route.js";
 import { PlanError, type PlanStore } from "./plans.js";
 
 const objectOf = (value: unknown): Record<string, unknown> => {
@@ -13,6 +15,12 @@ const objectOf = (value: unknown): Record<string, unknown> => {
 const inputOf = (body: unknown, omit: readonly string[] = []): Record<string, unknown> => {
   const excluded = new Set(["sessionId", "tmuxPane", "target", ...omit]);
   return Object.fromEntries(Object.entries(objectOf(body)).filter(([key]) => !excluded.has(key)));
+};
+
+/** 体检回包: shape 一行; warnings 空就不带字段。 */
+const withReport = (plan: PlanRecord): Record<string, unknown> => {
+  const { shape, warnings } = planReport(plan.tasks, { freshCtx: FRESH_CTX });
+  return { ok: true, plan, shape, ...(warnings.length ? { warnings } : {}) };
 };
 
 const errorResponse = (res: Parameters<typeof json>[0], error: unknown, fallback = 400): void => {
@@ -33,7 +41,7 @@ export const registerPlanRoutes = (http: HttpServer, options: {
     try { raw = inputOf(body); } catch (error) { errorResponse(res, error); return; }
     const parsed = PlanInputSchema.safeParse(raw);
     if (!parsed.success) { json(res, 400, { ok: false, reason: parsed.error.message }); return; }
-    try { json(res, 200, { ok: true, plan: options.store.create(self, parsed.data, Date.now(), options.origin?.(self)) }); }
+    try { json(res, 200, withReport(options.store.create(self, parsed.data, Date.now(), options.origin?.(self)))); }
     catch (error) { errorResponse(res, error, 409); }
   });
 
@@ -46,7 +54,7 @@ export const registerPlanRoutes = (http: HttpServer, options: {
         throw new Error("planId required; unknown fields are not allowed");
       const plan = options.store.get(input.planId);
       if (!plan) { json(res, 404, { ok: false, reason: "plan not found" }); return; }
-      json(res, 200, { ok: true, plan });
+      json(res, 200, withReport(plan));
     } catch (error) { errorResponse(res, error); }
   });
 
@@ -72,7 +80,7 @@ export const registerPlanRoutes = (http: HttpServer, options: {
     if (typeof planId !== "string" || !planId.trim()) { json(res, 400, { ok: false, reason: "planId required" }); return; }
     const parsed = PlanUpdateSchema.safeParse(inputOf(body, ["planId"]));
     if (!parsed.success) { json(res, 400, { ok: false, reason: parsed.error.message }); return; }
-    try { json(res, 200, { ok: true, plan: options.store.update(self, planId, parsed.data) }); }
+    try { json(res, 200, withReport(options.store.update(self, planId, parsed.data))); }
     catch (error) { errorResponse(res, error, 409); }
   });
 };
