@@ -361,7 +361,7 @@ const whenOf = (v: number | string | undefined, now: number): number | undefined
 const pad = (n: number): string => String(n).padStart(2, "0");
 const day = (d: Date): string => pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 const clock = (d: Date): string => pad(d.getHours()) + ":" + pad(d.getMinutes());
-const stamp = (ts: number, now: number): string => {
+export const stamp = (ts: number, now: number): string => {
   const d = new Date(ts);
   return d.toDateString() === new Date(now).toDateString() ? clock(d) : day(d) + " " + clock(d);
 };
