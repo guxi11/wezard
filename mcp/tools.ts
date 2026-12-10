@@ -741,7 +741,8 @@ export const createWezardServer = (): McpServer => {
       description:
         "把本机一个文件作为**图片 / 文件 / 语音 / 视频消息**发进 room —— notify 的媒体版, 同样不唤醒谁、不开 duty。截图、图表、导出报表、日志包要给人时用它, 别只在回复里写一个本地路径 (人那边打不开)。\n" +
         "`kind` 省略按扩展名定: png/jpg/jpeg/gif → image, mp4 → video, amr → voice, 其余 → file。企微上限: 图片 ≤10MB、视频 mp4 ≤10MB、语音只收 amr ≤2MB、文件 ≤20MB; 超了直接报错并告诉你怎么改 (大图改 `kind:\"file\"`)。\n" +
-        "`re` 只把这行挂到那条消息的线程上 —— 它不关任何 duty, 要交代就另调 chat_reply。",
+        "`re` 只把这行挂到那条消息的线程上 —— 它不关任何 duty, 要交代就另调 chat_reply。\n" +
+        "**只能发往有人看得见的 room**: 绑定企微的群 / 单聊 / 频道帖照常; dm / adhoc 这类只在 rolepage 里存在的 room 会被拒绝 (文件到不了人那边), 要给人就发去绑定 room。",
       inputSchema: currentAddressSchema({
         room: z.string().optional().describe(ROOM_DOC),
         path: z.string().describe("本机绝对路径 (`~` 可用)"),

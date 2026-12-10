@@ -73,7 +73,12 @@ export const adhocRoomId = (randomHex: string): string => {
 };
 /** 绑定传输的 room = base principal 原样 (\`chat:…\` / \`user:…\`, 含 \`~bot\`); 无绑定的是 dm: / adhoc:。 */
 export const isBoundRoom = (room: string): boolean => !!room && !room.startsWith("dm:") && !room.startsWith("adhoc:");
-export const dmPeers = (room: string): [string, string] | undefined => {
+/** 这个 room 有没有人看得见 (send_file 的落点判据): 绑定 room 的每条 msg 都镜像进企微 / 帖子, 人看得到;
+ *  非绑定 room (dm / adhoc) 只存在于 rolepage, 只有成员里真有人 (kind === "human") 时文件才到得了人手上。
+ *  state 缺席 (room 还没建) 时按 id 判 —— 绑定 room 由入站懒建, 概念上仍有人可见。 */
+export const hasHumanAudience = (s: RoomState | undefined, room: string): boolean =>
+  s ? isBoundRoom(room) || [...s.members.values()].some((m) => m.who.kind === "human") : isBoundRoom(room);
+export const dmPeers =(room: string): [string, string] | undefined => {
   if (!room.startsWith("dm:")) return undefined;
   const [a, b] = room.slice(3).split("|");
   return isUid(a) && isUid(b) ? [a, b] : undefined;

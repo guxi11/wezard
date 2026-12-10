@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Added
+- **`send_file` 只能发往有人看得见的 room** — dm / adhoc 这类只在 rolepage 存在的 room 里文件到不了人那边, 发了等于石沉大海。`shared/room.ts` 新增纯函数 `hasHumanAudience(s, room)`: 绑定企微的 room (群 / 单聊 / 频道帖, `isBoundRoom`) 的每条 msg 本来就镜像进企微, 算有人可见; 非绑定 room 只有当前成员里真有人 (`kind === "human"`) 才算。`POST /room/file` 在落账前判定, 不成立返回 403 并说明原因 (改发绑定群 / 有人成员的 room); `send_file` 工具描述同步补这条约束。`notify` / `chat_say` / `chat_reply` 行为不变, 只拦文件。测试 `tests/room-human-audience.test.ts`。
+
 ### Fixed
 - **启动期的「Allow external CLAUDE.md file imports?」确认框: 认得它, 按同一授权口径代按或明确上报** — Claude Code v2.1.331 在祖先目录 `.claude/rules` 经软链解析到 cwd 之外时, 会在 REPL 之前弹一个独立模态 (`Yes, allow external imports` / `No, disable external imports`, 焦点默认在 No)。它不产生 tool_use, 永远不进审批通道; spawn 侧此前只认得目录信任 / CodeBuddy 两个选择器, 对这个框只能干等到 15s 超时后照常注入 —— 注入被模态吞掉, 备用 pane 也只记一句「TUI 未就绪」(12-08 UmaLane0 实测卡了 134s, 全靠人回 pane 点 Yes)。现在 `shared/workspace-trust.ts` 新增 `externalImportsPrompt` 严格形状识别 (标题 + `External imports:` 至少一条绝对路径 + 两个固定选项 + Enter/Esc 尾行, 任一不符即拒认), `daemon/spawn-tmux.ts` 的 `answerExternalImports` 按与 `trustWorkspace` 完全相同的口径处理: **只有 `externalIncludesWithin(cwd)` 为 true (每处导入都落进 `wrc.externalImports.allow`) 才把高亮移到 Yes 并单发一次 Enter, 按键前后都重读屏**; 否则一个键都不发, `waitForTuiReady` 返回 `blocked:"external-imports"` (不再与「就绪」混在一起), 备用 pane 的作废理由写明「外部导入确认框等人点」, `claimSpare` 也单独报这条; `daemon/mirror-bridge.ts` 在新会话 / 分身 / 两条重生路径上按 pane 去重地落一条 `[mirror] ⚠` 通知, 让人回 CLI 手动点。绝不盲发 Enter —— 焦点在 No, 盲按会静默关掉外部导入。测试 `tests/external-imports-prompt.test.ts`。
 
