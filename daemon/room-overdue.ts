@@ -13,14 +13,14 @@
 import type { Logger } from "pino";
 import { baseOfKey } from "../shared/session-label.js";
 import { DAEMON, isBoundRoom, type Draft, type JudgeCtx, type RoomState, type Verdict, type Who } from "../shared/room.js";
-import { buildClosedDone, buildDescendantActivity, buildOpenChildDuties, groupSysOf, overdueDue, type OverdueHit, STATUS_GUIDE, SYS_OVERDUE_GROUP, SYS_OVERDUE_REMIND } from "../shared/room-overdue.js";
+import { buildClosedDone, buildDescendantActivity, buildOpenChildDuties, groupSysOf, overdueDue, parkedOverdue, type OverdueHit, STATUS_GUIDE, SYS_OVERDUE_GROUP, SYS_OVERDUE_REMIND } from "../shared/room-overdue.js";
 import { overdueOwnerRoom } from "../shared/external.js";
 
 export interface OverdueDeps {
   log?: Logger;
   now: () => number;
   /** 分钟; 0 = 关该级。每次扫描现读 (hot)。 */
-  thresholds: () => { remindMin: number; groupMin: number; backoff?: number; maxReminds?: number; humanMaxReminds?: number };
+  thresholds: () => { remindMin: number; groupMin: number; backoff?: number; maxReminds?: number; humanMaxReminds?: number; humanCloseMin?: number };
   rooms: () => readonly string[];
   stateOf: (room: string) => RoomState | undefined;
   append: (room: string, d: Draft, extra?: Partial<JudgeCtx>) => Verdict;
@@ -33,6 +33,9 @@ export interface OverdueDeps {
   /** 处理人这一轮还在跑 / 停在审批框上 (isBusy 把 parked 也算忙): 忙就不催, 等它闲下来。
    *  缺省 = 都不忙 (单测 / 只读部署)。 */
   isBusy?: (uid: string) => Promise<boolean> | boolean;
+  /** 处理人停在审批卡上 (等人点卡): 它不是「在干活」, 却因为算忙而被逾期扫描整条跳过 ——
+   *  一张卡挂一天也永远不会有任何提醒。这类 holder 由 parkedOverdue 补一次 group 行 (不唤醒)。 */
+  isParked?: (uid: string) => Promise<boolean> | boolean;
   /** 处理人与提问者都没有 home 群时的回落 (= cfg.defaultChat): 非绑定 room 的升级行发这里,
    *  否则人永远看不见。缺省 = 只记账本。 */
   defaultChat?: () => string;
@@ -55,8 +58,8 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
     return p.stateOf(c) ? c : undefined;
   };
 
-  type Out = { remind: number; group: number; mirrored: number };
-  const act = (room: string, s: RoomState, { duty, holder, level, idleMs, exhausted, final, reminds }: OverdueHit, out: Out): void => {
+  type Out = { remind: number; group: number; mirrored: number; closed?: number };
+  const act = (room: string, s: RoomState, { duty, holder, level, idleMs, exhausted, final, reminds, parked }: OverdueHit, out: Out): void => {
     const holderName = p.nameOf(holder), askerName = p.nameOf(duty.asker), n = mins(idleMs);
     const humanText = (where: string): string => `[wezard] ⏰ 第 ${reminds ?? 1} 次提醒: ${holderName} 有一条 ${askerName} 的提问 (${duty.msg}${where}) 已 ${n} 分钟没回${final ? " (这是最后一次提醒, 之后不再催)" : ""}`;
     if (level === "remind") {
@@ -68,11 +71,22 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
       if (v.ok) out.remind++; else p.log?.warn({ room, msg: duty.msg, reason: v.reason }, "overdue: remind 写入被拒");
       return;
     }
+    // 人名下的账提醒到顶、宽限也过完: 收账 (B1)。人一直不说话, 这条账不能永远开着 ——
+    // daemon 写 canceled, **唤醒提问的 wizard** (球回到它手里: 改派 / 换人问 / 自己做完)。
+    if (level === "close") {
+      const v = p.append(room, {
+        author: DAEMON, kind: "reply", re: [duty.msg], status: "canceled", statusGiven: true, origin: "daemon", sys: "human-timeout",
+        text: `[wezard] 收掉一条等人无果的账: ${askerName} 问 ${holderName} 的 ${duty.msg} 已提醒 ${reminds ?? 0} 次、${n} 分钟没有回应, 不再挂着; ${askerName} 请自行推进或重新确认。`,
+      });
+      if (v.ok) out.closed = (out.closed ?? 0) + 1; else p.log?.warn({ room, msg: duty.msg, reason: v.reason }, "overdue: 人名下 duty 自动收账被拒");
+      return;
+    }
     // 人名下的账: 叫不醒人, 话直接对人说 (镜像进企微); 非绑定 room 的转 home 群见下。
     const human = holder.kind === "human";
     const v = p.append(room, {
       author: DAEMON, kind: "system", origin: "daemon", sys: groupSysOf(holder.id), re: [duty.msg],
       text: human ? humanText("")
+        : parked ? `[wezard] ⏰ ${holderName} 停在审批卡上 (${duty.msg}, 来自 ${askerName}) 已 ${n} 分钟没有进展 —— 卡在等人点同意/拒绝, 没人点它就永远不动`
         : exhausted ? `[wezard] ⏰ 球可能不在 ${holderName} 手里: ${duty.msg} (来自 ${askerName}) 已提醒 ${reminds ?? 0} 次, 每次只回了 progress, ${n} 分钟没有实质进展`
         : `[wezard] ⏰ ${holderName} 名下 ${duty.msg} (来自 ${askerName}) 已 ${n} 分钟没有动静`,
     });
@@ -104,6 +118,7 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
       const m = p.append(home, {
         author: DAEMON, kind: "system", origin: "daemon", sys: SYS_OVERDUE_GROUP,
         text: human ? humanText(", 在 " + p.roomLabel(room))
+          : parked ? `[wezard] ⏰ ${holderName} 停在审批卡上 (${duty.msg}, 来自 ${askerName}, 在 ${p.roomLabel(room)}) 已 ${n} 分钟没有进展 —— 卡在等人点卡`
           : exhausted ? `[wezard] ⏰ 球可能不在 ${holderName} 手里: ${duty.msg} (来自 ${askerName}, 在 ${p.roomLabel(room)}) 已提醒 ${reminds ?? 0} 次, 每次只回了 progress, ${n} 分钟没有实质进展`
           : `[wezard] ⏰ ${holderName} 名下 ${duty.msg} (来自 ${askerName}, 在 ${p.roomLabel(room)}) 已 ${n} 分钟没有动静`,
       });
@@ -114,7 +129,7 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
   let running = false; // 上一轮还没跑完 (探 pane 慢) 就跳过这一拍
   const scan = async (): Promise<Out> => {
     const c = p.thresholds();
-    const o = { remindMs: c.remindMin * 60_000, groupMs: c.groupMin * 60_000, backoff: c.backoff, maxReminds: c.maxReminds, humanMaxReminds: c.humanMaxReminds };
+    const o = { remindMs: c.remindMin * 60_000, groupMs: c.groupMin * 60_000, backoff: c.backoff, maxReminds: c.maxReminds, humanMaxReminds: c.humanMaxReminds, humanCloseMs: c.humanCloseMin !== undefined ? c.humanCloseMin * 60_000 : undefined };
     const out: Out = { remind: 0, group: 0, mirrored: 0 };
     if (o.remindMs <= 0 && o.groupMs <= 0) return out;
     // 探忙要 await 探 pane, 一轮可能越过下个节拍: 串行化, 不并发写提醒。
@@ -142,6 +157,16 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
         busyCache.set(uid, busy);
         return busy;
       };
+      const parkedCache = new Map<string, boolean>();
+      const parkedOf = async (uid: string): Promise<boolean> => {
+        if (!p.isParked) return false;
+        const hit = parkedCache.get(uid);
+        if (hit !== undefined) return hit;
+        let parked = false;
+        try { parked = await p.isParked(uid); } catch { parked = false; }
+        parkedCache.set(uid, parked);
+        return parked;
+      };
       for (const [room, s] of states) {
         for (const hit of overdueDue(s, now, o, known, descendant, openChild, closedDone)) {
           // 忙 = 这一轮还在跑 / 停在审批框上: 不落提醒, 等它闲下来下一轮再判 (去重认账本, 不认内存)。
@@ -150,7 +175,16 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
           try { act(room, s, hit, out); } catch (e) { p.log?.warn({ room, msg: hit.duty.msg, err: (e as Error).message }, "overdue: 单条处理失败, 跳过"); }
         }
       }
-      if (out.remind || out.group) p.log?.info(out, "overdue: 本轮逾期动作");
+      // 停在审批卡上的 holder 不算「在干活」, 却因为忙被上面整条跳过 —— 一张卡挂一天也没人知道。
+      // 这里补一次 group 行 (不唤醒; 去重与普通 group 行共用)。放在上面之后: 这一轮已经落过 group 的不重复。
+      // 没有 isParked (单测 / 只读部署) 就整段跳过: 不为一段永远不触发的判定多付一轮 await。
+      if (p.isParked) for (const [room, s] of states) {
+        for (const hit of parkedOverdue(s, now, o, known, descendant, openChild, closedDone)) {
+          if (!(await parkedOf(hit.holder.id))) continue;
+          try { act(room, s, { ...hit, parked: true }, out); } catch (e) { p.log?.warn({ room, msg: hit.duty.msg, err: (e as Error).message }, "overdue: 停卡升级失败, 跳过"); }
+        }
+      }
+      if (out.remind || out.group || out.closed) p.log?.info(out, "overdue: 本轮逾期动作");
       return out;
     } finally { running = false; }
   };

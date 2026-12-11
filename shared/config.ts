@@ -476,7 +476,12 @@ export const ConfigSchema = z.object({
       backoff: z.number().min(1).default(2).describe("提醒退避倍数: 同一条 duty 自上一条非 progress 实质行以来, 每催一次只换来 progress, 下一次提醒的间隔 = remindMin × backoff^已催次数 (60→120→240); 人名下 duty 的重复提醒同用这个倍数 (120→240→480); 1 = 不退避"),
       maxReminds: z.number().int().min(0).default(2).describe("连续催了这么多次仍只换来 progress 后, 不再唤醒处理人, 改在 room 记一次「球可能不在 .X 手里」(非绑定 room 同样转 home 群); 0 = 不设上限"),
       humanMaxReminds: z.number().int().min(0).default(3).describe("人名下的 duty (wizard 的 need / 点名人的 ask) 最多提醒几次: 首次过 groupMin 落一行, 之后按 backoff 翻倍间隔再落, 每行标「第 k 次」, 人 / 提问者说一句新话即重新计数; 只落 system 行、不唤醒谁; 0 = 不设上限"),
-    }).default({}).describe("duty 逾期两级提醒 (每次看门狗间隔现读; 不自动 canceled)"),
+      humanCloseMin: z.number().int().min(0).default(1440).describe("人名下的 duty 到 humanMaxReminds 之后, 再过这么多分钟仍无任何新活动就自动收账 (daemon 写 canceled, 唤醒提问的 wizard 让它改派 / 重问 / 自己做完), 并在原 room 记一行; 这是「问了一个不理的人」那条永远开着的账的出口; 0 = 不自动收"),
+    }).default({}).describe("duty 逾期两级提醒 + 人名下到顶自动收账 (每次看门狗间隔现读)"),
+    staleGc: z.object({
+      minIdleMin: z.number().int().min(0).default(1440).describe("陈旧 duty 批量清理 (wezard rooms gc / POST /rooms/stale-gc) 的空闲阈值: 距最后一次活动超过这么多分钟的账才算候选; 0 = 关整条通路"),
+      humanWaitMin: z.number().int().min(0).default(1440).describe("陈旧清理对「人问的账」的下限: 提问者是人时至少要空闲这么多分钟 (与 minIdleMin 取大)"),
+    }).default({}).describe("陈旧 duty 批量清理的判据 (只由显式 CLI / HTTP 触发, 不自动跑; 血缘有未关子件 / 活跃 plan / 人在等 (need) 的一律不收)"),
     longTurn: z.number().int().min(0).default(60).describe("长回合中途升级 (P1-1): 同一 wizard 连续忙且仍持有未结 duty 超过这么多分钟 → 给它排一条「回一条 progress, 不用停手」的提醒, 并在安全时 (没有在飞工具调用 / 挂起审批卡) 按一次 Esc; 0 = 关。只看这一场连续忙, 轮终清零"),
     replyHint: z.object({
       window: z.number().int().min(0).default(10).describe("唤醒文本里「你要交代: <id> (…)」后面那半句用法提示 (「—— 用 chat_reply({re, text, status}) 交代。」) 的节流窗口, 单位 = 该 wizard 最近成功投递的唤醒批次数 (跨 room 同批算一次): 窗口内它写过任何 chat_reply 就不再附; 批次不足该数 (新 wizard) 或窗口内没写过就附; 0 = 每次都附。id 短形始终保留; 不影响轮终 / Stop hook 的欠账提醒"),

@@ -38,13 +38,15 @@ export interface TurnRow {
   x?: string;
 }
 
-/** 60s 状态采样 (P3): 每个 wizard 此刻落在哪一类。ow = 没在跑、没停在审批卡、名下却有开着的 duty (「欠账闲着」)。 */
+/** 60s 状态采样 (P3): 每个 wizard 此刻落在哪一类。ow = 没在跑、没停在审批卡、名下却有开着的 duty (「欠账闲着」);
+ *  wh = 同样闲着且名下有账, 但球在人手里 (need 开在人名下且没回) —— 这一类是「等人」, 不是「欠活」,
+ *  泳道不再把它染成红底 (老行没有 wh / whT)。 */
 export interface SampleRow {
   k: "s";
   t: number;
-  wk: number; pk: number; id: number; cd: number; ow: number;
-  /** 欠账闲着的 / 停在审批卡上的 wizard target (泳道画红底 / 标审批用; 通常很短)。 */
-  owT?: string[]; pkT?: string[];
+  wk: number; pk: number; id: number; cd: number; ow: number; wh?: number;
+  /** 欠账闲着的 / 等人回话的 / 停在审批卡上的 wizard target (泳道画红 / 蓝 / 橙底; 通常很短)。 */
+  owT?: string[]; whT?: string[]; pkT?: string[];
   /** MemAvailable / swap 已用, MB。 */
   mem?: number; sw?: number;
 }
@@ -210,7 +212,7 @@ export interface ModelBucket {
   dh: Hist; th: Hist;
 }
 /** 状态采样的桶内累加 (除以 n 得平均); mem 另有自己的计数, 因为不是每行都带。 */
-export interface SampleBucket { n: number; wk: number; pk: number; id: number; cd: number; ow: number; mem: number; memN: number }
+export interface SampleBucket { n: number; wk: number; pk: number; id: number; cd: number; ow: number; wh: number; mem: number; memN: number }
 export interface Bucket {
   m: Record<string, ModelBucket>;
   /** 状态采样 / 停滞事件计数 / 叫醒延迟直方图 (P3; 老桶没有)。 */
@@ -271,8 +273,8 @@ const sweepTurns = (turns: readonly TurnRow[], lo: number, hi: number): Buckets 
 const addSample = (b: Buckets, r: SampleRow): Buckets => {
   const k = keyOf(r.t, AGG_STEP);
   const bk = b[k] ?? emptyBucket();
-  const sm = bk.sm ?? { n: 0, wk: 0, pk: 0, id: 0, cd: 0, ow: 0, mem: 0, memN: 0 };
-  bk.sm = { n: sm.n + 1, wk: sm.wk + r.wk, pk: sm.pk + r.pk, id: sm.id + r.id, cd: sm.cd + r.cd, ow: sm.ow + r.ow, mem: sm.mem + (r.mem ?? 0), memN: sm.memN + (r.mem !== undefined ? 1 : 0) };
+  const sm = bk.sm ?? { n: 0, wk: 0, pk: 0, id: 0, cd: 0, ow: 0, wh: 0, mem: 0, memN: 0 };
+  bk.sm = { n: sm.n + 1, wk: sm.wk + r.wk, pk: sm.pk + r.pk, id: sm.id + r.id, cd: sm.cd + r.cd, ow: sm.ow + r.ow, wh: (sm.wh ?? 0) + (r.wh ?? 0), mem: sm.mem + (r.mem ?? 0), memN: sm.memN + (r.mem !== undefined ? 1 : 0) };
   b[k] = bk;
   return b;
 };
@@ -286,7 +288,7 @@ const addEvent = (b: Buckets, r: EventRow): Buckets => {
 };
 
 const mergeSample = (a: SampleBucket | undefined, b: SampleBucket | undefined): SampleBucket | undefined =>
-  !a ? b : !b ? a : { n: a.n + b.n, wk: a.wk + b.wk, pk: a.pk + b.pk, id: a.id + b.id, cd: a.cd + b.cd, ow: a.ow + b.ow, mem: a.mem + b.mem, memN: a.memN + b.memN };
+  !a ? b : !b ? a : { n: a.n + b.n, wk: a.wk + b.wk, pk: a.pk + b.pk, id: a.id + b.id, cd: a.cd + b.cd, ow: a.ow + b.ow, wh: (a.wh ?? 0) + (b.wh ?? 0), mem: a.mem + b.mem, memN: a.memN + b.memN };
 const mergeEv = (a: Record<string, number> | undefined, b: Record<string, number> | undefined): Record<string, number> | undefined => {
   if (!a || !b) return a ?? b;
   const out = { ...a };
@@ -369,7 +371,7 @@ export interface StatsView {
   /** 并行 (= 同时有轮在跑的不同会话 / wizard 数): 时间加权平均与峰值 (每桶); 分布 = 各并行数持续的毫秒 (key "9" = ≥9)。 */
   par: { avg: number[]; max: number[]; dist: Record<string, number> };
   /** 状态采样 (P3): 每格各类 wizard 数的平均 (没有采样的格 = null; 采样行出现之前的历史整段为 null); mem = MemAvailable MB。 */
-  states: { wk: (number | null)[]; pk: (number | null)[]; ow: (number | null)[]; id: (number | null)[]; cd: (number | null)[]; mem: (number | null)[] };
+  states: { wk: (number | null)[]; pk: (number | null)[]; ow: (number | null)[]; wh: (number | null)[]; id: (number | null)[]; cd: (number | null)[]; mem: (number | null)[] };
   /** 停滞事件每格计数 (overdue-remind / overdue-group / undelivered / pane-revive / wake) 及合计。 */
   events: Record<string, number[]>;
   eventTotals: Record<string, number>;
@@ -453,7 +455,7 @@ export const buildView = (buckets: Buckets, win: WinName, to: number): StatsView
     ok: true, win, from, to, step, n,
     models: roll.names, series, totals: totalsMap(inWin), prev: totalsMap(inPrev), synthetic,
     par: { avg: pm.map((v) => Math.round((v / step) * 100) / 100), max: px, dist },
-    states: { wk: avgOf((x) => x.wk), pk: avgOf((x) => x.pk), ow: avgOf((x) => x.ow), id: avgOf((x) => x.id), cd: avgOf((x) => x.cd), mem: avgOf((x) => x.mem, (x) => x.memN).map((v) => (v === null ? null : Math.round(v))) },
+    states: { wk: avgOf((x) => x.wk), pk: avgOf((x) => x.pk), ow: avgOf((x) => x.ow), wh: avgOf((x) => x.wh ?? 0), id: avgOf((x) => x.id), cd: avgOf((x) => x.cd), mem: avgOf((x) => x.mem, (x) => x.memN).map((v) => (v === null ? null : Math.round(v))) },
     events: Object.fromEntries(names.map((e) => [e, evs.map((x) => x[e] ?? 0)])),
     eventTotals: Object.fromEntries(names.map((e) => [e, evs.reduce((a, x) => a + (x[e] ?? 0), 0)])),
     wake: { p50: whs.map((h) => round(histQuantile(h, 0.5, DUR_SPEC))), p90: whs.map((h) => round(histQuantile(h, 0.9, DUR_SPEC))), total: { n: histCount(allWh), p50: round(histQuantile(allWh, 0.5, DUR_SPEC)), p90: round(histQuantile(allWh, 0.9, DUR_SPEC)) } },
@@ -467,6 +469,8 @@ export interface Lane {
   turns: [number, number, number][];
   /** 名下有开着的 duty、却没在跑也没停在审批卡上的时段 / 停在审批卡上的时段 (按 60s 采样拼出, 精度 ±1 分钟)。 */
   owe: [number, number][];
+  /** 名下有账、但球在人手里 (need 开在人名下且没回) 的时段 —— 「等人」, 不是「欠活」。老采样没有 = 空。 */
+  wait: [number, number][];
   park: [number, number][];
   /** [时刻, 事件名, 叫醒延迟 ms?]: 叫醒只带超过阈值的。 */
   marks: [number, EventName, number?][];
@@ -492,9 +496,10 @@ export const buildLanes = (rows: readonly StatRow[], from: number, to: number, t
   // 快速叫醒不是停滞: 不打标记, 也不为它单开一行 (账本里几千次叫醒, 绝大多数是秒级)。
   const events = rows.filter((r): r is EventRow => r.k === "r" && !!r.w && r.t >= from && r.t < to && (r.e !== "wake" || (r.ms ?? 0) >= SLOW_WAKE_MS));
   const busy = turns.reduce<Map<string, number>>((m, t) => m.set(t.w!, (m.get(t.w!) ?? 0) + Math.min(t.e, to) - Math.max(t.s, from)), new Map());
-  // 欠账 / 审批的 wizard 即使这段时间没跑过轮也要有一行 —— 那正是「停下来」。
-  samples.forEach((x) => [...(x.owT ?? []), ...(x.pkT ?? [])].forEach((w) => { if (!busy.has(w)) busy.set(w, 0); }));
+  // 欠账 / 等人 / 审批的 wizard 即使这段时间没跑过轮也要有一行 —— 那正是「停下来」。
+  samples.forEach((x) => [...(x.owT ?? []), ...(x.whT ?? []), ...(x.pkT ?? [])].forEach((w) => { if (!busy.has(w)) busy.set(w, 0); }));
   events.forEach((e) => { if (!busy.has(e.w!)) busy.set(e.w!, 0); });
+  // 排名只看「欠活 + 停卡」: 等人不是它的错, 不该把一条只是等回话的泳道顶上来。
   const stallOf = (w: string): number => samples.filter((x) => x.owT?.includes(w) || x.pkT?.includes(w)).length;
   const ranked = [...busy].sort((a, b) => (b[1] + stallOf(b[0]) * SAMPLE_MS) - (a[1] + stallOf(a[0]) * SAMPLE_MS)).slice(0, topN).map(([w]) => w);
   return {
@@ -503,6 +508,7 @@ export const buildLanes = (rows: readonly StatRow[], from: number, to: number, t
       w,
       turns: turns.filter((t) => t.w === w).map((t): [number, number, number] => [Math.max(t.s, from), Math.min(t.e, to), t.n ?? 0]).sort((a, b) => a[0] - b[0]),
       owe: spansOf(samples.filter((x) => x.owT?.includes(w)).map((x) => x.t)),
+      wait: spansOf(samples.filter((x) => x.whT?.includes(w)).map((x) => x.t)),
       park: spansOf(samples.filter((x) => x.pkT?.includes(w)).map((x) => x.t)),
       marks: events.filter((e) => e.w === w).map((e): [number, EventName, number?] => (e.ms !== undefined ? [e.t, e.e, e.ms] : [e.t, e.e])).sort((a, b) => a[0] - b[0]),
     })),

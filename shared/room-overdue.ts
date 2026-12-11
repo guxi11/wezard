@@ -29,11 +29,12 @@
 // 第 1 次 remind 照旧 remindMs。backoff ≤ 1 = 不退避, maxReminds 0 = 不设上限。
 import { DAEMON, HOST_SLOT, afterSatisfied, holderOf, openDuties, sameWho, whoKey, type Duty, type MsgRow, type RoomState, type Who } from "./room.js";
 
-export type OverdueLevel = "remind" | "group";
-export interface OverdueThresholds { remindMs: number; groupMs: number; backoff?: number; maxReminds?: number; humanMaxReminds?: number }
+export type OverdueLevel = "remind" | "group" | "close";
+export interface OverdueThresholds { remindMs: number; groupMs: number; backoff?: number; maxReminds?: number; humanMaxReminds?: number; humanCloseMs?: number }
 /** exhausted = 这是「连催 maxReminds 次只换来 progress」后落的那一行 group;
- *  final = 人名下这次是 `humanMaxReminds` 允许的最后一行 (之后 daemon 不再提醒, 如实写在正文里)。 */
-export interface OverdueHit { duty: Duty; holder: Who; level: OverdueLevel; idleMs: number; exhausted?: boolean; final?: boolean; reminds?: number }
+ *  final = 人名下这次是 `humanMaxReminds` 允许的最后一行 (之后 daemon 不再提醒, 如实写在正文里);
+ *  level=close 时 final 恒 true (提醒用尽、宽限也过完, 该收账了)。 */
+export interface OverdueHit { duty: Duty; holder: Who; level: OverdueLevel; idleMs: number; exhausted?: boolean; final?: boolean; reminds?: number; parked?: boolean }
 
 /** 提醒 / Stop hook 共用的「该写哪个 status」口径: progress 只给新事实, 等别人就 need 点名, 做完 done —— 不再有「还在做就报一句」。 */
 export const STATUS_GUIDE =
@@ -105,6 +106,12 @@ const lastActivity = (s: RoomState, d: Duty, holder: Who, descendant: Descendant
     ...s.msgs.filter((r) => touches(r, d) && (sameWho(r.author, holder) || sameWho(r.author, d.asker))).map((r) => r.at),
   );
 
+/** 这条 duty 距「最后一次活动」过了多久 (无 holder 时从开账算)。陈旧 GC 与逾期扫描共用同一口径。 */
+export const dutyIdleMs = (s: RoomState, d: Duty, now: number, descendant: DescendantActivity = () => 0): number => {
+  const holder = holderOf(s, d);
+  return now - (holder ? lastActivity(s, d, holder, descendant) : d.at);
+};
+
 /** 跨 room 建「这条消息是否已以 done 关账」索引 (带 after 的 duty 判前置用; 与 room-hub 的 closedDoneAnywhere 同义)。 */
 export const buildClosedDone = (states: Iterable<RoomState>): ((msg: string) => boolean) => {
   const ds = new Map<string, Duty[]>();
@@ -157,7 +164,16 @@ export const overdueDue = (
       // 人 / 提问者的一句新话把 last 前移即清零。到达 humanMaxReminds 后不再落 (0 = 不设上限)。
       const given = groupRowsTo(s, duty, holder, last).length;
       const max = o.humanMaxReminds ?? DEFAULT_HUMAN_MAX_REMINDS;
-      if (o.groupMs <= 0 || (max > 0 && given >= max)) return [];
+      // 提醒到顶了: 人一直不说话, 这条账不能永远开着 (它是「问了一个不理的人」的典型卡死路径)。
+      // 最后一行之后再过 humanCloseMs 仍没有任何新活动 → 收账 (level=close): daemon 写 canceled,
+      // 唤醒提问的 wizard 让它重新决策 (改派 / 换人问 / 自己做完)。0 = 不自动收, 保持旧行为。
+      if (max > 0 && given >= max) {
+        const lastRow = groupRowsTo(s, duty, holder, last).at(-1);
+        const closeAfter = o.humanCloseMs ?? 0;
+        return closeAfter > 0 && lastRow && now - lastRow.at >= closeAfter
+          ? [{ duty, holder, level: "close", idleMs: now - last, final: true, reminds: given }] : [];
+      }
+      if (o.groupMs <= 0) return [];
       const factor = Math.max(1, o.backoff ?? DEFAULT_BACKOFF);
       const nextMs = o.groupMs * Math.pow(factor, Math.min(given, 10));
       return now - last >= nextMs
@@ -212,3 +228,25 @@ export const overdueStateOf = (
   if (ball === "human") return { overdue: false, idleMs };
   return { overdue: past(o.groupMs) || (ball === false && past(o.remindMs)), idleMs };
 };
+
+/** 停在审批卡上的 holder 的升级: 逾期扫描对「忙」的 holder 整条跳过 (提醒贴不进去), 但它不是在干活 ——
+ *  一张卡挂了几小时没人点, 结果就是这条 duty 永远不动、看板上却只是一条普通逾期。调用方先判出
+ *  holder 确实 parked (idleVerdict + 悬着的 tool_use), 再把这里给出的 hit 落成**一次 group 行**
+ *  (不唤醒, 去重与普通 group 行共用 groupSysOf)。判据与 overdueDue 同源:
+ *  子件还开着不落、球在人手里不落 (那是 need 的等待, 人名下那条自己会走 humanMaxReminds / close)。 */
+export const parkedOverdue = (
+  s: RoomState, now: number, o: OverdueThresholds, known: (uid: string) => boolean = () => true,
+  descendantActivity: DescendantActivity = () => 0, openChild: OpenChildDuties = () => false,
+  closedDone: (msg: string) => boolean = () => true,
+): OverdueHit[] =>
+  o.groupMs <= 0 ? [] : openDuties(s).flatMap((duty): OverdueHit[] => {
+    const holder = holderOf(s, duty);
+    if (duty.kind === "join-req" || !holder || holder.kind !== "wizard" || !s.members.has(whoKey(holder)) || !known(holder.id)) return [];
+    if (openChild(duty.msg)) return [];
+    if (ballElsewhere(s, duty, holder, closedDone) === "human") return [];
+    const last = lastActivity(s, duty, holder, descendantActivity);
+    const idleMs = now - last;
+    if (idleMs < o.groupMs) return [];
+    if (groupGiven(s, duty, holder, last)) return [];
+    return [{ duty, holder, level: "group", idleMs }];
+  });

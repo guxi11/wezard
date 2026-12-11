@@ -66,6 +66,10 @@ wezard <subcommand>
   rooms archive [--run] [--limit N] [--idle-days D] [id…]
                        cold-room archive: dry-run by default (lists what would move); --run really archives
   rooms restore <id…>  restore archived rooms now (any by-id access restores them anyway)
+  rooms gc [--run] [--min-idle-min N] [--human-wait-min N] [--max N] [--include-busy] [--room id…]
+                       stale-duty 批量收账: 缺省 dry-run 只列候选; --run 才经 daemon 的写入口落 canceled
+                       (silent, 不唤醒处理人)。判据见 shared/room-stale.ts: 空闲 ≥ 阈值、血缘无未关子件、
+                       不属于活跃 plan、球不在人手里; 默认跳过正忙 (含停审批卡) 的 holder
   svr [args...]        run standalone detail relay (deploy on a host chat + cli both reach)
   logs [-f]            tail daemon log
   config-path            show resolved config path
@@ -331,7 +335,28 @@ case "$cmd" in
         [[ $# -gt 0 ]] || { echo "usage: wezard rooms restore <id…>"; exit 1; }
         body=$(jq -nc '{ids: $ARGS.positional}' --args "$@")
         rooms_req -X POST -d "$body" "http://wezard/rooms/restore" | (jq . 2>/dev/null || cat) ;;
-      *) echo "usage: wezard rooms list | archive [--run] [--limit N] [--idle-days D] [id…] | restore <id…>"; exit 1 ;;
+      gc)
+        run=false; minidle=null; humanwait=null; maxn=null; busy=false; ids=()
+        while [[ $# -gt 0 ]]; do
+          case "$1" in
+            --run) run=true ;;
+            --min-idle-min) minidle="${2:?--min-idle-min N}"; shift ;;
+            --human-wait-min) humanwait="${2:?--human-wait-min N}"; shift ;;
+            --max) maxn="${2:?--max N}"; shift ;;
+            --include-busy) busy=true ;;
+            *) ids+=("$1") ;;
+          esac; shift
+        done
+        dry=true; [[ "$run" == true ]] && dry=false
+        body=$(jq -nc --argjson dry "$dry" --argjson busy "$busy" --argjson max "$maxn" --argjson mi "$minidle" --argjson hw "$humanwait" '
+          $ARGS.positional as $ids
+          | {dryRun: $dry, includeBusy: $busy}
+            + (if $max != null then {maxPerRun: $max} else {} end)
+            + (if $mi != null then {minIdleMin: $mi} else {} end)
+            + (if $hw != null then {humanWaitMin: $hw} else {} end)
+            + (if ($ids | length) > 0 then {ids: $ids} else {} end)' --args ${ids[@]+"${ids[@]}"})
+        rooms_req -X POST -d "$body" "http://wezard/rooms/stale-gc" | (jq . 2>/dev/null || cat) ;;
+      *) echo "usage: wezard rooms list | archive [--run] [--limit N] [--idle-days D] [id…] | restore <id…> | gc [--run] [--min-idle-min N] [--human-wait-min N] [--max N] [--include-busy] [--room id…]"; exit 1 ;;
     esac
     ;;
   svr)

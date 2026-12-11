@@ -685,6 +685,9 @@ export interface JudgeCtx {
   /** 这个 wizard uid 的身份是否还在 (缺省 = 在): 身份已收掉的人不能被当收话人 —— 它没有 session,
    *  消息落进去就是黑洞 (频道帖子引用误命中的死 uid, 2026-12-06)。 */
   isWizardLive?: (uid: string) => boolean;
+  /** 只对 daemon 生效: 这一行不唤醒任何人 (wake = [])。批量处置 (stale-gc / human-timeout) 用 ——
+   *  它们要关账 + 记账, 但叫醒几十个睡着 (或已结束) 的 wizard 只会把 panes 全起一遍。 */
+  silent?: boolean;
 }
 
 export type Verdict =
@@ -876,7 +879,7 @@ export const judge = (s: RoomState, d: Draft, ctx: JudgeCtx): Verdict => {
     ...(d.files?.length ? { files: d.files } : {}), origin: d.origin, ...(d.ext ? { ext: d.ext } : {}),
     ...(d.bubble ? { bubble: d.bubble } : {}), ...(d.sys ? { sys: d.sys } : {}),
   };
-  const want = wakeTargets(s, draftRow, ctx);
+  const want = ctx.silent && isDaemon ? [] : wakeTargets(s, draftRow, ctx);
   const budget = ctx.budget ?? WAKE_BUDGET;
   const used = wakesInWindow(s, ctx.now);
   if (d.interrupt && used + want.length + 1 > budget) return fail(409, "本 room 10 分钟内的唤醒预算 (" + budget + ") 已用完, interrupt 不放行");

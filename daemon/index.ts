@@ -68,6 +68,8 @@ import { readMem, sampleOf } from "./stats-sampler.js";
 import { statEventsOfOps } from "../shared/stats-events.js";
 import { pruneLeaveOps, selectRoomPrune } from "./room-prune.js";
 import { createOverdueScan } from "./room-overdue.js";
+import { createStaleGc } from "./room-stale-gc.js";
+import { ballElsewhere, buildClosedDone } from "../shared/room-overdue.js";
 import { judgeDutyCancel } from "./room-duty-cancel.js";
 import { openDeliveryLog } from "./delivery-log.js";
 import { createRoomHub, type RoomHub } from "./room-hub.js";
@@ -2963,6 +2965,30 @@ const main = async (): Promise<void> => {
       });
       json(res, 200, { ok: out.every((x) => !("error" in x)), rooms: out });
     }));
+    // 陈旧 duty 批量收账 (受支持的写入口; 判定 shared/room-stale.ts): 只由显式 CLI / HTTP 触发, 不自动跑。
+    // dry-run 默认 —— 只列候选; --run 才经 hub.append 落 canceled (silent: 不唤醒处理人)。
+    const staleGc = createStaleGc({
+      log: roomLog, now: () => Date.now(),
+      thresholds: () => ({ minIdleMin: cfg.rooms?.staleGc?.minIdleMin ?? 1440, humanWaitMin: cfg.rooms?.staleGc?.humanWaitMin ?? 1440 }),
+      rooms: roomStore.ids, stateOf: roomState, append: (room, d, extra) => hub.append(room, d, extra),
+      wizardOf: roomWizardOf, nameOf: roomNameOf,
+      // plan store 不健康时 fail closed: 当作还活着 (不收属于未知 plan 的账)。
+      planActive: (id) => { try { const pl = plans.get(id); return !!pl && (pl.state === "active" || pl.state === "paused"); } catch { return true; } },
+      isBusy: async (uid) => { const rec = roomWizardOf(uid); return rec ? await m.isBusy(rec.target) : false; },
+    });
+    http.register("POST /rooms/stale-gc", guarded(async (req, res) => {
+      const b = ((await readBody(req)) ?? {}) as { dryRun?: unknown; ids?: unknown; maxPerRun?: unknown; includeBusy?: unknown; minIdleMin?: unknown; humanWaitMin?: unknown };
+      const num = (x: unknown): number | undefined => (typeof x === "number" && Number.isFinite(x) ? x : typeof x === "string" && x.trim() && Number.isFinite(Number(x)) ? Number(x) : undefined);
+      const r = await staleGc.run({
+        dryRun: b.dryRun !== false,
+        ids: idList(b.ids),
+        includeBusy: b.includeBusy === true,
+        ...(num(b.maxPerRun) !== undefined ? { maxPerRun: num(b.maxPerRun) } : {}),
+        ...(num(b.minIdleMin) !== undefined ? { minIdleMin: num(b.minIdleMin) } : {}),
+        ...(num(b.humanWaitMin) !== undefined ? { humanWaitMin: num(b.humanWaitMin) } : {}),
+      });
+      json(res, r.ok ? 200 : 409, r);
+    }));
     // 起于旧控制面 (TCP) 的 pane: 它们的 MCP 只会得到 410 —— 与看门狗同节拍, 空闲的就地 sleepPane
     // (绑定与身份保留, 下一条注入 --resume 用新启动行重起); 忙的等下一拍。argv 里没有旧痕迹的不碰。
     const legacyReaper = createLegacyPaneReaper({
@@ -3020,7 +3046,7 @@ const main = async (): Promise<void> => {
     // 就这一轮不催; 下游还有未关 duty 时只催下游 (递归式, 见 shared/room-overdue)。
     const overdue = createOverdueScan({
       log: roomLog, now: () => Date.now(),
-      thresholds: () => ({ remindMin: cfg.rooms?.overdue?.remindMin ?? 60, groupMin: cfg.rooms?.overdue?.groupMin ?? 120, backoff: cfg.rooms?.overdue?.backoff, maxReminds: cfg.rooms?.overdue?.maxReminds, humanMaxReminds: cfg.rooms?.overdue?.humanMaxReminds }),
+      thresholds: () => ({ remindMin: cfg.rooms?.overdue?.remindMin ?? 60, groupMin: cfg.rooms?.overdue?.groupMin ?? 120, backoff: cfg.rooms?.overdue?.backoff, maxReminds: cfg.rooms?.overdue?.maxReminds, humanMaxReminds: cfg.rooms?.overdue?.humanMaxReminds, humanCloseMin: cfg.rooms?.overdue?.humanCloseMin ?? 0 }),
       rooms: roomStore.ids, stateOf: roomState, append: (room, d, extra) => hub.append(room, d, extra),
       wizardOf: roomWizardOf, nameOf: roomNameOf, roomLabel,
       externalOf: (w) => {
@@ -3031,6 +3057,11 @@ const main = async (): Promise<void> => {
       isBusy: async (uid) => {
         const rec = roomWizardOf(uid);
         return rec ? await m.isBusy(rec.target) : false;
+      },
+      isParked: async (uid) => {
+        const rec = roomWizardOf(uid);
+        if (!rec) return false;
+        try { return m.parkedNow(rec.target); } catch { return false; }
       },
       // 处理人 / 提问者都没有 home 群时, dm / adhoc 的逾期升级回落默认聊天 (否则人永远看不见)。
       defaultChat: () => cfg.defaultChat,
@@ -3043,14 +3074,23 @@ const main = async (): Promise<void> => {
     setTimeout(overdueScan, 20_000).unref?.();
     // 统计视图的 60s 状态采样 (P3): 不碰 tmux, 读注册表 / transcript / 账本 (见 stats-sampler.ts); 与看门狗同一类后台任务。
     const statsSample = async (): Promise<void> => {
+      const owning: RoomState[] = [];
+      for (const id of roomStore.ids()) { try { const st = roomState(id); if (st) owning.push(st); } catch { /* 坏 room 跳过 */ } }
+      const closedDone = buildClosedDone(owning);
       const owing = new Set<string>();
-      for (const id of roomStore.ids()) {
-        const st = roomState(id);
-        if (st) for (const d of openDuties(st)) { const h = holderOf(st, d); if (h?.kind === "wizard") owing.add(h.id); }
+      const balls = new Map<string, boolean>(); // uid → 名下每一条是否都「球在人手里」(初始 true, 一遇欠活就 false)
+      for (const st of owning) for (const d of openDuties(st)) {
+        const h = holderOf(st, d);
+        if (h?.kind !== "wizard") continue;
+        owing.add(h.id);
+        const inHumanHands = ballElsewhere(st, d, h, closedDone) === "human";
+        balls.set(h.id, (balls.get(h.id) ?? true) && inHumanHands);
       }
+      // 只在名下有账、且**每一条**都在等人回话时算 waiting: 泳道里那是蓝底「等人」, 不是红底「欠活」。
+      const waiting = new Set([...balls].filter(([uid, w]) => w && owing.has(uid)).map(([uid]) => uid));
       const all = wizards.all();
       const live = all.filter((w) => m.hasAttach(w.target)).map((w) => ({ target: w.target, uid: w.uid, idleVerdict: m.idleVerdict(w.target), parked: m.parkedNow(w.target) }));
-      recordStatRows([sampleOf({ live, owing, cold: all.length - live.length, ...readMem() }, Date.now())]);
+      recordStatRows([sampleOf({ live, owing, waiting, cold: all.length - live.length, ...readMem() }, Date.now())]);
     };
     const statsTimer = setInterval(() => void bg.track("stats-sample", statsSample).catch((e) => roomLog.warn({ err: (e as Error).message }, "stats: 采样失败")), 60_000);
     statsTimer.unref?.();

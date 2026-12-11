@@ -13,8 +13,11 @@ export const classify = (idleVerdict: boolean | undefined, parked: boolean): Wiz
 export interface SamplerView {
   /** 有活 attach 的 wizard: target + uid + 此刻的忙闲判据。 */
   live: Array<{ target: string; uid?: string; idleVerdict: boolean | undefined; parked: boolean }>;
-  /** 名下有开着的 duty 的 wizard uid。 */
+  /** 名下有开着的 duty 的 wizard uid (含 waiting 的那些)。 */
   owing: ReadonlySet<string>;
+  /** 名下有账但**球全在人手里** (need 开在人名下且没回) 的 wizard uid: 「等人」, 不是「欠活」。
+   *  必须是 owing 的子集 —— 采样按它把 owe 挪进 wait。 */
+  waiting?: ReadonlySet<string>;
   /** 注册表里没有活会话的 wizard 数 (冷)。 */
   cold: number;
   memAvailMb?: number;
@@ -22,17 +25,20 @@ export interface SamplerView {
 }
 
 export const sampleOf = (v: SamplerView, t: number): SampleRow => {
-  const rows = v.live.map((w) => ({ ...w, state: classify(w.idleVerdict, w.parked), owes: !!w.uid && v.owing.has(w.uid) }));
-  const owe = rows.filter((w) => w.state === "idle" && w.owes);
+  const rows = v.live.map((w) => ({ ...w, state: classify(w.idleVerdict, w.parked), owes: !!w.uid && v.owing.has(w.uid), waits: !!w.uid && !!v.waiting?.has(w.uid) }));
+  const owe = rows.filter((w) => w.state === "idle" && w.owes && !w.waits);
+  const wait = rows.filter((w) => w.state === "idle" && w.waits);
   const park = rows.filter((w) => w.state === "parked");
   return {
     k: "s", t,
     wk: rows.filter((w) => w.state === "working").length,
     pk: park.length,
     ow: owe.length,
+    wh: wait.length,
     id: rows.filter((w) => w.state === "idle" && !w.owes).length,
     cd: v.cold,
     ...(owe.length ? { owT: owe.map((w) => w.target) } : {}),
+    ...(wait.length ? { whT: wait.map((w) => w.target) } : {}),
     ...(park.length ? { pkT: park.map((w) => w.target) } : {}),
     ...(v.memAvailMb !== undefined ? { mem: v.memAvailMb } : {}),
     ...(v.swapUsedMb !== undefined ? { sw: v.swapUsedMb } : {}),
