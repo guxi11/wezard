@@ -307,7 +307,7 @@
   };
   // 节点状态 (wizard), 四选一 + 一个叠加属性:
   //  asleep  pane 不在 —— 休眠, 下一句话会由 daemon 重新拉起。
-  //  blocked 轮没结束却停在本地审批框 / 弹窗上等人点 (服务端 parked): 在等人, 不在干活。
+  //  blocked 轮没结束却停在审批上等人点 —— 本地审批框 / 弹窗 (服务端 parked) 或企微审批卡 (服务端 waiting): 在等人, 不在干活。
   //  working 真在跑。有注册表事实的 (known) 只认服务端的 busy (registry status / pane 转圈, 已排除 parked);
   //          只有没有事实的 (只在 room / 轮次里露过面的) 才退回转录推算的 runningUntil —— 它静默久了会误熄、也会因悬着的轮误亮。
   //  idle    pane 在、没在跑。
@@ -316,7 +316,9 @@
   var stateOfNode = function (n) {
     if (n.kind === 'human') return '';
     if (!n.alive) return 'asleep';
-    if (n.parked) return 'blocked';
+    // parked 只认「registry idle + 悬着工具调用」(本地弹窗); 企微审批卡挂着 PreToolUse hook, registry 一直报 busy,
+    // 那种只能看 daemon 手里的 pending (waiting) —— 漏了它, 卡在审批卡上的节点就画成「工作中」。
+    if (n.parked || (n.waiting && n.waiting.length)) return 'blocked';
     var busy = n.known ? n.busy : (n.busy || (n.runningUntil && n.runningUntil > Date.now()));
     return busy ? 'working' : 'idle';
   };
