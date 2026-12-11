@@ -157,7 +157,8 @@ import { registerPlanRoutes } from "./plan-http.js";
 import { renderReminder } from "../shared/reminder.js";
 import { busyOf, createHandoffs, handedOff, handingOff, type Pending as PendingHandoff } from "./handoff.js";
 import { coldGateOf, wakeCostOf, decide, occupies, rankCandidates, routeDiagnostics, renderCandidates, signalReasons, tierFor, type RouteRow } from "./route.js";
-import { parseWhen, planHasOpenDuty, renderRoomRead, roomKindOf } from "../shared/room-view.js";
+import { parseWhen, planHasOpenDuty, renderRoomRead, roomKindOf, whoRef } from "../shared/room-view.js";
+import { renderRowSearch } from "../shared/room-search.js";
 import { memberLabel } from "../shared/room-label.js";
 import { roomFacts, nameTable } from "./room-facts.js";
 import { waitForIdle } from "./wait-idle.js";
@@ -2376,6 +2377,35 @@ const main = async (): Promise<void> => {
         ...(b.all === true ? { all: true } : {}),
       }, { nameOf: roomNameOf, roomLabel }, now);
       json(res, 200, { ok: true, text: view.text, shown: view.shown, total: view.total, ...(view.earlier ? { earlier: view.earlier } : {}) });
+    });
+    // 全部 wizard 的历史聊天 = 全部 room 账本 (room_read 给了 room 也不验成员, 读同一口径)。
+    http.register("POST /room/search", async (req, res) => {
+      const { self, body } = await readPeerBody(req);
+      if (READ_ROOM_FAIL(res, self)) return;
+      const b = body as { query?: string; name?: string; room?: string; since?: number | string; until?: number | string; limit?: number };
+      const query = (b.query ?? "").toString().trim();
+      if (!query) { json(res, 400, { ok: false, reason: "query required" }); return; }
+      const now = Date.now();
+      const r = b.room ? roomResolve(b.room) : { room: undefined as string | undefined };
+      if (r.error) { json(res, 400, { ok: false, reason: r.error }); return; }
+      if (b.room && !r.room) { json(res, 400, { ok: false, reason: "认不出这个 room: " + b.room }); return; }
+      const when = (v: number | string | undefined): number | undefined | null =>
+        v === undefined || v === "" ? undefined : typeof v === "number" ? v : parseWhen(v, now) ?? null;
+      const since = when(b.since), until = when(b.until);
+      if (since === null || until === null) { json(res, 400, { ok: false, reason: "时间认不出 —— 写 2h / 30m / 3d、14:30 (今天)、09-30 14:30 或 ISO 时间" }); return; }
+      const states = (r.room ? [roomState(r.room)] : roomStore.ids().map((id) => roomState(id))).filter((s): s is RoomState => !!s);
+      if (r.room && !states.length) { json(res, 404, { ok: false, reason: "没有这个 room 的账本: " + r.room }); return; }
+      const names = { nameOf: roomNameOf, roomLabel };
+      const author = b.name ? whoRef(states, b.name, names) : undefined;
+      if (b.name && !author) { json(res, 400, { ok: false, reason: "认不出这个作者: " + b.name }); return; }
+      const view = renderRowSearch(states, {
+        query,
+        ...(author ? { author } : {}),
+        ...(since !== undefined ? { since } : {}),
+        ...(until !== undefined ? { until } : {}),
+        ...(b.limit !== undefined ? { limit: Number(b.limit) } : {}),
+      }, names, now);
+      json(res, 200, { ok: true, text: view.text, shown: view.shown, total: view.total });
     });
     http.register("POST /room/watch", async (req, res) => {
       const { self, body } = await readPeerBody(req);

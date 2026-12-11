@@ -29,6 +29,7 @@
 ## [3.0.17] - 2026-12-07
 
 ### Added
+- **MCP `room_search`: 按关键词搜全部 wizard 的历史聊天 (wezard-1 消息 761)** — 搜全部 room 账本 (群 / 单聊 / dm / adhoc / 帖子, 不限成员), 可按作者 `name`、单个 `room`、`since` / `until` 收窄, `limit` 1-50 (默认 20); 回包是 daemon 排好的纯文本, 新的在前, 一行 `[时刻 · room] [id] 作者 → 收件人 [status]: 命中处片段`, 命中超过 limit 时末行给往前翻的 `until`。检索核与 rolepage ⌘K (`/api/search`) 共用: `shared/room-search.ts` 抽出 `matchRows` (同一套分词 / 剥 reminder 与 markdown / 片段), 新增 `renderRowSearch`; daemon 路由 `POST /room/search`; 宪章工具清单加一行。只搜账本里说出来的话, 不搜 turn store 的工具过程。
 - **room 成员自动清退 (admin 消息 744: rolepage 里 room 成员很多且没有名字)** — 成因两条: ① 名册里的身份被 drop 却没走 `forgetWizard` (出生回滚 / 同名顶替 / 引导化身 / 迁移遗留) → 账本没有 leave, 成员只剩一个名册已无记录的 uid, rolepage 只能拿 id 当名字 (实测 2 个群里 35 个这样的成员, 全是 `via inbound`); ② spawn / delegate 带 `room` 免审进群后干完活的执行者从不退群 (实测一个 adhoc 48 人、一个 dm 41 人)。新增 `daemon/room-tidy.ts` (纯规划) + 看门狗节拍的一拍 (`rooms.tidy.settleMin` 缺省 360 / `perScan` 20, 每拍现读, `settleMin: 0` = 只清名册已无的): 名册已无此身份 → 任何 room 都由 daemon 写 leave; 非绑定 room (dm / adhoc) 里「交差」的 wizard (不是 host / dm 两端、名下没有未结 duty、没有自己开出去未关的 duty、没订阅、游标后没有叫它的行、6h 没动静) → 写 leave「交差退群」。带账的走 `leaveOps` (先落 canceled); 刚入群 10 分钟宽限; 退了的人被 `room_invite` / spawn|delegate 带 room 点名照常回来。绑定 room (企微群) 不按闲置清, 仍走手动 `POST /room/prune`。
 - **rolepage 成员列: 名册已无的 wizard 显示「已退役 · 尾号」并灰显斜体** (原先 `safeName` 把 uid 折成省略号 `…`)。
 - **plan 形状体检: 并行不加速串行链 (admin 消息 740 / 742; 设计 `docs/evolve/plan-shape.md`, P1)** — plan 节点加可选 `kind` (contract / build / integrate / verify) · `writes` · `oracle`; `plan_create` / `plan_get` / `plan_update` 回包多带 `shape` (未完成节点数 · 关键路径 · 最宽 → 串行链 / 窄 / 宽 + 就绪节点, 宽时附 N×25k 起步成本) 与 `warnings` (R1~R7: 窄链多执行者 · 并行写集相交 · 缺契约祖先 · 缺集成/验收收口 · 缺 oracle · 需分 worktree · 依赖已取消节点), 纯 advisory 不拦写入; 宪章「编排」改按依赖图宽度判拆分, lead 打法加「拆分看宽度」, `delegate` 描述提醒串行链别接力。
@@ -56,6 +57,7 @@
 - **rolepage 看板的时间范围跟随左栏时间窗 (admin 消息 720)** — 去掉看板自带的 今天 / 7 天 / 30 天 / 自定义 (及 `wezard.role.boardRange` 本地存储), 改用左栏标题行 ⏱ 下拉选的窗 (1h … 2d / 全部 = 不设下界), 换窗立即重取; 看板头只留一枚只读的「⏱ 2d (跟随左栏)」。「仅当前 role / 全部」切换 (`全部` = 全部 room 的账, 走 `/api/duties` 不带 `who`, svr 转发与票据口径不变) 本就有, 默认仍是当前 role。
 
 ### Fixed
+- **rolepage 关系图: 卡在企微审批卡上的 wizard 节点画成「工作中」而不是「等人审批」 (wezard-1 消息 764)** — 节点状态只认 `parked`, 而 `parkedNow` 只识别「registry idle + 悬着工具调用」(本地弹窗); 企微审批卡期间 PreToolUse hook 挂着, registry 一直报 busy, 所以从不算 parked。`stateOfNode` 现在把 daemon 手里的审批 pending (`waiting`, 世界视图早已下发、成员卡已用它显示「等审批」chip) 也判为 `blocked`。
 - **rolepage 统计视图: hover 图时画面抖动 (admin 消息 734)** — 根因: 图标题行右侧的读数 `.st-ro` 只有 `min-height`, hover 时文字变长就折行 / 整个换到下一行, 该节标题行变高, 其下所有图被推下去 (实测桌面 scrollHeight 1490→1539→1563), 十字线跟着位移。`.st-ro` 改固定一行高 + `flex:1 1 0` + 省略号 (完整文字放 `title`), hover 前后 `#stats-in` scrollHeight 与各节 rect 不变 (桌面 / 窄屏 playwright 逐点 hover 断言)。
 - **rolepage 统计视图: 图表高度被压扁、挤成一条 (admin 消息 727)** — `#stats-in` 是纵向 flex 且 `min-height:0` 可滚, 子块默认 `flex-shrink:1`, 窗口矮时用量 / 耗时 / 并行 / 停滞各图被压到只剩几十像素; `.st-in > *` 改 `flex-shrink:0`, 图保持自身高度, 不够高时主栏滚动; 图间距 12→14px。
 

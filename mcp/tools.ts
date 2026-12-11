@@ -621,6 +621,31 @@ export const createWezardServer = (): McpServer => {
       })),
   );
   server.registerTool(
+    "room_search",
+    {
+      title: "Search every room's history",
+      description:
+        "按关键词搜**全部** room 账本 (所有 wizard 与人在群 / 单聊 / dm / adhoc / 帖子里说过的话, 不限你是不是成员), 纯文本, 新的在前, 一行一条 `[时刻 · room] [<id>] 作者 → 收件人 [status]: 片段` —— 片段是命中处前后一截, 要全文 / 上下文就拿 room 与 id 去 room_read。空格分词, 各词都要命中, 不分大小写; 正文剥掉 system-reminder 后再搜, 附件按文件名也算。命中多于 `limit` 时末行给往前翻的 `until`。只搜说出来的话, 不搜工具调用过程; 频道 (topic) 历史用 read_channel。",
+      inputSchema: currentAddressSchema({
+        query: z.string().describe("关键词, 空格分开 = 都要命中。"),
+        name: z.string().optional().describe("只看这个作者说的: wizard 名 (`fix` / `.fix`)、uid 或 `human:<userid>`。"),
+        room: z.string().optional().describe("只搜这一个 room (id 或 `#hash8`); 不给 = 全部 room。"),
+        since: z.string().optional().describe("从什么时候起: `2h` / `30m` / `3d`、`14:30`、`09-30 14:30` 或 ISO 时间。"),
+        until: z.string().optional().describe("到什么时候为止 (不含), 写法同 `since`; 往前翻页就传回包末行给的值。"),
+        limit: z.number().optional().describe("最多回多少条 (1-50, 默认 20)。"),
+      }),
+    },
+    async ({ query, name, room, since, until, limit }) =>
+      unwrapText("room_search", await daemonPost("/room/search", {
+        query,
+        ...(name ? { name } : {}),
+        ...(room ? { room } : {}),
+        ...(since ? { since } : {}),
+        ...(until ? { until } : {}),
+        ...(limit ? { limit } : {}),
+      })),
+  );
+  server.registerTool(
     "room_watch",
     {
       title: "Subscribe to a room",
