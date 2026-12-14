@@ -72,6 +72,7 @@ import { createStaleGc } from "./room-stale-gc.js";
 import { ballElsewhere, buildClosedDone } from "../shared/room-overdue.js";
 import { judgeDutyCancel } from "./room-duty-cancel.js";
 import { openDeliveryLog } from "./delivery-log.js";
+import { selectTidy, tidyLeaveOps } from "./room-tidy.js";
 import { createRoomHub, type RoomHub } from "./room-hub.js";
 import { createExternal, type ExternalGateway } from "./external.js";
 import { extLabel, extNameOf, extReceptionTagOf, extReceptionTargetOf, receptionDenial } from "../shared/external.js";
@@ -158,7 +159,8 @@ import { registerPlanRoutes } from "./plan-http.js";
 import { renderReminder } from "../shared/reminder.js";
 import { busyOf, createHandoffs, handedOff, handingOff, type Pending as PendingHandoff } from "./handoff.js";
 import { coldGateOf, wakeCostOf, decide, occupies, rankCandidates, routeDiagnostics, renderCandidates, signalReasons, tierFor, type RouteRow } from "./route.js";
-import { parseWhen, planHasOpenDuty, renderRoomRead, roomKindOf } from "../shared/room-view.js";
+import { parseWhen, planHasOpenDuty, renderRoomRead, roomKindOf, whoRef } from "../shared/room-view.js";
+import { renderRowSearch } from "../shared/room-search.js";
 import { memberLabel } from "../shared/room-label.js";
 import { roomFacts, nameTable } from "./room-facts.js";
 import { waitForIdle } from "./wait-idle.js";
@@ -2383,6 +2385,35 @@ const main = async (): Promise<void> => {
       }, { nameOf: roomNameOf, roomLabel }, now);
       json(res, 200, { ok: true, text: view.text, shown: view.shown, total: view.total, ...(view.earlier ? { earlier: view.earlier } : {}) });
     });
+    // 全部 wizard 的历史聊天 = 全部 room 账本 (room_read 给了 room 也不验成员, 读同一口径)。
+    http.register("POST /room/search", async (req, res) => {
+      const { self, body } = await readPeerBody(req);
+      if (READ_ROOM_FAIL(res, self)) return;
+      const b = body as { query?: string; name?: string; room?: string; since?: number | string; until?: number | string; limit?: number };
+      const query = (b.query ?? "").toString().trim();
+      if (!query) { json(res, 400, { ok: false, reason: "query required" }); return; }
+      const now = Date.now();
+      const r = b.room ? roomResolve(b.room) : { room: undefined as string | undefined };
+      if (r.error) { json(res, 400, { ok: false, reason: r.error }); return; }
+      if (b.room && !r.room) { json(res, 400, { ok: false, reason: "认不出这个 room: " + b.room }); return; }
+      const when = (v: number | string | undefined): number | undefined | null =>
+        v === undefined || v === "" ? undefined : typeof v === "number" ? v : parseWhen(v, now) ?? null;
+      const since = when(b.since), until = when(b.until);
+      if (since === null || until === null) { json(res, 400, { ok: false, reason: "时间认不出 —— 写 2h / 30m / 3d、14:30 (今天)、09-30 14:30 或 ISO 时间" }); return; }
+      const states = (r.room ? [roomState(r.room)] : roomStore.ids().map((id) => roomState(id))).filter((s): s is RoomState => !!s);
+      if (r.room && !states.length) { json(res, 404, { ok: false, reason: "没有这个 room 的账本: " + r.room }); return; }
+      const names = { nameOf: roomNameOf, roomLabel };
+      const author = b.name ? whoRef(states, b.name, names) : undefined;
+      if (b.name && !author) { json(res, 400, { ok: false, reason: "认不出这个作者: " + b.name }); return; }
+      const view = renderRowSearch(states, {
+        query,
+        ...(author ? { author } : {}),
+        ...(since !== undefined ? { since } : {}),
+        ...(until !== undefined ? { until } : {}),
+        ...(b.limit !== undefined ? { limit: Number(b.limit) } : {}),
+      }, names, now);
+      json(res, 200, { ok: true, text: view.text, shown: view.shown, total: view.total });
+    });
     http.register("POST /room/watch", async (req, res) => {
       const { self, body } = await readPeerBody(req);
       if (READ_ROOM_FAIL(res, self)) return;
@@ -3072,6 +3103,26 @@ const main = async (): Promise<void> => {
     const overdueTimer = setInterval(overdueScan, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     overdueTimer.unref?.();
     setTimeout(overdueScan, 20_000).unref?.();
+    // room 成员自动清退: 名册已无的 uid 任何 room 都退, dm / adhoc 里交差的执行者退 (规则见 room-tidy.ts)。
+    // 名册空 (还没载入) 不判; 每拍至多 perScan 个 room, 写不进去只 warn, 下一拍再来。
+    const tidyScan = (): void => {
+      if (!wizards.all().length) return;
+      const now = Date.now();
+      const ctx = { now, settleMs: (cfg.rooms?.tidy?.settleMin ?? 360) * 60_000, graceMs: 10 * 60_000, known: (uid: string) => !!wizards.byUid(uid) };
+      roomStore.ids().flatMap((id) => {
+        const s = roomState(id);
+        const drops = s ? selectTidy(s, ctx) : [];
+        return drops.length && s ? [{ s, drops }] : [];
+      }).slice(0, cfg.rooms?.tidy?.perScan ?? 20).forEach(({ s, drops }) => {
+        try {
+          hub.write(s.id, tidyLeaveOps(s, drops, now));
+          roomLog.info({ room: s.id, left: drops.map((d) => d.who.id + " (" + d.why + ")") }, "room-tidy: 已写 leave");
+        } catch (e) { roomLog.warn({ room: s.id, err: errText(e) }, "room-tidy: 写 leave 失败"); }
+      });
+    };
+    const tidyTimer = setInterval(tidyScan, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
+    tidyTimer.unref?.();
+    setTimeout(tidyScan, 30_000).unref?.();
     // 统计视图的 60s 状态采样 (P3): 不碰 tmux, 读注册表 / transcript / 账本 (见 stats-sampler.ts); 与看门狗同一类后台任务。
     const statsSample = async (): Promise<void> => {
       const owning: RoomState[] = [];

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { renderCharter, type CharterArgs } from "../daemon/wizard.js";
+import { renderCharter, renderLeadPlaybook, type CharterArgs } from "../daemon/wizard.js";
 
 const base: CharterArgs = {
   self: { name: "worker", address: "worker", description: "test role", cwd: "/workspace" },
@@ -128,5 +128,8 @@ const charterExempt: Record<string, string> = {
   const stale = Object.keys(charterExempt).filter((n) => !registered.includes(n));
   assert.deepEqual(stale, [], `charterExempt names no longer registered: ${stale.join(", ")}`);
 }
+
+assert.ok(charter.includes("先判依赖图宽度"), "宪章按依赖图宽度判拆分");
+assert.ok(renderLeadPlaybook().join("\n").includes("拆分看宽度"), "lead 打法含拆分看宽度");
 
 console.log("Charter structure and conditional guidance passed");
