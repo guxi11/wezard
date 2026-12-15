@@ -53,6 +53,22 @@ for (const fragment of ["多步的活默认开一个跟进 room", "只有需要�
 for (const fragment of ["一个节点一个 worktree", "spawn_wizard({cwd, task})", "lead 按序合并", "不 push、不碰主工作区"])
   assert.ok(codingChapter.includes(fragment), `worktree guidance must include ${fragment}`);
 
+// ultra 档硬约束 (2026-12-15): ultra 只做策略判断与关键决策, 禁止亲自 push / 做简单机械活;
+// 建 ultra 时必须同时拉一个 standard 进同一 room 承担执行 —— 所有 wizard 的编排章都带这条,
+// ultra 自己的宪章另有一节专属硬约束 (CharterArgs.tier === "ultra")。
+const ULTRA_HEADING = "## 我是 ultra 档: 只做策略判断与关键决策 (硬约束)";
+for (const fragment of ["ultra 档只做策略判断", "建 ultra 时必须同时拉一个 standard", "spawn_wizard({tier:\"standard\", room, task})", "clone_wizard({tier:\"standard\", room, task})", "delegate({tier:\"standard", "ultra 禁止亲自 push", "禁止自己做简单 / 机械的活"])
+  assert.ok(codingChapter.includes(fragment), `ultra pairing rule must be in every charter: ${fragment}`);
+assert.ok(!hasHeading(charter, ULTRA_HEADING), "非 ultra 档不带 ultra 专属章");
+assert.ok(!hasHeading(renderCharter({ ...base, tier: "standard" }), ULTRA_HEADING), "standard 不带 ultra 专属章");
+assert.ok(!hasHeading(renderCharter({ ...base, tier: "hard" }), ULTRA_HEADING), "hard 不带 ultra 专属章");
+const ultra = renderCharter({ ...base, tier: "ultra" });
+assert.ok(hasHeading(ultra, ULTRA_HEADING), "ultra 档宪章带专属硬约束章");
+const ultraChapter = chapter(ultra, ULTRA_HEADING);
+for (const fragment of ["禁止亲自执行", "不亲自 push", "不做简单 / 机械的活", "常规 coding", 'spawn_wizard({tier:"standard"', 'clone_wizard({tier:"standard"', 'delegate({tier:"standard"', "只做策略判断与关键决策", "其余下派"])
+  assert.ok(ultraChapter.includes(fragment), `ultra hard-constraint chapter must include ${fragment}`);
+assert.ok(renderLeadPlaybook().join("\n").includes("建 ultra 时必须同时拉一个 standard"), "lead 打法带 ultra 配对规则");
+
 const roomChapter = chapter(charter, "## room 是唯一的沟通对象");
 for (const fragment of ["终句没有任何路由语义", "完成只认 chat_reply 的 status", "被唤醒就要交代", "绑定 room 里每条消息都进企微", "不需要实时就别订阅"])
   assert.ok(roomChapter.includes(fragment), `room contract must include ${fragment}`);

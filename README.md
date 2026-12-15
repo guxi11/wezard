@@ -188,7 +188,7 @@ flowchart LR
 
 **手闸**：管家常常说着分派、实际埋头自己干。守护进程在审批链最前面拦它——改文件、开子代理一律拒；读、搜、跑命令每轮最多 4 次（`chatPolicy.<群>.stewardBudget`），超了就拒并叫它 `delegate`。放行窗口、`✅总是`、`skip_all` 都压不过这道闸。
 
-**档位**：由轻到重 `mini` / `light` / `standard` / `hard` / `ultra`，在 `models.backends.<backend>.tiers` 配置（Claude 缺省 haiku·low / sonnet·medium / sonnet·medium / opus·high / opus·max）。范围清楚的编码默认 `light`；要判断的设计、排障、审查用 `hard`。也可以直接点模型与 effort。rolepage 里 wizard 节点的多边形边数就是它的档位。
+**档位**：由轻到重 `mini` / `light` / `standard` / `hard` / `ultra`，在 `models.backends.<backend>.tiers` 配置（Claude 缺省 haiku·low / sonnet·medium / sonnet·medium / opus·high / opus·max）。范围清楚的编码默认 `light`；要判断的设计、排障、审查用 `hard`。`ultra` 只给真正复杂、重要、策略性的事：ultra wizard 不亲自 push、不做简单 / 机械的活（执行、发版、小改、跑腿、常规 coding），只做策略判断与关键决策，其余下派；建 ultra 时同时拉一个 `standard` 进同一个 room 承担执行。也可以直接点模型与 effort。rolepage 里 wizard 节点的多边形边数就是它的档位。
 
 **复杂的活交给 lead，用 plan 记账**：要拆成多阶段、需要 coder 与 reviewer 配合的任务，管家交给一个 lead。lead 用 `plan_create` / `plan_get` / `plan_list` / `plan_update` 维护自己的 plan——一份带依赖的任务 DAG，状态是 `pending` / `in_progress` / `completed` / `canceled`，只有 owner 能写（`revision` 做并发保护）。**daemon 只保存、校验和提醒，从不自动派活或验收**：并行节点怎么安排、验收后怎么推进，都是 owner 自己想。派活时给 `chat_ask` / `delegate` 带 `planId` 只做关联记录；owner 手上还有这个 plan 的未交代 duty 时不会被打扰，闲着而计划没动才被提醒一次。
 

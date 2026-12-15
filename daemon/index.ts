@@ -3831,6 +3831,7 @@ const main = async (): Promise<void> => {
         })()),
         stewardBudget: chatPolicyOf(cfg, target).stewardBudget,
         lead: !!wizards.get(target)?.lead,
+        tier: wizards.get(target)?.tier,
       });
     /** 开局宪章。出生时的兄弟只是快照 —— 名册随时可查, 写进系统提示的那份只为了
      *  让它一睁眼就知道自己不是一个人在跑。 */

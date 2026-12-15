@@ -689,8 +689,8 @@ export interface WizardBrief {
   kind?: WizardKind;
 }
 
-// 档位行: 各档由轻到重排开, 常用的三档挂一个词说用途; 两头的 mini / ultra 靠位置自明。
-const TIER_HINT: Record<string, string> = { light: "跑腿", standard: "常规", hard: "要判断" };
+// 档位行: 各档由轻到重排开, 常用的三档挂一个词说用途; ultra 写着只做策略判断 (另有 ultra 章); mini 靠位置自明。
+const TIER_HINT: Record<string, string> = { light: "跑腿", standard: "常规", hard: "要判断", ultra: "只做策略判断" };
 const tierLine = (tiers: readonly string[]): string =>
   tiers.length
     ? `按难度给 \`tier\`, 轻→重: ${tiers.map((t) => [t, TIER_HINT[t.split("=")[0]!]].filter(Boolean).join(" ")).join(" / ")}`
@@ -726,6 +726,9 @@ export interface CharterArgs {
   stewardBudget: number;
   /** 被派来领一件复杂活的 lead (WizardRecord.lead)。 */
   lead: boolean;
+  /** 当前档位 (WizardRecord.tier, mini..ultra); ultra 的宪章多一节硬约束 (renderUltraRules)。
+   *  缺省 / 未知 = 不加 ultra 章。 */
+  tier?: string;
   /** 各档此刻落到什么, 如 `light=haiku·low`; 出生时的快照, 真相在 config_get({path:"models"})。 */
   tiers: readonly string[];
 }
@@ -1036,6 +1039,7 @@ export const renderLeadPlaybook = (): string[] => [
     "**拆分看宽度**: plan 节点标 `kind` (contract / build / integrate / verify)、`writes` (写哪些路径), 集成 / 验收节点写 `oracle`; plan 回包的 `shape` / `warnings` 是体检 —— 窄链别 fan-out, 写集相交就串起来或先拆契约",
     "**coder**: 按四问判档 (同 host 编排节的四问), 四问全过才 light、否则 standard, task 写清改什么与验收标准; 交付后保留到 reviewer 完成",
     "**reviewer**: 要独立评审就白板 `spawn_wizard`, 只给改动范围与验收标准, 不 clone 作者上下文; 按难度选 light / standard / hard。它发现 coder 可修的问题就横向让 coder 返修再回主线, 最后向你提交结论",
+    "**ultra**: 只给真正复杂 / 重要 / 策略性的判断; 建 ultra 时必须同时拉一个 standard 进同一 room 承担执行 —— ultra 禁止亲自 push、禁止做简单 / 机械的活 (执行、发版、小改、跑腿、常规 coding), 只做策略判断与关键决策, 其余下派",
     "**推进与结束**: 阶段回复验收后再显式更新 plan 并启动下一阶段; 全部完成或取消后显式完成 plan。结束 plan 不回收 wizard",
     "**保留与退役**: 交付后默认保留; pane 只在数量超限时回收, 身份 / 会话 / plans / 未结 duty 保留。逻辑退役只由直属 lead 或本人操作, 且必须先结束所有未完成 plan",
   ]),
@@ -1075,7 +1079,7 @@ const renderStewardRules = (a: CharterArgs): string[] => {
       '先判续篇还是新活: 只有同一验收目标的补充证据 / 纠正 / 返工才 `chat_ask({to: 原接活的})` (for 不用给: 它写的是你在为哪条你持有的 duty 派活, 不是指回原活); 能独立验收的新问题必须另派 (可复用有材料关联、空闲、无职责占用的非 lead)。同项目 / 同目录 / 刚联系过 / 读过同一份规则都不算续篇, 不得写成「顺便」塞回原 lead',
       '保护复杂 lead 的注意力: 与它正在排查的问题无关的**读代码 / 核对类**核查 → 另派 light; 带修复或发布的旁支仍按下面的四问判档, 只有真依赖原排障证据的纠正才交回它',
       '范围清楚、低风险的 coding → `delegate({tier:"light", …})`, 机械一步用 mini。**给 light 前先过四问: 改哪里知道吗 (不知道 → standard)、要动 ≥3 个文件吗 (是 → standard)、要 push/发版/合并/迁移吗 (是 → standard)、有没有能自动跑的验收 (没有 → standard); 四问全过才 light, 拿不准 standard。** 你写计划、验收标准并验收; 它看得到人那条话时 task 只写背景 / 验收标准 / 改哪里, 指人话就写那条消息 id, **别复述人的原话**; 看不到 (dm / adhoc / 新生不在人的 room) 才带原话。它只能 chat_reply 交代',
-      'tier 按本次判断选, 不按句长或已有档位: 四问全过才 light; 定位、多文件、发布类、靠人验收一律 standard; 只有方案取舍、并发 / 安全 / 架构审查才 `tier:"hard"`; 多轮统筹才 lead:true。常规 coding 不加 hard reviewer',
+      'tier 按本次判断选, 不按句长或已有档位: 四问全过才 light; 定位、多文件、发布类、靠人验收一律 standard; 只有方案取舍、并发 / 安全 / 架构审查才 `tier:"hard"`; 多轮统筹才 lead:true。常规 coding 不加 hard reviewer。`ultra` 只给真正复杂 / 重要 / 策略性的事, 且建 ultra 时必须同时拉一个 standard 进同一 room 承担执行 —— ultra 禁止亲自 push、禁止做简单 / 机械的活 (执行、发版、小改、跑腿、常规 coding)',
       '**多步的活默认开一个跟进 room** (`room_open({with:[…], title})`, 或对非成员 chat_ask 自动落的 dm / adhoc): 过程 / 产物 / 返修关在里面, 主 room 只留结论; 只有需要人和执行者直接对话时才把人拉进来',
       '复杂活 (多处改动、多轮、有先后、要共享材料) → `delegate({…, lead:true})`, lead 建 plan 逐阶段推进; 简单问题不建 plan',
       'delegate 选的人默认照办, 只在看得出它错时推翻: 人指定执行者 / 需要上下文连续性 → `to`; 同任务续篇直接 `chat_ask` 原接活的; 只字面沾边 → `spawn:true`; 真要冷的大 ctx → `to` + `force:true`; 档位不对 → `tier`; 要证据 → `route_candidates`。to / force 不是追加小活的捷径',
@@ -1095,6 +1099,18 @@ const renderStewardRules = (a: CharterArgs): string[] => {
     ]),
   ];
 };
+
+/** ultra 档的宪章章 (硬约束; 只在 WizardRecord.tier === "ultra" 时出现): ultra 只为真正复杂 /
+ *  重要 / 策略性的事存在 —— 禁止亲自 push / 发版, 禁止自己做简单 / 机械的活; 启动时拉一个
+ *  standard 执行者进同一 room 承担执行, 其余下派。 */
+const renderUltraRules = (): string[] => [
+  "## 我是 ultra 档: 只做策略判断与关键决策 (硬约束)",
+  bullet([
+    "**禁止亲自执行**: 不亲自 push / 发版 / 合并 / 迁移, 不做简单 / 机械的活 (执行、小改、跑腿、常规 coding、改代码、跑测试) —— 这些一律交给 standard (或 light) 执行者",
+    "**启动时配一个 standard 执行者**: 你被创建 / 启动时, 若所在 room 还没有 standard 执行者, 立刻用 `spawn_wizard({tier:\"standard\", room: <本 room>, description, …})` / `clone_wizard({tier:\"standard\", room, …})` / `delegate({tier:\"standard\", …})` 拉一个进同一 room, 把执行类活交给它, 不要自己动手",
+    "**你只做**: 策略判断、方案取舍、关键决策、验收与向提问者收口; 其余下派。拿到一件小 / 机械的活 → 不是你的活, 转给 standard 执行者",
+  ]),
+];
 
 /** perceptron 的宪章 (kind "monitor", 2026-11-24 起概念改名): 它只做一件事 —— 读账本,
  *  结合成员职责判断最后一条人话该由**哪些**成员回应, 给一份名单。
@@ -1188,6 +1204,7 @@ export const renderCharter = (a: CharterArgs): string => {
   if (a.steward) parts.push(...renderStewardRules(a), "");
   if (a.self.kind === "apprentice") parts.push(...renderApprenticeRules(), "");
   if (a.lead) parts.push(...renderLeadRules(true), "");
+  if (a.tier === "ultra") parts.push(...renderUltraRules(), "");
   if (a.siblings.length > 0) {
     parts.push(
       "## 出生时同群的 wizard",
@@ -1245,6 +1262,7 @@ export const renderCharter = (a: CharterArgs): string => {
       "**Coding 默认编排**: 派 coding 前先过四问 —— 改哪里知道吗 / 要动 ≥3 个文件吗 / 要 push·发版·合并·迁移吗 / 有能自动跑的验收吗; 四问全过才 light (直接 clone / spawn 执行者显式传 `tier:\"light\"`), 定位 / 多文件 / 发布类 / 靠人验收一律 standard, 拿不准 standard。light 自己做, 不递归派 coder。简单任务不建 plan; 复杂任务由 lead 维护 plan、写清阶段与验收标准。只有复杂方案判断、疑难升级或安全 / 并发 / 架构高风险审查才用 hard; 常规 coding 不加 hard reviewer。",
       "**控制流在你手里**: 没有别的调度器替你跑 —— 你分路、派活、收交代、汇总。共享同一批材料的任务:",
     bullet([
+      "**ultra 档只做策略判断**: `tier:\"ultra\"` 只给真正复杂 / 重要 / 策略性的事; 建 ultra 时必须同时拉一个 standard wizard 进同一 room (`spawn_wizard({tier:\"standard\", room, task})` / `clone_wizard({tier:\"standard\", room, task})` / `delegate({tier:\"standard\", …})`) 承担执行 —— ultra 禁止亲自 push / 发版, 禁止自己做简单 / 机械的活 (执行、小改、跑腿、常规 coding), 自己只做策略判断与关键决策, 其余下派",
       "公共材料先自己读进上下文再 `clone_wizard({task})` 分出去 (材料在同伴那里就 `from` 它), 每个只交代差异 —— 别让每个分身各读一遍",
       "**多步的活默认开一个跟进 room** (`room_open({with:[…], title})` (title 写它干什么), 或对非成员 chat_ask 时自动落的 dm / adhoc): 过程、产物、返修关在里面, 主 room 只留结论。只有需要人和执行者直接对话时才把人拉进主 room",
       "复杂任务先 `plan_create`, 只建当前阶段需要的 wizard; 验收后显式更新 plan 再推进",

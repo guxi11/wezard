@@ -579,7 +579,9 @@ export const signalReasons = (task: string, lead: boolean): string[] => {
 
 /** spawn 时的默认档: 明确简单动作、或「具名文件 <3 且有可识别代码对象」的普通实现 → light;
  *  失败半径 / 全局范围 / 高风险词 / 具名文件 ≥3 → standard; 其余 standard; 默认不上 hard。
- *  hard / ultra 只由调用方显式给 (`tier:"hard"`), lead 是唯一的例外。显式 tier 仍压过这里。 */
+ *  hard / ultra 只由调用方显式给 (`tier:"hard"`), lead 是唯一的例外。显式 tier 仍压过这里。
+ *  ultra 只为真正复杂 / 重要 / 策略性的事存在: 不选人、不做执行类活 (不亲自 push / 发版 /
+ *  常规 coding), 建 ultra 时必须同时拉一个 standard 进同一 room 承担执行 —— 这里不自动加人。 */
 export const tierFor = (task: string, lead: boolean): TierName => {
   if (lead) return "hard";
   if (BLAST_RE.test(task) || GLOBAL_SCOPE_RE.test(task) || CODING_RISK_RE.test(task)) return "standard";

@@ -387,12 +387,14 @@ const Tier = z.object({
 });
 export const TIERS = ["mini", "light", "standard", "hard", "ultra"] as const;
 export type TierName = (typeof TIERS)[number];
+// ultra 只为真正复杂 / 重要 / 策略性的事存在: 不亲自执行 / 发版 / 常规 coding, 另配 standard 执行。
+const ULTRA_TIER_DESC = "最难: 只给真正复杂 / 重要 / 策略性的架构取舍、疑难排障与关键决策; 不亲自执行 / 发版 / 常规 coding (另配 standard 执行)";
 const ClaudeTiers = z.object({
   mini: Tier.default({ model: "haiku", effort: "low" }).describe("机械一步: 照单执行、不用判断"),
   light: Tier.default({ model: "sonnet", effort: "medium" }).describe("跑腿: 查找、搬运、跑命令"),
   standard: Tier.default({ model: "sonnet", effort: "medium" }).describe("常规实现"),
   hard: Tier.default({ model: "opus", effort: "high" }).describe("要判断: 设计、排障、审查"),
-  ultra: Tier.default({ model: "opus", effort: "max" }).describe("最难: 架构取舍、疑难排障、关键评审"),
+  ultra: Tier.default({ model: "opus", effort: "max" }).describe(ULTRA_TIER_DESC),
 }).default({});
 // 模型目录按部署而变的后端 (codebuddy 各家一套 id) 不能继承 Claude 的别名: 它不认
 // haiku / sonnet / opus, `--model sonnet` 会被原样回显、首轮 400 —— spawn 于是每次都要
@@ -403,14 +405,14 @@ const CodebuddyTiers = z.object({
   light: Tier.default({ model: "", effort: "medium" }).describe("跑腿: 查找、搬运、跑命令"),
   standard: Tier.default({ model: "", effort: "medium" }).describe("常规实现"),
   hard: Tier.default({ model: "", effort: "high" }).describe("要判断: 设计、排障、审查"),
-  ultra: Tier.default({ model: "", effort: "max" }).describe("最难: 架构取舍、疑难排障、关键评审"),
+  ultra: Tier.default({ model: "", effort: "max" }).describe(ULTRA_TIER_DESC),
 }).default({});
 const CodexTiers = z.object({
   mini: Tier.default({ model: "", effort: "low" }).describe("机械一步"),
   light: Tier.default({ model: "", effort: "medium" }).describe("跑腿"),
   standard: Tier.default({ model: "", effort: "medium" }).describe("常规实现"),
   hard: Tier.default({ model: "", effort: "high" }).describe("设计、排障、审查"),
-  ultra: Tier.default({ model: "", effort: "xhigh" }).describe("架构取舍、疑难排障、关键评审"),
+  ultra: Tier.default({ model: "", effort: "xhigh" }).describe(ULTRA_TIER_DESC),
 }).default({});
 const Models = z.object({
   router: z.enum(TIERS).default("standard").describe("群管家 (router) 创建时固定使用的档位; model / effort 按实际 backend 的档位表解析。首建、/new、交接、冷恢复均采用此档, 已在跑的会话不自动切换"),
