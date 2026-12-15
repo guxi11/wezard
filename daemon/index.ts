@@ -64,11 +64,11 @@ import { stewardRoute as resolveSteward } from "./steward.js";
 import { repairStewardInstances, unspawnedStewards } from "./steward-repair.js";
 import { createRoomWatchdog, parsePaneIds, watchedPaneOf } from "./room-watchdog.js";
 import { recordStatRows } from "./stats-log.js";
-import { readMem, sampleOf } from "./stats-sampler.js";
+import { owesSplitOf, readMem, sampledCandidatesOf, sampleOf } from "./stats-sampler.js";
 import { statEventsOfOps } from "../shared/stats-events.js";
 import { pruneLeaveOps, selectRoomPrune } from "./room-prune.js";
 import { createOverdueScan } from "./room-overdue.js";
-import { createStaleGc } from "./room-stale-gc.js";
+import { createStaleGc, staleGcAutoDue } from "./room-stale-gc.js";
 import { ballElsewhere, buildClosedDone } from "../shared/room-overdue.js";
 import { judgeDutyCancel } from "./room-duty-cancel.js";
 import { openDeliveryLog } from "./delivery-log.js";
@@ -1618,7 +1618,7 @@ const main = async (): Promise<void> => {
       paste: async (target, text, tail) => {
         const r = await m.injectText(target, text, wakeInjectOpts(tail));
         if (r.ok) roomActivityTouch(target); // 注入成功 = 该 wizard 有新事件, 看门狗的 stale 窗口重置
-        return r.ok ? "ok" : r.uncertain ? "uncertain" : r.gone ? "gone" : "failed";
+        return r.ok ? "ok" : r.uncertain ? "uncertain" : r.gone ? "gone" : r.modal ? "modal" : "failed";
       },
       // 帖子 / 频道 room 的实例、perceptron 只落记录、不预起 pane: 泵第一次唤醒它时报 gone 时
       // 在这里冷启动 (该不该起由 coldStartSession 判 —— 被 stop_wizard 显式结束过的不许重生)。
@@ -3020,6 +3020,21 @@ const main = async (): Promise<void> => {
       });
       json(res, r.ok ? 200 : 409, r);
     }));
+    // 陈旧 duty 的定时兜底 (rooms.staleGc.autoRunMin > 0 才跑): 与显式入口同一套判据, 跳过正忙的 holder;
+    // 搭看门狗节拍, 距上次跑满 autoRunMin 分钟才真跑一轮。
+    let staleGcAutoAt = Date.now();
+    const staleGcAutoTimer = setInterval(() => {
+      const nowMs = Date.now();
+      if (!staleGcAutoDue(staleGcAutoAt, nowMs, cfg.rooms?.staleGc?.autoRunMin ?? 0)) return;
+      staleGcAutoAt = nowMs;
+      void bg.track("room-stale-gc", () => staleGc.run({ dryRun: false }))
+        .then((r) => {
+          if (!r.ok) roomLog.warn({ reason: r.reason }, "room-stale-gc: 定时兜底本轮未跑");
+          else if (r.closed || r.candidates) roomLog.info({ closed: r.closed, candidates: r.candidates }, "room-stale-gc: 定时兜底清理");
+        })
+        .catch((e) => roomLog.warn({ err: errText(e) }, "room-stale-gc: 定时兜底失败"));
+    }, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
+    staleGcAutoTimer.unref?.();
     // 起于旧控制面 (TCP) 的 pane: 它们的 MCP 只会得到 410 —— 与看门狗同节拍, 空闲的就地 sleepPane
     // (绑定与身份保留, 下一条注入 --resume 用新启动行重起); 忙的等下一拍。argv 里没有旧痕迹的不碰。
     const legacyReaper = createLegacyPaneReaper({
@@ -3077,7 +3092,7 @@ const main = async (): Promise<void> => {
     // 就这一轮不催; 下游还有未关 duty 时只催下游 (递归式, 见 shared/room-overdue)。
     const overdue = createOverdueScan({
       log: roomLog, now: () => Date.now(),
-      thresholds: () => ({ remindMin: cfg.rooms?.overdue?.remindMin ?? 60, groupMin: cfg.rooms?.overdue?.groupMin ?? 120, backoff: cfg.rooms?.overdue?.backoff, maxReminds: cfg.rooms?.overdue?.maxReminds, humanMaxReminds: cfg.rooms?.overdue?.humanMaxReminds, humanCloseMin: cfg.rooms?.overdue?.humanCloseMin ?? 0 }),
+      thresholds: () => ({ remindMin: cfg.rooms?.overdue?.remindMin ?? 60, groupMin: cfg.rooms?.overdue?.groupMin ?? 120, backoff: cfg.rooms?.overdue?.backoff, maxReminds: cfg.rooms?.overdue?.maxReminds, humanMaxReminds: cfg.rooms?.overdue?.humanMaxReminds, humanCloseMin: cfg.rooms?.overdue?.humanCloseMin ?? 0, zombieMin: cfg.rooms?.overdue?.zombieMin ?? 1440 }),
       rooms: roomStore.ids, stateOf: roomState, append: (room, d, extra) => hub.append(room, d, extra),
       wizardOf: roomWizardOf, nameOf: roomNameOf, roomLabel,
       externalOf: (w) => {
@@ -3123,25 +3138,30 @@ const main = async (): Promise<void> => {
     const tidyTimer = setInterval(tidyScan, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     tidyTimer.unref?.();
     setTimeout(tidyScan, 30_000).unref?.();
-    // 统计视图的 60s 状态采样 (P3): 不碰 tmux, 读注册表 / transcript / 账本 (见 stats-sampler.ts); 与看门狗同一类后台任务。
+    // 统计视图的 60s 状态采样 (P3): 读注册表 / transcript / 账本 + paneAliveFor 探活 (spawn-mode 冷 attach 不算 live); 与看门狗同一类后台任务。
     const statsSample = async (): Promise<void> => {
       const owning: RoomState[] = [];
       for (const id of roomStore.ids()) { try { const st = roomState(id); if (st) owning.push(st); } catch { /* 坏 room 跳过 */ } }
       const closedDone = buildClosedDone(owning);
-      const owing = new Set<string>();
-      const balls = new Map<string, boolean>(); // uid → 名下每一条是否都「球在人手里」(初始 true, 一遇欠活就 false)
+      // waiting 收「球在人手里」与「球在同伴/after 手里」两类; 名下有任一 ballElsewhere=false 的账才算欠活 (红底) ——
+      // 一条真人等 + 一条等同伴不再整体红, 只有真欠活的才红。
+      const balls: Array<{ uid: string; ball: "human" | "wizard" | false }> = [];
       for (const st of owning) for (const d of openDuties(st)) {
         const h = holderOf(st, d);
         if (h?.kind !== "wizard") continue;
-        owing.add(h.id);
-        const inHumanHands = ballElsewhere(st, d, h, closedDone) === "human";
-        balls.set(h.id, (balls.get(h.id) ?? true) && inHumanHands);
+        balls.push({ uid: h.id, ball: ballElsewhere(st, d, h, closedDone) });
       }
-      // 只在名下有账、且**每一条**都在等人回话时算 waiting: 泳道里那是蓝底「等人」, 不是红底「欠活」。
-      const waiting = new Set([...balls].filter(([uid, w]) => w && owing.has(uid)).map(([uid]) => uid));
+      const { owing, waiting } = owesSplitOf(balls);
       const all = wizards.all();
-      const live = all.filter((w) => m.hasAttach(w.target)).map((w) => ({ target: w.target, uid: w.uid, idleVerdict: m.idleVerdict(w.target), parked: m.parkedNow(w.target) }));
-      recordStatRows([sampleOf({ live, owing, waiting, cold: all.length - live.length, ...readMem() }, Date.now())]);
+      // 只有真有活 pane 的 attach 才算 live: restoreFromStore 给无 pane 的 spawn-mode 会话也挂 attach, 那是冷会话。
+      const alive = new Set<string>();
+      for (const w of all) {
+        if (!m.hasAttach(w.target)) continue;
+        try { if (await m.paneAliveFor(w.target)) alive.add(w.target); } catch { /* 探活失败按冷 */ }
+      }
+      const { live: liveWizards, cold } = sampledCandidatesOf(all, (t) => m.hasAttach(t), (t) => alive.has(t));
+      const live = liveWizards.map((w) => ({ target: w.target, uid: w.uid, idleVerdict: m.idleVerdict(w.target), parked: m.parkedNow(w.target) }));
+      recordStatRows([sampleOf({ live, owing, waiting, cold, ...readMem() }, Date.now())]);
     };
     const statsTimer = setInterval(() => void bg.track("stats-sample", statsSample).catch((e) => roomLog.warn({ err: (e as Error).message }, "stats: 采样失败")), 60_000);
     statsTimer.unref?.();

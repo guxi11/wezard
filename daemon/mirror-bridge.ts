@@ -1139,7 +1139,7 @@ export const startMirrorTail = (deps: TailDeps): TailHandle => {
 type InputIdentity = { sessionId?: string; transcript?: string };
 type DispatchGuard = (phase?: "paste" | "submit", identity?: InputIdentity) => boolean;
 type PhysicalInputGuard = (phase: "paste" | "submit") => Promise<boolean>;
-type InjectResult = { ok: boolean; reason?: string; uncertain?: boolean; retryable?: boolean; gone?: boolean };
+type InjectResult = { ok: boolean; reason?: string; uncertain?: boolean; retryable?: boolean; gone?: boolean; modal?: boolean };
 interface InjectArgs {
   guard?: DispatchGuard;
   physicalGuard?: PhysicalInputGuard;
@@ -1990,7 +1990,7 @@ const injectViaTmux = async (target: string, text: string, images: string[], log
       log.warn({ target, title: modal.title, backendName }, "mirror inject: modal picker on pane, refusing to inject");
       const what = modal.title ? `「${modal.title}」` : "原生确认框";
       return {
-        ok: false,
+        ok: false, modal: true,
         reason: `目标会话停在 CLI ${what} 等待确认,消息未送达。`
           + `(强行注入会替你点掉确认框并吞掉这条消息)`
           + `请到 tmux 里处理该确认框,或发 /stop 取消当前操作后重发。`,

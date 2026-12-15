@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { DAEMON, applyOp, type MsgRow } from "../shared/room.js";
 import { buildClosedDone, buildDescendantActivity, buildOpenChildDuties, groupSysOf, overdueDue, parkedOverdue } from "../shared/room-overdue.js";
 import { staleDutyDue } from "../shared/room-stale.js";
+import { staleGcAutoDue } from "../daemon/room-stale-gc.js";
 import { H, W, room, say, uid } from "./room-fixture.js";
 
 const A = W(uid(1)), B = W(uid(2)), C = W(uid(3)), T = H("T1");
@@ -95,6 +96,15 @@ const addSys = (s: ReturnType<typeof room>, at: number, sys: string, re: string[
   assert.equal(hits().length, 1);
   addSys(s, ask.at + 121 * MIN, groupSysOf(B.id), [ask.id]);
   assert.equal(hits().length, 0, "已经提示过就不再落");
+}
+
+// ④ 定时兜底判据: autoRunMin > 0 且距上次跑满这么多分钟才跑; 0 = 关 (只显式触发)
+{
+  const t0 = 1_000_000;
+  assert.equal(staleGcAutoDue(t0, t0 + 59 * MIN, 0), false, "0 = 关 (不自动跑)");
+  assert.equal(staleGcAutoDue(t0, t0 + 59 * MIN, 60), false, "差 1 分钟不跑");
+  assert.equal(staleGcAutoDue(t0, t0 + 60 * MIN, 60), true, "满间隔跑一轮");
+  assert.equal(staleGcAutoDue(t0, t0 + 120 * MIN, 60), true, "上次之后一直没跑, 满足就继续");
 }
 
 console.log("room-stale ok");

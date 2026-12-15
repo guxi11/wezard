@@ -8,8 +8,9 @@
 // 人问的账被收掉时, 在同一 room 再落一条 system 行 (sys 同为 stale-gc, re 指向那条 ask),
 // 让人知道「这问没人在做, 已经关了」; 绑定 room 里两行都会镜像进企微。
 //
-// 只给显式调用 (CLI `wezard rooms gc [--run]` / POST /rooms/stale-gc)。不做定时自动收账:
-// 「关掉别人的账」是策略, 阈值写明、dry-run 默认、人看过再跑。
+// 默认只给显式调用 (CLI `wezard rooms gc [--run]` / POST /rooms/stale-gc, dry-run 默认);
+// rooms.staleGc.autoRunMin > 0 时 daemon 按看门狗节拍定时兜底跑一轮 (dryRun:false, 仍跳过正忙 holder),
+// 让没人记得手动清时的僵尸账也有出口。
 import type { Logger } from "pino";
 import { DAEMON, type Draft, type JudgeCtx, type RoomState, type Verdict, type Who } from "../shared/room.js";
 import { buildClosedDone, buildDescendantActivity, buildOpenChildDuties } from "../shared/room-overdue.js";
@@ -58,6 +59,10 @@ export interface StaleGcResult {
   list: StaleGcItem[];
   skipped: StaleGcSkipped[];
 }
+
+/** 定时兜底是否该跑一轮: autoRunMin ≤ 0 = 关; 距上次跑满 autoRunMin 分钟才跑。 */
+export const staleGcAutoDue = (lastAt: number, now: number, autoRunMin: number): boolean =>
+  autoRunMin > 0 && now - lastAt >= autoRunMin * 60_000;
 
 const mins = (ms: number): number => Math.max(1, Math.round(ms / 60_000));
 const span = (ms: number): string => (ms >= 86_400_000 ? (ms / 86_400_000).toFixed(1) + " 天" : mins(ms) + " 分钟");

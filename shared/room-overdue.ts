@@ -30,11 +30,12 @@
 import { DAEMON, HOST_SLOT, afterSatisfied, holderOf, openDuties, sameWho, whoKey, type Duty, type MsgRow, type RoomState, type Who } from "./room.js";
 
 export type OverdueLevel = "remind" | "group" | "close";
-export interface OverdueThresholds { remindMs: number; groupMs: number; backoff?: number; maxReminds?: number; humanMaxReminds?: number; humanCloseMs?: number }
+export interface OverdueThresholds { remindMs: number; groupMs: number; backoff?: number; maxReminds?: number; humanMaxReminds?: number; humanCloseMs?: number; zombieMs?: number }
 /** exhausted = 这是「连催 maxReminds 次只换来 progress」后落的那一行 group;
  *  final = 人名下这次是 `humanMaxReminds` 允许的最后一行 (之后 daemon 不再提醒, 如实写在正文里);
+ *  zombie = 空闲超过 zombieMs 的 wizard duty 的僵尸升级行 (level=group, 独立 sys, 按 zombieMs 重复);
  *  level=close 时 final 恒 true (提醒用尽、宽限也过完, 该收账了)。 */
-export interface OverdueHit { duty: Duty; holder: Who; level: OverdueLevel; idleMs: number; exhausted?: boolean; final?: boolean; reminds?: number; parked?: boolean }
+export interface OverdueHit { duty: Duty; holder: Who; level: OverdueLevel; idleMs: number; exhausted?: boolean; final?: boolean; reminds?: number; parked?: boolean; zombie?: boolean }
 
 /** 提醒 / Stop hook 共用的「该写哪个 status」口径: progress 只给新事实, 等别人就 need 点名, 做完 done —— 不再有「还在做就报一句」。 */
 export const STATUS_GUIDE =
@@ -44,11 +45,15 @@ export const DEFAULT_BACKOFF = 2;
 export const DEFAULT_MAX_REMINDS = 2;
 /** 人名下的 duty 最多提醒几次 (人一说话就清零; 人那条不唤醒谁, 所以可以比 wizard 的 maxReminds 多一次)。 */
 export const DEFAULT_HUMAN_MAX_REMINDS = 3;
+/** wizard 名下 duty 空闲超过这么久仍没任何活动: 除了原有 group 之外再落僵尸升级行 (按同间隔重复, 不再永久静默)。 */
+export const DEFAULT_ZOMBIE_MS = 1440 * 60_000;
 
 export const SYS_OVERDUE_REMIND = "overdue-remind";
 export const SYS_OVERDUE_GROUP = "overdue-group";
+export const SYS_OVERDUE_ZOMBIE = "overdue-zombie";
 /** group 行的 sys 带 holder uid: 同一条 msg 的多个 holder 各自去重 (group 行不能带 to, 否则会唤醒)。 */
 export const groupSysOf = (holderUid: string): string => SYS_OVERDUE_GROUP + "@" + holderUid;
+export const zombieSysOf = (holderUid: string): string => SYS_OVERDUE_ZOMBIE + "@" + holderUid;
 
 const touches = (r: MsgRow, d: Duty): boolean => r.id === d.msg || (r.re ?? []).includes(d.msg);
 
@@ -149,6 +154,13 @@ const groupRowsTo = (s: RoomState, d: Duty, holder: Who, since: number): MsgRow[
 
 const groupGiven = (s: RoomState, d: Duty, holder: Who, since: number): boolean => groupRowsTo(s, d, holder, since).length > 0;
 
+/** 僵尸升级行: 按 holder + duty 去重, 空闲每满 zombieMs 最多落一行 (不永久静默也不刷屏)。 */
+const zombieDue = (s: RoomState, d: Duty, holder: Who, now: number, idleMs: number, zombieMs: number): boolean => {
+  if (zombieMs <= 0 || idleMs < zombieMs) return false;
+  const last = s.msgs.filter((r) => r.sys === zombieSysOf(holder.id) && (r.re ?? []).includes(d.msg)).reduce((a, r) => Math.max(a, r.at), 0);
+  return !last || now - last >= zombieMs;
+};
+
 export const overdueDue = (
   s: RoomState, now: number, o: OverdueThresholds, known: (uid: string) => boolean = () => true,
   descendantActivity: DescendantActivity = () => 0, openChild: OpenChildDuties = () => false,
@@ -156,7 +168,8 @@ export const overdueDue = (
 ): OverdueHit[] =>
   openDuties(s).flatMap((duty): OverdueHit[] => {
     const holder = holderOf(s, duty);
-    if (duty.kind === "join-req" || !holder || !s.members.has(whoKey(holder))) return [];
+    // 人不受成员表限制 (频道帖子 room 里人话按 author 落行, 人不进成员表), 照 staleGc 同口径。
+    if (duty.kind === "join-req" || !holder || (holder.kind !== "human" && !s.members.has(whoKey(holder)))) return [];
     if (holder.kind === "human") {
       if (duty.asker.kind === "wizard" && !s.members.has(whoKey(duty.asker))) return [];
       const last = lastActivity(s, duty, holder, descendantActivity);
@@ -203,6 +216,9 @@ export const overdueDue = (
     const given = exhausted ? groupGiven(s, duty, holder, anchor) : groupGiven(s, duty, holder, last);
     const groupAt = exhausted && o.groupMs > 0 ? Math.min(o.groupMs, nextRemindMs) : o.groupMs;
     if (o.groupMs > 0 && idleMs >= groupAt && delivered && !given) hits.push({ duty, holder, level: "group", idleMs, ...(exhausted ? { exhausted: true, reminds: n } : {}) });
+    // 僵尸账升级: group 之后空闲满 zombieMs 再落一行 (按 zombieMs 重复), 不再永久静默 ——
+    // 本轮的普通 group 已命中时不叠两行 (僵尸行下一轮 / 下一间隔照落)。
+    if (!hits.length && zombieDue(s, duty, holder, now, idleMs, o.zombieMs ?? DEFAULT_ZOMBIE_MS)) hits.push({ duty, holder, level: "group", idleMs, zombie: true });
     return hits;
   });
 
@@ -217,7 +233,7 @@ export const overdueStateOf = (
   closedDone: (msg: string) => boolean = () => true,
 ): { overdue: boolean; idleMs: number } => {
   const holder = holderOf(s, duty);
-  if (duty.kind === "join-req" || !holder || !s.members.has(whoKey(holder))) return { overdue: false, idleMs: now - duty.at };
+  if (duty.kind === "join-req" || !holder || (holder.kind !== "human" && !s.members.has(whoKey(holder)))) return { overdue: false, idleMs: now - duty.at };
   const idleMs = now - lastActivity(s, duty, holder, descendantActivity);
   const past = (ms: number): boolean => ms > 0 && idleMs >= ms;
   if (holder.kind === "human") {

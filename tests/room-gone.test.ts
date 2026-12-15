@@ -20,9 +20,10 @@ const warns: Array<Record<string, unknown>> = [];
 const debugs: Array<Record<string, unknown>> = [];
 const log = { info: () => {}, debug: (o: Record<string, unknown>) => { debugs.push(o); }, warn: (o: Record<string, unknown>) => { warns.push(o); }, child: () => log } as never;
 let next: PasteResult = "gone";
+let clock = 10_000;
 const pastedTo: string[] = [];
 const hub = createRoomHub({
-  store, log, now: () => 10_000,
+  store, log, now: () => clock,
   wizardOf: (u) => wiz[u],
   nameOf: (w: Who) => (w.kind === "wizard" ? "." + (wiz[w.id]?.name ?? w.id) : w.id),
   roomLabel: (r) => r,
@@ -58,20 +59,25 @@ assert.match(row.text, /spawn_wizard/);
 assert.equal(seenB(), seen0, "游标不推: 重生后照样读得到");
 assert.equal(warns.filter((w) => w.result === "gone").length, 1, "gone 打一次 warn");
 
-// 30s 重踢: 不再写系统行, 也不再打 warn
+// 30s 重踢 (退避窗口内): 不重试、不写系统行、不打 warn; 窗口过了再试也还是同一条失败
 await hub.pump();
 await hub.pump();
 assert.equal(sysRows().length, 1, "账本里有就不重复");
 assert.equal(warns.filter((w) => w.result === "gone").length, 1, "同一失败不刷屏");
+clock += 30_000;
+await hub.pump();
+assert.equal(warns.filter((w) => w.result === "gone").length, 1, "退避到期重试同一条 gone, 不重复 warn");
 
-// 失败原因变了 (failed) → 再打一次 warn, 但不写系统行 (可能自己就好了)
+// 失败原因变了 (failed) → 等退避窗口过了再试, 打一次 warn (仍不写系统行: 可能自己就好了)
 next = "failed";
+clock += 120_000;
 await hub.pump();
 assert.equal(warns.filter((w) => w.result === "failed").length, 1);
 assert.equal(sysRows().length, 1);
 
 // 重生后投递成功 → 游标推进, 失败记号清掉 (之后再失败会重新打 warn)
 next = "ok";
+clock += 120_000;
 await hub.pump();
 assert.ok(seenB() > seen0, "重生后投进去, 游标推进");
 next = "failed";

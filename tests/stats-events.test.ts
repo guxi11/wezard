@@ -4,8 +4,9 @@
 import assert from "node:assert/strict";
 import { DAEMON, type MsgRow, type RoomOp } from "../shared/room.js";
 import { statEventsOfOps } from "../shared/stats-events.js";
+import { zombieSysOf } from "../shared/room-overdue.js";
 import { AGG_STEP, buildLanes, buildView, foldRows, type EventRow, type SampleRow, type StatRow, type TurnRow } from "../shared/stats.js";
-import { classify, memOf, sampleOf } from "../daemon/stats-sampler.js";
+import { classify, memOf, owesSplitOf, sampleOf, sampledCandidatesOf } from "../daemon/stats-sampler.js";
 import { H, W, room, say, uid } from "./room-fixture.js";
 
 const A = uid(1), B = uid(2);
@@ -27,6 +28,8 @@ assert.equal(und[0]?.w, "chat:b", "undelivered: 主语是那条 duty 的处理�
 assert.deepEqual(statEventsOfOps(s, [sysRow({ sys: "after-wake" }, 95_000)], targetOf), [], "不认识的 sys 不产出");
 assert.deepEqual(statEventsOfOps(undefined, [sysRow({ sys: "pane-revive", to: [W(B)] }, 1)], targetOf), [], "room 还没建: 不产出");
 assert.equal(statEventsOfOps(s, [sysRow({ sys: "pane-revive", to: [W(B)] }, 96_000)], targetOf)[0]?.e, "pane-revive");
+const zombie = statEventsOfOps(s, [sysRow({ sys: zombieSysOf(B), kind: "system" }, 97_000)], targetOf);
+assert.deepEqual(zombie, [{ k: "r", t: 97_000, e: "overdue-group", w: "chat:b", room: R }], "僵尸升级行也记作 overdue-group 停滞事件");
 
 // ── 叫醒延迟: 游标之后最早一条 wake∋B 的行落账 → 批量 seen 的时刻 ──────────
 const seenOp: RoomOp = { op: "seen", at: 41_000, room: R, who: W(B), seq: ask.seq, batch: true };
@@ -54,6 +57,51 @@ assert.deepEqual([smp.wk, smp.pk, smp.ow, smp.id, smp.cd], [1, 1, 1, 1, 40]);
 assert.deepEqual([smp.owT, smp.pkT, smp.mem, smp.sw], [["chat:b"], ["chat:c"], 812, 100]);
 assert.deepEqual(memOf("MemTotal: 1 kB\nMemAvailable:  2097152 kB\nSwapTotal: 4194304 kB\nSwapFree: 3145728 kB\n"), { memAvailMb: 2048, swapUsedMb: 1024 });
 assert.deepEqual(memOf("nothing"), {}, "读不到 = 空, 不抛");
+
+// ── 坏账/等人分类: waiting 收两种球在别处 (human / wizard), owe 只在 ballElsewhere=false 计 ──
+{
+  const u1 = uid(11), u2 = uid(12), u3 = uid(13), u4 = uid(14);
+  const r = owesSplitOf([
+    { uid: u1, ball: "human" }, { uid: u1, ball: "human" },          // 纯等人回话
+    { uid: u2, ball: "wizard" },                                     // 等同伴 / after
+    { uid: u3, ball: "human" }, { uid: u3, ball: "wizard" },         // 等两类混在一起也还只是等
+    { uid: u4, ball: "human" }, { uid: u4, ball: false },            // 一条等人 + 一条真欠活 → 仍算欠活 (红底)
+  ]);
+  assert.deepEqual([...r.owing].sort(), [u1, u2, u3, u4].sort(), "名下有未结 duty 的都进 owing");
+  assert.deepEqual([...r.waiting].sort(), [u1, u2, u3].sort(), "waiting = 球全在别处 (人 / 同伴); 混一条真欠活就不算");
+  assert.equal(r.waiting.has(u4), false, "一条等人 + 一条欠活 → 不算纯等人, owe 计");
+  // sampleOf: wizard-ball waiting 不再落红底 owT; 真欠活的才写 owT
+  const smp2 = sampleOf({
+    live: [
+      { target: "chat:u1", uid: u1, idleVerdict: true, parked: false },
+      { target: "chat:u2", uid: u2, idleVerdict: true, parked: false },
+      { target: "chat:u4", uid: u4, idleVerdict: true, parked: false },
+    ],
+    owing: r.owing, waiting: r.waiting, cold: 0,
+  }, 9_000);
+  assert.deepEqual(smp2.owT, ["chat:u4"], "只有 ballElsewhere=false 的落 owT");
+  assert.deepEqual((smp2.whT ?? []).sort(), ["chat:u1", "chat:u2"], "等人回话 + 等同伴/after 都进 whT");
+  assert.equal(smp2.ow, 1);
+  assert.equal(smp2.wh, 2);
+}
+
+// ── 冷 attach (spawn-mode 无 pane) 不算 live: 不写 owT, 计入 cold ──
+{
+  const all = [
+    { target: "chat:live", uid: uid(21) }, { target: "chat:cold", uid: uid(22) }, { target: "chat:none", uid: uid(23) },
+  ];
+  const attached = (t: string): boolean => t === "chat:live" || t === "chat:cold"; // restoreFromStore 给无 pane 的也挂 attach
+  const alive = (t: string): boolean => t === "chat:live";
+  const p2 = sampledCandidatesOf(all, attached, alive);
+  assert.deepEqual(p2.live.map((w) => w.target), ["chat:live"], "只有真有活 pane 的 attach 才算 live");
+  assert.equal(p2.cold, 2, "spawn-mode 无 pane attach + 没 attach 的都在 cold");
+  const smp3 = sampleOf({
+    live: p2.live.map((w) => ({ ...w, idleVerdict: true, parked: false })),
+    owing: new Set([uid(21), uid(22)]), cold: p2.cold,
+  }, 10_000);
+  assert.deepEqual(smp3.owT, ["chat:live"], "冷 attach 的欠账不写进 owT / 红底");
+  assert.equal(smp3.cd, 2);
+}
 
 // ── 采样 / 事件 / 叫醒延迟 → 视图 ───────────────────────────────────
 const T0 = Date.parse("2026-12-01T00:00:00Z");

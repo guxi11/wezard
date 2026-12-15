@@ -22,7 +22,7 @@ import { instanceName, validClassName } from "./classes.js";
 import { appointedChannelSteward, appointedSteward, localManifestation, stewardsAt } from "./steward.js";
 import { foldName, identityOf, type WizardRecord, type WizardStore } from "./wizard.js";
 import { channelOf, postsOfChannel } from "./channel-posts.js";
-import { DAEMON, applyOp, holderOf, leaveOps, msgIdOf, openDuties, sameWho, whoKey, type MsgRow, type RoomOp, type RoomState, type Who } from "../shared/room.js";
+import { DAEMON, applyOp, dutyAnswered, holderOf, leaveOps, msgIdOf, openDuties, sameWho, whoKey, type Duty, type MsgRow, type RoomOp, type RoomState, type Who } from "../shared/room.js";
 
 export type OnboardingStep = "workspace";
 
@@ -463,8 +463,24 @@ export const guideClosedHumanLines = (s: RoomState, guide: Who): MsgRow[] => {
   });
 };
 
-/** 一次交接的全部账本行: 管家 join (via invite, by guide) → guide 名下未结 duty 全部 move 给
- *  管家 (人的原话因此跟到管家手上) → guide leave (此时它手上已无 duty, 不产生 canceled 行) →
+/** 引导名下这条人话 duty 是否已经处理过 —— 已答掉 / 是触发绑定的答案句, 不该作为未结 duty 转给管家:
+ *  guide 已用 reply (need / progress 等) 回过它 (dutyAnswered); 或人那句本身是答 guide 的 need 反问
+ *  (关掉过 guide 开的 need 账) / 引用了 guide 的话。 */
+export const guideHandledDuty = (s: RoomState, d: Duty, guide: Who): boolean => {
+  const row = s.byId.get(d.msg);
+  if (!row || row.author.kind !== "human") return false;
+  if (dutyAnswered(s, d, guide)) return true;
+  const answerToNeed = (row.closes ?? []).some((key) => {
+    const need = s.duties.get(key);
+    return !!need && need.kind === "need" && sameWho(need.asker, guide) && need.closed?.by === row.id;
+  });
+  const quotesGuide = (row.re ?? []).some((id) => sameWho(s.byId.get(id)?.author, guide));
+  return answerToNeed || quotesGuide;
+};
+
+/** 一次交接的全部账本行: 管家 join (via invite, by guide) → guide 名下真正未回的人话 duty 才 move 给
+ *  管家 (已答掉 / 触发绑定的答案句由 daemon 一条 trigger 行关掉, 不再让新管家背 overdue) →
+ *  guide leave (此时它手上已无 duty, 不产生 canceled 行) →
  *  daemon 系统行 (引导完成, 镜像进企微, 唤醒管家)。纯函数: 调用方把这一串写进 hub。
  *  guide 不在这个 room 里 (老流程 / 没走过 room) = 没有可交的, 返回 []; 调用方自己回一句。 */
 export const guideHandoffOps = (
@@ -480,8 +496,17 @@ export const guideHandoffOps = (
   if (!cur.members.has(whoKey(a.steward)))
     push([{ op: "join", at: a.now, room: cur.id, who: a.steward, ord: cur.nextOrd, via: "invite", by: a.guide }]);
   const mine = openDuties(cur).filter((d) => sameWho(holderOf(cur, d), a.guide));
-  if (mine.length)
-    push(mine.map((d) => ({ op: "move" as const, at: a.now, room: cur.id, duty: d.msg, from: a.guide, to: a.steward, by: a.guide })));
+  const dropped = mine.filter((d) => guideHandledDuty(cur, d, a.guide));
+  const moved = mine.filter((d) => !dropped.includes(d));
+  if (moved.length)
+    push(moved.map((d) => ({ op: "move" as const, at: a.now, room: cur.id, duty: d.msg, from: a.guide, to: a.steward, by: a.guide })));
+  if (dropped.length) {
+    // daemon trigger: 不镜像、不唤醒, 只把已处理掉的账关掉 (host 槽位的若留着会自动落到新 host 管家头上)。
+    const seq = cur.seq + 1;
+    push([{ op: "msg", at: a.now, room: cur.id, id: msgIdOf(cur.id, seq), seq, author: DAEMON, ord: 0, speak: "daemon",
+      kind: "trigger", text: "[wezard] 引导阶段已答掉 / 触发绑定的人话不再转给管家", re: dropped.map((d) => d.msg),
+      closes: dropped.map((d) => d.key), wake: [], origin: "daemon", sys: "onboard-drop" }]);
+  }
   push(leaveOps(cur, a.guide, a.guide, a.now, "引导完成, 管家接手"));
   const orphans = guideClosedHumanLines(cur, a.guide);
   const seq = cur.seq + 1;

@@ -8,7 +8,7 @@ import { openRoomStore } from "../daemon/rooms.js";
 import { createRoomHub } from "../daemon/room-hub.js";
 import { createOverdueScan } from "../daemon/room-overdue.js";
 import { applyOp, DAEMON, type MsgRow, type Who } from "../shared/room.js";
-import { buildClosedDone, buildDescendantActivity, buildOpenChildDuties, groupSysOf, overdueDue } from "../shared/room-overdue.js";
+import { buildClosedDone, buildDescendantActivity, buildOpenChildDuties, groupSysOf, overdueDue, overdueStateOf, zombieSysOf } from "../shared/room-overdue.js";
 import { H, room as mkRoom, say, uid, W } from "./room-fixture.js";
 
 const MIN = 60_000;
@@ -130,6 +130,41 @@ const seen = (s: S, who: Who, seq: number): void => { applyOp(s, { op: "seen", a
   assert.deepEqual(lv4(420 * MIN), ["group:1"], "计数清零, 又从第 1 次起算");
   say(s4, { author: Hu, kind: "say", text: "收到" }, { now: 500 * MIN });
   assert.deepEqual(lv4(9999 * MIN), [], "人回话关账");
+}
+
+// 人名下的 duty 不要求人在成员表里 (频道帖子 room 里人话按 author 落行, 人不进成员表) —— 与 staleGc 同口径:
+// 逾期 group / humanMaxReminds / humanCloseMs 在真实 room 里都要生效 (之前成员检查把它们变成死代码)。
+{
+  const Hu = H("user:notmember");
+  const s = mkRoom("chat:wrTopic", [A]); // 只有 wizard A 是成员, 人 Hu 不在成员表
+  const q = say(s, { author: Hu, kind: "say", origin: "inbound", text: "在吗" }, { now: 0 });
+  const n = say(s, { author: A, kind: "reply", re: [q.id], status: "need", statusGiven: true, text: "哪个?" }, { now: 0 });
+  assert.equal(s.members.has("human:" + Hu.id), false, "前提: 人不在成员表");
+  const hs = overdueDue(s, 121 * MIN, O).filter((h) => h.holder.kind === "human");
+  assert.deepEqual(hs.map((h) => h.duty.msg + ":" + h.level), [n.id + ":group"], "人不在成员表也照样逾期 group");
+  assert.equal(overdueStateOf(s, s.duties.get(n.id + "@" + "human:" + Hu.id)!, 121 * MIN, O).overdue, true, "看板口径同样超时");
+  // 到 humanMaxReminds 后按 humanCloseMs 收账
+  const oc = { ...O, humanMaxReminds: 1, humanCloseMs: 60 * MIN };
+  assert.deepEqual(overdueDue(s, 121 * MIN, oc).filter((h) => h.holder.kind === "human").map((h) => h.level), ["group"], "第 1 次 (也是最后一次)");
+  daemonRow(s, groupSysOf(Hu.id), 121 * MIN, n.id);
+  assert.deepEqual(overdueDue(s, 181 * MIN, oc).filter((h) => h.holder.kind === "human").map((h) => h.level), ["close"], "宽限过完 → close");
+}
+
+// 僵尸账升级: wizard 名下 duty 在普通 group 之后空闲满 zombieMs 再落一行 (按 zombieMs 重复), 不永久静默
+{
+  const { s, ask } = mk();
+  const zO = { ...O, zombieMs: 1440 * MIN };
+  const r = daemonRow(s, "overdue-remind", 61 * MIN, ask.id, [B]);
+  seen(s, B, r.seq);
+  daemonRow(s, groupSysOf(B.id), 131 * MIN, ask.id);
+  assert.deepEqual(levels(s, 999 * MIN, zO), [], "还没到 zombieMs");
+  const zh = overdueDue(s, 1440 * MIN, zO).filter((h) => h.duty.msg === ask.id);
+  assert.deepEqual(zh.map((h) => h.level + ":" + !!h.zombie), ["group:true"], "到 zombieMs → 僵尸升级行");
+  daemonRow(s, zombieSysOf(B.id), 1441 * MIN, ask.id);
+  assert.equal(overdueDue(s, 2000 * MIN, zO).filter((h) => h.zombie).length, 0, "同一间隔内不重复");
+  assert.equal(overdueDue(s, 1441 * MIN + 1440 * MIN, zO).filter((h) => h.zombie).length, 1, "再过一个 zombieMs 再落一行");
+  // zombieMs 0 = 关
+  assert.equal(overdueDue(s, 1441 * MIN + 1440 * MIN, { ...O, zombieMs: 0 }).filter((h) => h.zombie).length, 0, "0 = 关");
 }
 
 const dir = mkdtempSync(join(tmpdir(), "room-overdue-"));
@@ -578,6 +613,43 @@ const prog = (s: S, ask: MsgRow, at: number): void => { say(s, { author: B, kind
   clock += 9999 * MIN;
   await sc.scan();
   assert.equal(rows().length, n2, "关账后不再提醒");
+}
+
+// 僵尸账升级 (daemon): 普通 group 之后空闲满 zombieMin 再落一行 sys overdue-zombie@<uid>, 不唤醒
+{
+  const r = "adhoc:zombie";
+  store.ensure(r, { at: 1, kind: "adhoc", by: DAEMON });
+  hub.write(r, [
+    { op: "join", at: 1, room: r, who: A, ord: 1, via: "founder", by: DAEMON },
+    { op: "join", at: 2, room: r, who: B, ord: 2, via: "spawn", by: A },
+  ]);
+  const k = hub.append(r, { author: A, kind: "ask", to: [B], text: "僵尸" });
+  assert.ok(k.ok);
+  const kid = k.ok ? k.row.id : "";
+  const base = k.ok ? k.row.at : clock;
+  const local = createOverdueScan({
+    log, now: () => clock, thresholds: () => ({ remindMin: 60, groupMin: 120, zombieMin: 1440 }), rooms: () => [r],
+    stateOf: (id) => store.get(id), append: (id, d, extra) => hub.append(id, d, extra), wizardOf: (u) => names[u], nameOf, roomLabel: (id) => id,
+  });
+  clock = base + 61 * MIN;
+  await local.scan();
+  const rem = store.get(r)!.msgs.find((m) => m.sys === "overdue-remind")!;
+  assert.ok(rem);
+  store.append(r, [{ op: "seen", at: clock, room: r, who: B, seq: rem.seq }]);
+  clock = base + 121 * MIN;
+  await local.scan();
+  assert.equal(store.get(r)!.msgs.filter((m) => m.sys?.startsWith("overdue-group")).length, 1, "先普通 group");
+  clock = base + 1440 * MIN;
+  const out = await local.scan();
+  assert.equal(out.group, 1, "满 zombieMin 落一行");
+  const z = store.get(r)!.msgs.find((m) => m.sys === zombieSysOf(B.id))!;
+  assert.ok(z, "sys overdue-zombie@<uid>");
+  assert.equal(z.kind, "system");
+  assert.match(z.text, /疑似僵尸账/);
+  assert.deepEqual(z.wake, [], "不唤醒谁");
+  assert.ok(store.get(r)!.msgs.some((m) => m.sys?.startsWith("overdue-group@") && (m.re ?? []).includes(kid)), "普通 group 行先落过");
+  clock = base + 1440 * MIN + 60 * MIN;
+  assert.equal((await local.scan()).group, 0, "同一间隔内不重复");
 }
 
 console.log("room-overdue ok");

@@ -13,14 +13,14 @@
 import type { Logger } from "pino";
 import { baseOfKey } from "../shared/session-label.js";
 import { DAEMON, isBoundRoom, type Draft, type JudgeCtx, type RoomState, type Verdict, type Who } from "../shared/room.js";
-import { buildClosedDone, buildDescendantActivity, buildOpenChildDuties, groupSysOf, overdueDue, parkedOverdue, type OverdueHit, STATUS_GUIDE, SYS_OVERDUE_GROUP, SYS_OVERDUE_REMIND } from "../shared/room-overdue.js";
+import { buildClosedDone, buildDescendantActivity, buildOpenChildDuties, groupSysOf, overdueDue, parkedOverdue, zombieSysOf, type OverdueHit, STATUS_GUIDE, SYS_OVERDUE_GROUP, SYS_OVERDUE_REMIND } from "../shared/room-overdue.js";
 import { overdueOwnerRoom } from "../shared/external.js";
 
 export interface OverdueDeps {
   log?: Logger;
   now: () => number;
   /** 分钟; 0 = 关该级。每次扫描现读 (hot)。 */
-  thresholds: () => { remindMin: number; groupMin: number; backoff?: number; maxReminds?: number; humanMaxReminds?: number; humanCloseMin?: number };
+  thresholds: () => { remindMin: number; groupMin: number; backoff?: number; maxReminds?: number; humanMaxReminds?: number; humanCloseMin?: number; zombieMin?: number };
   rooms: () => readonly string[];
   stateOf: (room: string) => RoomState | undefined;
   append: (room: string, d: Draft, extra?: Partial<JudgeCtx>) => Verdict;
@@ -59,7 +59,7 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
   };
 
   type Out = { remind: number; group: number; mirrored: number; closed?: number };
-  const act = (room: string, s: RoomState, { duty, holder, level, idleMs, exhausted, final, reminds, parked }: OverdueHit, out: Out): void => {
+  const act = (room: string, s: RoomState, { duty, holder, level, idleMs, exhausted, final, reminds, parked, zombie }: OverdueHit, out: Out): void => {
     const holderName = p.nameOf(holder), askerName = p.nameOf(duty.asker), n = mins(idleMs);
     const humanText = (where: string): string => `[wezard] ⏰ 第 ${reminds ?? 1} 次提醒: ${holderName} 有一条 ${askerName} 的提问 (${duty.msg}${where}) 已 ${n} 分钟没回${final ? " (这是最后一次提醒, 之后不再催)" : ""}`;
     if (level === "remind") {
@@ -83,9 +83,12 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
     }
     // 人名下的账: 叫不醒人, 话直接对人说 (镜像进企微); 非绑定 room 的转 home 群见下。
     const human = holder.kind === "human";
+    const zombieText = (where: string): string =>
+      `[wezard] 🧟 疑似僵尸账: ${holderName} 名下 ${duty.msg} (来自 ${askerName}${where}) 已 ${n} 分钟没有任何活动 —— 处理人一直没回, 可用 room_duty_cancel 或 wezard rooms gc 收掉`;
     const v = p.append(room, {
-      author: DAEMON, kind: "system", origin: "daemon", sys: groupSysOf(holder.id), re: [duty.msg],
+      author: DAEMON, kind: "system", origin: "daemon", sys: zombie ? zombieSysOf(holder.id) : groupSysOf(holder.id), re: [duty.msg],
       text: human ? humanText("")
+        : zombie ? zombieText("")
         : parked ? `[wezard] ⏰ ${holderName} 停在审批卡上 (${duty.msg}, 来自 ${askerName}) 已 ${n} 分钟没有进展 —— 卡在等人点同意/拒绝, 没人点它就永远不动`
         : exhausted ? `[wezard] ⏰ 球可能不在 ${holderName} 手里: ${duty.msg} (来自 ${askerName}) 已提醒 ${reminds ?? 0} 次, 每次只回了 progress, ${n} 分钟没有实质进展`
         : `[wezard] ⏰ ${holderName} 名下 ${duty.msg} (来自 ${askerName}) 已 ${n} 分钟没有动静`,
@@ -118,6 +121,7 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
       const m = p.append(home, {
         author: DAEMON, kind: "system", origin: "daemon", sys: SYS_OVERDUE_GROUP,
         text: human ? humanText(", 在 " + p.roomLabel(room))
+          : zombie ? zombieText(", 在 " + p.roomLabel(room))
           : parked ? `[wezard] ⏰ ${holderName} 停在审批卡上 (${duty.msg}, 来自 ${askerName}, 在 ${p.roomLabel(room)}) 已 ${n} 分钟没有进展 —— 卡在等人点卡`
           : exhausted ? `[wezard] ⏰ 球可能不在 ${holderName} 手里: ${duty.msg} (来自 ${askerName}, 在 ${p.roomLabel(room)}) 已提醒 ${reminds ?? 0} 次, 每次只回了 progress, ${n} 分钟没有实质进展`
           : `[wezard] ⏰ ${holderName} 名下 ${duty.msg} (来自 ${askerName}, 在 ${p.roomLabel(room)}) 已 ${n} 分钟没有动静`,
@@ -129,7 +133,7 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
   let running = false; // 上一轮还没跑完 (探 pane 慢) 就跳过这一拍
   const scan = async (): Promise<Out> => {
     const c = p.thresholds();
-    const o = { remindMs: c.remindMin * 60_000, groupMs: c.groupMin * 60_000, backoff: c.backoff, maxReminds: c.maxReminds, humanMaxReminds: c.humanMaxReminds, humanCloseMs: c.humanCloseMin !== undefined ? c.humanCloseMin * 60_000 : undefined };
+    const o = { remindMs: c.remindMin * 60_000, groupMs: c.groupMin * 60_000, backoff: c.backoff, maxReminds: c.maxReminds, humanMaxReminds: c.humanMaxReminds, humanCloseMs: c.humanCloseMin !== undefined ? c.humanCloseMin * 60_000 : undefined, zombieMs: c.zombieMin !== undefined ? c.zombieMin * 60_000 : undefined };
     const out: Out = { remind: 0, group: 0, mirrored: 0 };
     if (o.remindMs <= 0 && o.groupMs <= 0) return out;
     // 探忙要 await 探 pane, 一轮可能越过下个节拍: 串行化, 不并发写提醒。

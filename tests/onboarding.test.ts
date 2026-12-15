@@ -11,6 +11,7 @@ import { bindWizardStore, identityWorkspaceOf, loadWizardStore } from "../daemon
 import { loadClassStore } from "../daemon/classes.js";
 import { stewardRoute } from "../daemon/steward.js";
 import { DAEMON, foldRoom, holderOf, mirrors, msgIdOf, openDuties, roomHost, sameWho, whoKey, type RoomOp } from "../shared/room.js";
+import { room as mkRoom, say as judgeSay } from "./room-fixture.js";
 
 type Answer = Exclude<OnboardingInput, { kind: "command" }>;
 type Bind = Exclude<OnboardingVerdict, { kind: "retry" }>;
@@ -287,6 +288,30 @@ try {
   assert.equal(sameWho(roomHost(afterName), sw), true, "起名不影响 host 交接");
   assert.equal(foldRoom(ROOM, [...journal, ...guideHandoffOps(foldRoom(ROOM, journal), { guide: gw, steward: sw, text: "✅", now: 11 })]).title, undefined,
     "没给 roomName = 不加 name 行");
+
+  // 引导交接只转交真正未回的人类要求: guide 已 reply (need) 答掉的行、人答 guide need 的答案句
+  // (含触发 onboard_bind 的那句) 都不该作为未结 duty 落给新管家 (否则 3 分钟后 overdue-remind)。
+  {
+    const D = "chat:wrDROP";
+    const sdrop = mkRoom(D, [gw, hw]); // gw = host 引导, hw = 人
+    const r0 = judgeSay(sdrop, { author: hw, kind: "say", origin: "inbound", text: "另外把 CI 配置也改一下" }, { now: 100 });
+    const r1 = judgeSay(sdrop, { author: hw, kind: "say", origin: "inbound", text: "帮我初始化 /tmp/x 并建 README" }, { now: 110 });
+    const n1 = judgeSay(sdrop, { author: gw, kind: "reply", re: [r1.id], status: "need", statusGiven: true, origin: "tool", text: "要建哪个目录?" }, { now: 120 });
+    const r2 = judgeSay(sdrop, { author: hw, kind: "say", origin: "inbound", text: "就 /tmp/x" }, { now: 130 });
+    const openGuide = openDuties(sdrop).filter((d) => sameWho(holderOf(sdrop, d), gw));
+    assert.ok(openGuide.some((d) => d.msg === r1.id), "前提: guide 名下 r1 还开着 (need 不关账)");
+    assert.ok(openGuide.some((d) => d.msg === r2.id), "前提: 答案句 r2 也给 guide 开了 duty");
+    guideHandoffOps(sdrop, { guide: gw, steward: sw, text: "✅ 引导完成", now: 200 });
+    const outD = sdrop; // guideHandoffOps 的 push 就地 fold 到传入的 state 上
+    const openStew = openDuties(outD).filter((d) => sameWho(holderOf(outD, d), sw));
+    assert.deepEqual(openStew.map((d) => d.msg), [r0.id], "只转交真正未回的人类要求");
+    assert.equal(openStew[0]!.kind, "human");
+    assert.deepEqual(openDuties(outD).filter((d) => d.msg === r1.id || d.msg === r2.id || d.msg === n1.id), [],
+      "已答掉 / 触发绑定的答案句不留未结 duty");
+    assert.equal(outD.msgs.filter((m) => m.sys === "onboard-drop").length, 1, "一条账本行关掉已处理的账");
+    assert.equal(outD.msgs.filter((m) => m.kind === "reply" && m.status === "canceled").length, 0, "不产生 canceled 行");
+    assert.equal(sameWho(roomHost(outD), sw), true, "管家仍是 host");
+  }
 
   // ── onboard_bind 的判定 (路由只负责落盘): 谁 / 什么参数 / 建成什么样 ──
   const judgeAt = (base: string) => (input: Exclude<OnboardingInput, { kind: "command" | "sentence" }>) => judgeOnboarding(store, base, input);

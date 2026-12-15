@@ -27,8 +27,14 @@ import { STATUS_GUIDE } from "../shared/room-overdue.js";
 import { parseTopicRoomId } from "../shared/topic-room.js";
 
 /** gone = 目标没有任何会话绑定 (stop_wizard end / /kill 丢掉了它): 重试也贴不进去, 要有人重生或改派。
- *  唯一例外是先过 coldStart (帖子 / 频道 room 只落记录的实例, 第一次唤醒时由它起会话)。 */
-export type PasteResult = "ok" | "uncertain" | "failed" | "gone";
+ *  唯一例外是先过 coldStart (帖子 / 频道 room 只落记录的实例, 第一次唤醒时由它起会话)。
+ *  modal = 目标停在 CLI 原生确认框上, 注入会被拒 (不能替你点掉框)。 */
+export type PasteResult = "ok" | "uncertain" | "failed" | "gone" | "modal";
+/** 投递失败 (failed / gone / modal) 按 (uid, room, msg) 退避 + 上限: 第 n 次失败后等 base × 2^(n-1)
+ *  (封顶 maxBackoff), attempts 到 maxAttempts 后不再自动重试 (新行到来仍可立即尝试)。 */
+export const DELIVERY_FAIL_BASE_MS = 30_000;
+export const DELIVERY_FAIL_MAX_ATTEMPTS = 5;
+export const DELIVERY_FAIL_MAX_BACKOFF_MS = 30 * 60_000;
 
 export interface HubPorts {
   store: RoomStore;
@@ -130,6 +136,11 @@ export const createRoomHub = (p: HubPorts) => {
   const escCount = new Map<string, number>();  // uid → 这一场连续 Esc 了几次 (退避 5→10→20→40 分钟; 投成功时清)
   const replyHintGiven = new Set<string>(); // uid → 已随投递附过「用 chat_reply 交代」半句 (本进程内不再附; 重启重给一次)
   const failedAs = new Map<string, PasteResult>(); // uid → 上次投递失败的结果 (只在状态变化时打 warn, 30s 重踢不刷屏)
+  interface FailState { attempts: number; nextAt: number; last: PasteResult; capped: boolean }
+  const failState = new Map<string, FailState>(); // uid|room|msg → 失败退避/上限状态
+  const deliveryLogged = new Map<string, string>(); // uid|room|msg → 上次写进 delivery.jsonl 的 result|reason
+  const failKey = (uid: string, room: string, msg: string): string => uid + "|" + room + "|" + msg;
+  const backoffMsOf = (attempts: number): number => Math.min(DELIVERY_FAIL_BASE_MS * 2 ** Math.max(0, attempts - 1), DELIVERY_FAIL_MAX_BACKOFF_MS);
   let running: Promise<void> | undefined;
   let again = false;
 
@@ -354,6 +365,16 @@ export const createRoomHub = (p: HubPorts) => {
   const deliver = async (uid: string, rooms: Map<string, MsgRow[]>): Promise<void> => {
     const w = p.wizardOf(uid);
     if (!w) return;
+    // 失败退避 / 上限: 这一批里没有任何一行可再试 (全在退避窗口内 / 都已到上限) 就直接返回,
+    // 不探 pane、不重复投递、不刷 warn / delivery.jsonl。新行到来是新的 key (attempts=0) → 立刻可试。
+    const entries = [...rooms].flatMap(([room, rows]) => rows.map((row) => ({ room, row, key: failKey(uid, room, row.id) })));
+    const nowAtAttempt = now();
+    const eligible = entries.filter(({ key }) => {
+      const st = failState.get(key);
+      return !st?.capped && (!st || nowAtAttempt >= st.nextAt);
+    });
+    if (!eligible.length) return;
+    const eligibleKeys = new Set(eligible.map((e) => e.key));
     const wantsInterrupt = [...rooms.values()].some((rows) => rows.some((r) => r.interrupt));
     // 这一轮走了升级 (Esc) 路径: 收尾时不清退避状态, 判忙计时从 Esc 那一刻接着算。
     let escalatedHere = false;
@@ -446,6 +467,7 @@ export const createRoomHub = (p: HubPorts) => {
       busySince.delete(uid);
       escalated.delete(uid);
       if (hintGiven) replyHintGiven.add(uid);
+      for (const { key } of entries) { failState.delete(key); deliveryLogged.delete(key); }
       const t: TurnWake = turns.get(uid) ?? { rooms: new Set(), msgs: new Set(), replied: new Set(), at: now() };
       seen.forEach(({ room }) => t.rooms.add(room));
       msgs.forEach((m) => t.msgs.add(m));
@@ -455,30 +477,58 @@ export const createRoomHub = (p: HubPorts) => {
       uncertain.set(uid, new Set(seen.map((x) => x.room)));
     }
     if (res === "ok") failedAs.delete(uid);
-    // gone: 只有这次真写了新的 undelivered 行才算新事实 warn; 账本里早有 → debug (failedAs 只在内存, 每次 boot 都会重打)
-    const wrote = res === "gone" ? reportGone(uid, rooms) : 0;
-    // 结构化投递账 (P2-1): 一次尝试一行 → 「这条 duty 为什么没投进去」直接可答。
-    // reason: gone 分 ended / cold-declined / no-session / revived, failed 分 cold-declined。
+    // 失败记账: failed / gone / modal 按 (uid, room, msg) 退避 + 上限; birthing (冷启动正在起) 是瞬态, 不占退避。
+    const birthing = res === "failed" && coldVerdict === "birthing";
+    const hardFail = res === "failed" || res === "gone" || res === "modal";
+    let newlyCapped = false;
+    if (hardFail && !birthing) {
+      const at = now();
+      for (const { key } of eligible) {
+        if (!eligibleKeys.has(key)) continue;
+        const st = failState.get(key) ?? { attempts: 0, nextAt: 0, last: res, capped: false };
+        if (st.capped) continue;
+        const attempts = st.attempts + 1;
+        const capped = attempts >= DELIVERY_FAIL_MAX_ATTEMPTS;
+        failState.set(key, { attempts, nextAt: at + backoffMsOf(attempts), last: res, capped });
+        if (capped) newlyCapped = true;
+      }
+    }
+    // gone / 首次 modal / 连续失败到上限: 给提问者或 room 落一条可见的 undelivered 系统行 (账本去重, 只写一次;
+    // sys:"undelivered" 同时被 stats-events 记成「投不到」泳道事件)。
+    const wrote = res === "gone" ? reportUndeliverable(uid, rooms, "gone")
+      : res === "modal" ? reportUndeliverable(uid, rooms, "modal")
+      : newlyCapped ? reportUndeliverable(uid, rooms, "exhausted") : 0;
+    // 结构化投递账 (P2-1): 「这条 duty 为什么没投进去」直接可答; 同一 (uid,room,msg) 同样的失败不重复写行
+    // (gone / cold-declined 曾经每 30s 重写一行, 撑到 259MB)。
+    // reason: gone 分 ended / cold-declined / no-session / revived, failed 分 cold-declined / modal。
     const reason = res === "gone"
       ? (revived ? "revived" : coldVerdict === "declined" ? "cold-declined" : p.endedOf?.(w.target) ? "ended" : "no-session")
+      : res === "modal" ? "modal"
       : res === "failed" && coldVerdict === "declined" ? "cold-declined" : undefined;
     if (p.delivery) {
       const at = now();
-      for (const [room, rows] of rooms) for (const m of rows)
-        p.delivery({ t: at, uid, target: w.target, room, msg: m.id, result: res, ...(reason ? { reason } : {}),
+      const result = res === "modal" ? "failed" : res;
+      for (const [room, rows] of rooms) for (const m of rows) {
+        const key = failKey(uid, room, m.id);
+        const sig = result + "|" + (reason ?? "");
+        if (res !== "ok" && deliveryLogged.get(key) === sig) continue;
+        if (res === "ok") deliveryLogged.delete(key); else deliveryLogged.set(key, sig);
+        p.delivery({ t: at, uid, target: w.target, room, msg: m.id, result, ...(reason ? { reason } : {}),
           lagMs: at - m.at, ...(stuckMsSeen ? { stuckMs: stuckMsSeen } : {}), ...(escalatedHere ? { esc: true } : {}) });
+      }
     }
     if (res !== "ok" && res !== "uncertain" && failedAs.get(uid) !== res) {
       failedAs.set(uid, res);
       const lvl = res === "gone" && wrote === 0 ? "debug" : "warn";
-      p.log?.[lvl]?.({ uid, target: w.target, result: res, msgs }, "room: 唤醒投递失败, 游标不动, 30s 后重试");
+      p.log?.[lvl]?.({ uid, target: w.target, result: res, msgs, ...(newlyCapped ? { capped: true } : {}) }, "room: 唤醒投递失败, 游标不动, 按退避重试 (到上限后停)");
     }
   };
 
-  /** 目标没有会话 (被 stop_wizard 结束 / 冷启动也起不来): 它名下被这批行唤醒的 duty 各给提问者
-   *  写一条系统行 —— 不然 chat_ask 只落在账本里, 提问方以为对方在做, 泵每 30s 静默重试到天荒地老。
-   *  游标不推: 之后同名 spawn_wizard 重生的它照样读得到这些行。账本里有即不重复 (同 escalate)。 */
-  const reportGone = (uid: string, rooms: Map<string, MsgRow[]>): number => {
+  type UndeliverableKind = "gone" | "modal" | "exhausted";
+  /** 投不进去时给提问者 (或 room) 写一条可见的系统行 —— 不然 chat_ask 只落在账本里, 提问方以为对方在做,
+   *  泵沉默重试到天荒地老。账本里有 (同 re + 含 uid) 即不重复 (同 escalate); 游标不推, 重生后照样读得到。
+   *  gone = 没有任何会话 / 被结束; modal = 目标停在 CLI 原生确认框; exhausted = 连续失败到上限。 */
+  const reportUndeliverable = (uid: string, rooms: Map<string, MsgRow[]>, kind: UndeliverableKind): number => {
     const who: Who = { kind: "wizard", id: uid };
     let wrote = 0;
     for (const [room, rows] of rooms) {
@@ -487,10 +537,15 @@ export const createRoomHub = (p: HubPorts) => {
       for (const d of openDuties(s)) {
         if (!sameWho(holderOf(s, d), who) || !rows.some((r) => r.id === d.msg || (r.re ?? []).includes(d.msg))) continue;
         if (s.msgs.some((m) => m.sys === "undelivered" && (m.re ?? []).includes(d.msg) && m.text.includes(uid))) continue;
-        // 原因写清楚 (P2-1): 被显式结束 / 根本没有会话绑定 —— 两种处置不一样 (重生 vs 补绑定)。
+        // 原因写清楚 (P2-1): 被显式结束 / 根本没有会话 / 停在原生弹框 / 重试用尽 —— 处置不一样。
         const ended = p.endedOf?.(p.wizardOf(uid)?.target ?? "") ?? false;
-        const text = "[wezard] " + p.nameOf(who) + (ended ? " 已被结束 (endedAt)" : " 没有会话")
-          + ", " + d.msg + " 投不进去 (" + uid + "): " + (ended ? "用 spawn_wizard 同名重生它, 或改派别人" : "用 spawn_wizard 重新起它, 或改派别人");
+        const name = p.nameOf(who);
+        const text = kind === "modal"
+          ? "[wezard] " + name + " 停在 CLI 原生确认框等待确认, " + d.msg + " 投不进去 (" + uid + "): 请到 tmux 里处理该确认框 (或 /stop 取消当前操作) 后再试"
+          : kind === "exhausted"
+            ? "[wezard] " + name + " 连续 " + DELIVERY_FAIL_MAX_ATTEMPTS + " 次投递失败, " + d.msg + " 投不进去 (" + uid + "): 检查它的会话 / pane 是否能恢复, 或用 spawn_wizard 同名重生 / 改派别人"
+            : "[wezard] " + name + (ended ? " 已被结束 (endedAt)" : " 没有会话")
+              + ", " + d.msg + " 投不进去 (" + uid + "): " + (ended ? "用 spawn_wizard 同名重生它, 或改派别人" : "用 spawn_wizard 重新起它, 或改派别人");
         append(room, {
           author: DAEMON, kind: "system", origin: "daemon", sys: "undelivered", re: [d.msg],
           ...(d.asker.kind !== "daemon" ? { to: [d.asker] } : {}),

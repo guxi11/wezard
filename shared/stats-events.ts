@@ -2,15 +2,16 @@
 // 停滞类 sys 行 (overdue-remind / overdue-group / undelivered / pane-revive) 记一条, 批量 seen (一次叫醒投成功)
 // 记一条带延迟的 wake。不复制正文; 失败 / 认不得的行都不产出, 绝不影响账本写入。
 import { holderOf, whoKey, type MsgRow, type RoomOp, type RoomState, type Who } from "./room.js";
-import { SYS_OVERDUE_GROUP, SYS_OVERDUE_REMIND } from "./room-overdue.js";
+import { SYS_OVERDUE_GROUP, SYS_OVERDUE_REMIND, SYS_OVERDUE_ZOMBIE } from "./room-overdue.js";
 import type { EventRow } from "./stats.js";
 
 const wizardId = (w: Who | undefined): string | undefined => (w?.kind === "wizard" ? w.id : undefined);
 
-/** 这条 sys 行说的是谁: remind / revive 看 to[0]; group 的 sys 里带 holder uid; undelivered 看它引用的那条 duty 现在的处理人。 */
+/** 这条 sys 行说的是谁: remind / revive 看 to[0]; group / zombie 的 sys 里带 holder uid; undelivered 看它引用的那条 duty 现在的处理人。 */
 const subjectOf = (prev: RoomState, row: MsgRow): string | undefined => {
   const sys = row.sys ?? "";
   if (sys.startsWith(SYS_OVERDUE_GROUP + "@")) return sys.slice(SYS_OVERDUE_GROUP.length + 1);
+  if (sys.startsWith(SYS_OVERDUE_ZOMBIE + "@")) return sys.slice(SYS_OVERDUE_ZOMBIE.length + 1);
   if (sys === SYS_OVERDUE_REMIND || sys === "pane-revive") return wizardId(row.to?.[0]);
   if (sys === "undelivered") {
     const duty = [...prev.duties.values()].find((d) => (row.re ?? []).includes(d.msg) && !d.closed);
@@ -26,7 +27,9 @@ export const statEventsOfOps = (prev: RoomState | undefined, ops: readonly RoomO
   if (!prev) return [];
   return ops.flatMap((op): EventRow[] => {
     if (op.op === "msg" && op.sys) {
-      const base = op.sys.startsWith(SYS_OVERDUE_GROUP + "@") ? SYS_OVERDUE_GROUP : op.sys;
+      const base = op.sys.startsWith(SYS_OVERDUE_GROUP + "@") ? SYS_OVERDUE_GROUP
+        : op.sys.startsWith(SYS_OVERDUE_ZOMBIE + "@") ? SYS_OVERDUE_GROUP
+        : op.sys;
       if (!STALL_SYS.has(base)) return [];
       const uid = subjectOf(prev, op);
       const w = uid ? targetOf(uid) : undefined;
