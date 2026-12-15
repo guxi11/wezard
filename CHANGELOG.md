@@ -4,11 +4,18 @@
 
 ## [Unreleased]
 
+## [3.0.20] - 2026-12-15
+
 ### Added
 - **`send_file` 只能发往有人看得见的 room** — dm / adhoc 这类只在 rolepage 存在的 room 里文件到不了人那边, 发了等于石沉大海。`shared/room.ts` 新增纯函数 `hasHumanAudience(s, room)`: 绑定企微的 room (群 / 单聊 / 频道帖, `isBoundRoom`) 的每条 msg 本来就镜像进企微, 算有人可见; 非绑定 room 只有当前成员里真有人 (`kind === "human"`) 才算。`POST /room/file` 在落账前判定, 不成立返回 403 并说明原因 (改发绑定群 / 有人成员的 room); `send_file` 工具描述同步补这条约束。`notify` / `chat_say` / `chat_reply` 行为不变, 只拦文件。测试 `tests/room-human-audience.test.ts`。
+- **僵尸 duty 出口: 空闲满 `rooms.overdue.zombieMin` (缺省 1440 分钟) 重复落「疑似僵尸账」行; `rooms.staleGc.autoRunMin` 可选定时兜底** — `shared/room-overdue.ts` 新增 `SYS_OVERDUE_ZOMBIE` / `zombieSysOf` 与 `zombieDue` (按 holder + duty 去重, 每满 `zombieMin` 最多落一行, 不永久静默也不刷屏), `daemon/room-overdue.ts` 在普通 group 之外落一行 `overdue-zombie@<uid>` (不唤醒, 绑定 room 镜像, 非绑定转 home 群), 正文点名 `room_duty_cancel` / `wezard rooms gc` 两条出口; `shared/stats-events.ts` 把 `overdue-zombie@<uid>` 归入 `overdue-group` 计数。`shared/config.ts` 新增 `rooms.overdue.zombieMin` 与 `rooms.staleGc.autoRunMin` (缺省 0 = 关; > 0 时 `daemon/index.ts` 按看门狗节拍跑一轮 `staleGc.run({dryRun:false})`, 判据与显式 CLI 相同、跳过正忙 holder, `staleGcAutoDue` 判到点)。测试 `tests/room-overdue.test.ts` / `tests/room-stale.test.ts` / `tests/stats-events.test.ts`。
 
 ### Fixed
 - **启动期的「Allow external CLAUDE.md file imports?」确认框: 认得它, 按同一授权口径代按或明确上报** — Claude Code v2.1.331 在祖先目录 `.claude/rules` 经软链解析到 cwd 之外时, 会在 REPL 之前弹一个独立模态 (`Yes, allow external imports` / `No, disable external imports`, 焦点默认在 No)。它不产生 tool_use, 永远不进审批通道; spawn 侧此前只认得目录信任 / CodeBuddy 两个选择器, 对这个框只能干等到 15s 超时后照常注入 —— 注入被模态吞掉, 备用 pane 也只记一句「TUI 未就绪」(12-08 UmaLane0 实测卡了 134s, 全靠人回 pane 点 Yes)。现在 `shared/workspace-trust.ts` 新增 `externalImportsPrompt` 严格形状识别 (标题 + `External imports:` 至少一条绝对路径 + 两个固定选项 + Enter/Esc 尾行, 任一不符即拒认), `daemon/spawn-tmux.ts` 的 `answerExternalImports` 按与 `trustWorkspace` 完全相同的口径处理: **只有 `externalIncludesWithin(cwd)` 为 true (每处导入都落进 `wrc.externalImports.allow`) 才把高亮移到 Yes 并单发一次 Enter, 按键前后都重读屏**; 否则一个键都不发, `waitForTuiReady` 返回 `blocked:"external-imports"` (不再与「就绪」混在一起), 备用 pane 的作废理由写明「外部导入确认框等人点」, `claimSpare` 也单独报这条; `daemon/mirror-bridge.ts` 在新会话 / 分身 / 两条重生路径上按 pane 去重地落一条 `[mirror] ⚠` 通知, 让人回 CLI 手动点。绝不盲发 Enter —— 焦点在 No, 盲按会静默关掉外部导入。测试 `tests/external-imports-prompt.test.ts`。
+- **人名下的 duty 逾期真正生效 (频道帖子 room)** — `shared/room-overdue.ts` 的 `overdueDue` / `overdueStateOf` 此前要求 holder 在 `s.members` 里, 帖子 room 里人话按 author 落行、人不进成员表, 于是人名下的账既不落 group 也不自动收账, 整条泳道长红。现在 wizard holder 仍须在成员表, human holder 只看 `duty.asker` 在不在成员表 (与 stale GC 同口径); 测试 `tests/room-overdue.test.ts`。
+- **唤醒投递失败退避 + 可见 `undelivered` 行 + delivery 账去重** — `daemon/room-hub.ts` 新增 `modal` 投递结果 (`daemon/mirror-bridge.ts` 原生确认框拒注时带出) 与失败状态机: `failed` / `gone` / `modal` 按 `(uid, room, msg)` 退避, 第 n 次失败后等 `base × 2^(n-1)` (30s 起, 封顶 30 分钟), 满 `DELIVERY_FAIL_MAX_ATTEMPTS` (5) 次后不再自动重试 (新行到来仍立即可试); 冷启动 `birthing` 瞬态不占退避。`gone` / 首次 `modal` / 连续失败到上限各落一条可见 `sys:"undelivered"` 系统行 (账本去重; modal 文案指到 tmux 处理确认框); 同一 `(uid, room, msg)` 同样的失败不再每 30s 重写一行 `delivery.jsonl` (曾撑到 259MB), 投递成功即清状态; `failedAs` warn 只在状态变化时打。测试 `tests/room-delivery-retry.test.ts` / `tests/room-gone.test.ts`。
+- **引导交接不再把已处理的人话 duty 转给新管家** — `daemon/onboarding.ts` 新增 `guideHandledDuty`: guide 已用 reply 回过 (need / progress 等, `dutyAnswered`)、或人那句本身是答 guide 的 need 反问 / 引用了 guide 的话, 都算已处理; `guideHandoffOps` 只 `move` 真正未回的人话 duty, 已处理的由 daemon 一条 `trigger` 行 (`sys:"onboard-drop"`, 不镜像不唤醒, `closes` 对应 duty) 关掉, 不再让新管家背 overdue。测试 `tests/onboarding.test.ts`。
+- **统计采样只认真有活 pane 的 wizard; waiting / owe 拆分口径** — `daemon/index.ts` 的 60s 状态采样此前把 `m.hasAttach` 的都算 live, 但 `restoreFromStore` 给无 pane 的 spawn-mode 会话也挂 attach (冷会话每 60s 被写进 `owT` / 泳道红底); 现按 `paneAliveFor` 探活, `daemon/stats-sampler.ts` 抽出纯函数 `sampledCandidatesOf` 与 `owesSplitOf`: `waiting` 收 `ballElsewhere` 为 `human` 与 `wizard` 两类, `owing` 仍含所有名下有未结 duty 者, 只有存在 `ball === false` 的才不算 waiting (一条等人 + 一条等同伴不再整体染红)。测试 `tests/stats-events.test.ts`。
 
 ### Changed
 - **人名下的 duty 可重复提醒: 不再是「人家不说话就永远只提醒一次」** — `shared/room-overdue.ts` 的 human 分支此前只看「自上次活动以来是否已落过一行 group」, 人不回应就再也不催, 看板上那批「wizard 用 `need` 反问了人、原账不关」的停滞 duty 整条泳道长红。现在: 首次过 `rooms.overdue.groupMin` (缺省 120 分钟) 落一行, 之后间隔按 `rooms.overdue.backoff` (缺省 2) 翻倍再落 (120→240→480…), 最多 `rooms.overdue.humanMaxReminds` 次 (新增, 缺省 3, 0 = 不设上限), 每行标「第 k 次」, 最后一行写明「这是最后一次提醒」。仍只落 system 行、不带 `to`、不唤醒谁; 绑定 room 照旧镜像进企微, 非绑定 room 每次都转处理人 (退到提问者) 的 home 群。计数按「自最后一次活动以来已落几行」算 —— 人自己或提问者的一句新话 (`lastActivity` 前移) 即清零重来。看板「已超时」口径不变 (`overdueStateOf` 仍按 `groupMin`, 上限只关「还催不催」)。测试: `tests/room-overdue.test.ts` 补首次 / 退避 / 上限 / 活动清零 / 配置边界, `tests/room-human-duty.test.ts` 的「给过不再给」改为「按退避再给」。
@@ -1826,7 +1833,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.19...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.20...HEAD
+[3.0.20]: https://github.com/guxi11/wezard/compare/v3.0.19...v3.0.20
 [3.0.19]: https://github.com/guxi11/wezard/compare/v3.0.18...v3.0.19
 [3.0.18]: https://github.com/guxi11/wezard/compare/v3.0.17...v3.0.18
 [3.0.17]: https://github.com/guxi11/wezard/compare/v3.0.16...v3.0.17
