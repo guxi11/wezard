@@ -13,7 +13,7 @@
 //   GET /api/tool         → 一次工具调用的展开正文 —— 过程框的第二级, 展开时才取
 //   GET /api/charter      → 一个 wizard 出生时被压进系统提示的宪章
 //   GET /api/search       → ⌘K: 搜 room 名 / 成员 / 消息正文 (账本全量)
-//   GET /api/duties       → 看板: duty 分四列 (超时 / 开着 / 完成 / 取消·passed), 带时间范围与当事人 / room / 频道过滤
+//   GET /api/duties       → 看板: duty 分五列 (超时 / 开着 / 完成 / 取消·passed / 陈年), 带时间范围与当事人 / room / 频道过滤; tree=1 另给进展树 (按 for 串成的森林)
 //   GET /api/stats        → 统计视图: 按模型的用量 / 延迟 / tok/s / 并行数, win=6h/24h/7d/30d (shared/stats.ts, 读 <stateDir>/stats)
 //
 // 资源路由不校验 ?id= —— 它们是纯静态前端代码, 不含任何会话数据。
@@ -38,6 +38,7 @@ import { streamPage } from "./stream-page.js";
 import { isInjection, noteRow, renderTurnBox, roomDeco, spokenTurn, wireMsg, withNotes, wizardStream } from "./role-render.js";
 import { searchRooms } from "./room-search.js";
 import { buildDutyBoard, loadCut, roomWorthLoading, whoOfRef } from "./duty-board.js";
+import { STALE_MS } from "./duty-tree.js";
 import { chatScript, chatStyles, chatVendor, renderChatPage } from "./chat-render.js";
 import type { Asset } from "./web-assets.js";
 import type { DetailRecord, DetailStore, TurnDetailRecord } from "./detail-store.js";
@@ -559,12 +560,15 @@ export const createChatRoutes = (store: DetailStore, facts?: WorldFactsProvider,
       const ch = chFrom(f);
       const uids = new Set(f.wizards.flatMap((w) => (w.uid ? [w.uid] : [])));
       const who = whoOfRef(url.searchParams.get("who") ?? "");
+      const live = new Map(f.wizards.flatMap((w) => (w.uid ? [[w.uid, { alive: w.alive, busy: w.busy, parked: w.parked, waiting: w.waiting }] as const] : [])));
       const board = buildDutyBoard(states, {
         since, ...(until !== undefined ? { until } : {}), ...(who ? { who } : {}),
         ...(url.searchParams.get("room") ? { room: url.searchParams.get("room")! } : {}),
         ...(url.searchParams.get("channel") ? { channel: url.searchParams.get("channel")! } : {}),
         ...(num("limit") !== undefined ? { limit: num("limit")! } : {}),
-      }, { names: n, now, thresholds, known: (uid) => uids.has(uid) || !!f.names?.[uid], channelOf: ch, channelName: (id) => n.roomLabel("chat:" + id) });
+        ...(url.searchParams.get("tree") === "1" ? { tree: true } : {}),
+      }, { names: n, now, thresholds, known: (uid) => uids.has(uid) || !!f.names?.[uid], channelOf: ch, channelName: (id) => n.roomLabel("chat:" + id),
+        holderState: (uid) => live.get(uid), staleMs: STALE_MS });
       json(res, 200, { ok: true, at: now, ...board, loaded: states.length, archived: (ledger.archived?.() ?? []).length });
     });
   });

@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Added
+- **rolepage 进展树 (admin 消息 774 拍板方案 A 第一步; 设计 `docs/evolve/progress-view.md`)** — duty 看板标题行加「树 | 列」开关 (默认树): 按 `Duty.for` 血缘把「人话 → 派 → 子派」串成一件事, 跨 room; 每个节点标出**卡在谁** (等人 / 卡审批 / 休眠 / 闲着 / 等同伴 / 在跑 / 陈年 / 已完成), 根行带「已交代 n/m」与子树整体状态; 顶部 chip 给各类计数并可点选过滤。只读, 不新增账本语义: `for` 缺失 / 指向不在这批里的 duty 就自成一根, 退化成平的看板。
+  - **`shared/duty-tree.ts`** (纯函数): `blockerOf` (已关 > 陈年 > 人 > 审批 > 在跑 > 反问 > 等下游 > 休眠 / 闲着) · `isStale` · `buildDutyTree` (同一消息派给多人时挂到「持有人就是子件 asker」的那张卡; `for` 成环也不丢账; `who` 过滤时整棵树给)。`BoardCard` 多 `for` / `planId` / `blocker`; 持有人此刻状态来自世界快照 (`busy` / `alive` / `parked` / `waiting`)。
+  - **`GET /api/duties?tree=1`** 多回 `tree` (`roots` / `total` / `counts`); 不带就与旧版一致。
+  - **陈年折叠**: 开着且静默超过 24 小时 (`STALE_MS`) 或持有人已不在名册 = 陈年。看板列视图多一条默认折叠的「陈年」条 (不再占「已超时 / 开着」), 树里陈年节点折成「+N 条陈年」、整棵陈年的树收进底部折叠条; 泳道的「欠账闲着」红底也不再为陈年账着色 (60s 采样里 `owing` 排除它们)。**只是读时折叠, 账仍开着, 不会自动 canceled。**
+  - 测试 `tests/duty-tree.test.ts`。
+
 ## [3.0.20] - 2026-12-15
 
 ### Added

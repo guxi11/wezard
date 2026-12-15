@@ -69,9 +69,10 @@ import { statEventsOfOps } from "../shared/stats-events.js";
 import { pruneLeaveOps, selectRoomPrune } from "./room-prune.js";
 import { createOverdueScan } from "./room-overdue.js";
 import { createStaleGc, staleGcAutoDue } from "./room-stale-gc.js";
-import { ballElsewhere, buildClosedDone } from "../shared/room-overdue.js";
+import { ballElsewhere, buildClosedDone, buildDescendantActivity, overdueStateOf } from "../shared/room-overdue.js";
 import { judgeDutyCancel } from "./room-duty-cancel.js";
 import { openDeliveryLog } from "./delivery-log.js";
+import { isStale } from "../shared/duty-tree.js";
 import { selectTidy, tidyLeaveOps } from "./room-tidy.js";
 import { createRoomHub, type RoomHub } from "./room-hub.js";
 import { createExternal, type ExternalGateway } from "./external.js";
@@ -3145,10 +3146,14 @@ const main = async (): Promise<void> => {
       const closedDone = buildClosedDone(owning);
       // waiting 收「球在人手里」与「球在同伴/after 手里」两类; 名下有任一 ballElsewhere=false 的账才算欠活 (红底) ——
       // 一条真人等 + 一条等同伴不再整体红, 只有真欠活的才红。
+      // 陈年账 (静默超 STALE_MS) 不进泳道分类: 它们常驻会把泳道染成一片红, 真停滞反而看不见 (见 duty-tree.ts)。
+      const descendant = buildDescendantActivity(owning);
+      const nowMs = Date.now();
       const balls: Array<{ uid: string; ball: "human" | "wizard" | false }> = [];
       for (const st of owning) for (const d of openDuties(st)) {
         const h = holderOf(st, d);
         if (h?.kind !== "wizard") continue;
+        if (isStale({ idleMs: overdueStateOf(st, d, nowMs, { remindMs: 0, groupMs: 0 }, undefined, descendant).idleMs }, false)) continue;
         balls.push({ uid: h.id, ball: ballElsewhere(st, d, h, closedDone) });
       }
       const { owing, waiting } = owesSplitOf(balls);

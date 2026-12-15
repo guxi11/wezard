@@ -1875,7 +1875,25 @@
     ['dropped', '已取消 / passed', '处理人以 canceled / passed 关账 (没做, 不算交付)'],
   ];
   var BD_CLOSE = { canceled: '已取消', passed: 'passed', done: '已完成' };
-  var B = { who: '', win: -1, scope: 'role', room: '', channel: '', limit: 30, data: null, err: '', loading: false, gen: 0, at: 0 };
+  // view: 'tree' = 进展树 (按 for 把一件事的人话 / 派 / 子派串起来) | 'cols' = 四列账 + 陈年折叠条; blk = 树的 chip 过滤 (空 = 不滤); showStale = 展开陈年。
+  var BD_VIEW_KEY = 'wezard.role.boardView';
+  var B = { who: '', win: -1, scope: 'role', room: '', channel: '', limit: 30, data: null, err: '', loading: false, gen: 0, at: 0,
+    view: (function () { try { return localStorage.getItem(BD_VIEW_KEY) === 'cols' ? 'cols' : 'tree'; } catch (e) { return 'tree'; } })(), blk: '', showStale: false };
+  // 一张卡此刻「卡在谁」(服务端 blockerOf 的结果): [词, 色, 说明]
+  var BK = {
+    human: ['等人', '#cf222e', '球在人手里: 人话还没回, 或 wizard 反问了人'],
+    approval: ['卡审批', '#e8743b', '停在审批卡 / 提问卡上, 等人点'],
+    cold: ['休眠', '#9a6700', '持有人的 pane 不在 (下一句才会重新拉起), 没人在跑它'],
+    idle: ['闲着', '#bf8700', '持有人在线但没在跑, 名下这条账没有进展'],
+    peer: ['等同伴', '#0969da', '在等同伴: 反问了提问者, 或它派出的子活还开着'],
+    running: ['在跑', '#2da44e', '持有人正在生成'],
+    stale: ['陈年', '#8c959f', '静默超过 24 小时, 或持有人已不在名册 (只折叠显示, 账仍开着)'],
+    done: ['已完成', '#1a7f3c', '处理人以 done 关账'],
+    dropped: ['已放弃', '#b9c0ca', '以 canceled / passed 关账'],
+  };
+  // 顶部 chip: 一个 chip 可并几种 blocker (「没人在跑」= 休眠 + 闲着)。
+  var BK_CHIPS = [['human', '等人', ['human']], ['approval', '卡审批', ['approval']], ['stall', '没人在跑', ['cold', 'idle']], ['peer', '等同伴', ['peer']], ['running', '在跑', ['running']], ['stale', '陈年', ['stale']]];
+  var bkChip = function (k) { return BK_CHIPS.filter(function (c) { return c[0] === k; })[0]; };
   // 范围起点 = 左栏时间窗 (WIN 分钟; 0 = 全部 = 不设下界); 终点恒开。
   var bdSpan = function () { return { since: WIN ? srvNow() - WIN * 60000 : 0, until: 0 }; };
   // 当前 role 的账本身份: wizard = uid, 人 = human:<id>; 认不出 (名册还没到) 就没有「仅我相关」。
@@ -1891,23 +1909,28 @@
     var sp = bdSpan(), gen = ++B.gen, who = B.scope === 'role' ? bdWho() : '';
     B.at = Date.now(); B.who = who; B.win = WIN;
     if (!quiet) { B.loading = true; paintBoard(); }
-    return api('api/duties', { since: sp.since || '', until: sp.until || '', who: who, room: B.room, channel: B.channel, limit: B.limit }).then(function (r) {
+    return api('api/duties', { since: sp.since || '', until: sp.until || '', who: who, room: B.room, channel: B.channel, limit: B.limit, tree: B.view === 'tree' ? '1' : '' }).then(function (r) {
       if (gen !== B.gen) return;
       B.loading = false;
       if (r && r.ok) { B.data = r; B.err = ''; } else { B.data = null; B.err = (r && r.error) || '看板加载失败'; }
       paintBoard();
     }).catch(function () { if (gen === B.gen) { B.loading = false; B.err = '看板加载失败 (网络)'; paintBoard(); } });
   };
-  var bdCard = function (c, now) {
-    var who = esc(safeName(c.askerName || '?')) + ' <span class="bd-arr">→</span> ' + esc(safeName(c.holderName || '?'));
-    var when = c.closedAt
-      ? (c.column === 'done' ? '✓ ' : '✕ ') + esc((BD_CLOSE[c.closeStatus] || c.closeStatus || '') + ' ' + fmtDay(c.closedAt)) + ' · 用时 ' + esc(bdDur(c.closedAt - c.openedAt))
+  var bdWhen = function (c, now) {
+    return c.closedAt
+      ? (c.blocker === 'done' ? '✓ ' : '✕ ') + esc((BD_CLOSE[c.closeStatus] || c.closeStatus || '') + ' ' + fmtDay(c.closedAt)) + ' · 用时 ' + esc(bdDur(c.closedAt - c.openedAt))
       : '开了 ' + esc(bdDur(now - c.openedAt)) + (c.idleMs >= 60000 ? ' · 静默 ' + esc(bdDur(c.idleMs)) : '');
+  };
+  var bdWho2 = function (c) { return esc(safeName(c.askerName || '?')) + ' <span class="bd-arr">→</span> ' + esc(safeName(c.holderName || '?')); };
+  var bkTag = function (b) { var k = BK[b]; return k ? '<span class="bd-bk" style="--bk:' + k[1] + '" title="' + esc(k[2]) + '">' + k[0] + '</span>' : ''; };
+  var bdCard = function (c, now) {
+    var who = bdWho2(c);
+    var when = bdWhen(c, now);
     var tip = '#' + c.seq + ' · ' + (DUTY_KIND[c.kind] || c.kind) + ' · 开于 ' + fmtDay(c.openedAt) + ' · ' + c.roomLabel + ' · 点击跳到这条消息';
     return '<button type="button" class="bd-card ' + c.column + '" data-room="' + esc(c.room) + '" data-msg="' + esc(c.msg) + '" title="' + esc(tip) + '">' +
       '<span class="bd-t">' + (esc(c.summary) || '<i>(无正文)</i>') + '</span>' +
       '<span class="bd-who">' + who + '<span class="bd-kind">' + esc(DUTY_KIND[c.kind] || c.kind) + '</span></span>' +
-      '<span class="bd-meta"><span class="rv-chip">' + esc(c.roomLabel) + '</span>' +
+      '<span class="bd-meta">' + (c.closedAt ? '' : bkTag(c.blocker)) + '<span class="rv-chip">' + esc(c.roomLabel) + '</span>' +
       (c.channel ? '<span class="rv-chip go">' + esc(c.channel.name) + '</span>' : '') +
       (c.carried ? '<span class="rv-chip warn" title="开账早于所选时间范围, 只因还开着才在 (开着的账不受时间范围约束)">跨期</span>' : '') +
       '<span class="bd-age' + (c.column === 'overdue' ? ' bad' : '') + '">' + when + '</span></span></button>';
@@ -1935,7 +1958,62 @@
         return { v: c.id, on: c.id === B.channel, html: '<span class="id">' + esc(c.name || c.id) + '</span>' };
       })),
     }) : '';
-    return '<div class="bd-bar">' + segs + custom + scope + roomDd + chDd + '</div>';
+    var view = '<span class="bd-seg" role="group" aria-label="视图">' +
+      '<button type="button" data-bd-view="tree"' + (B.view === 'tree' ? ' class="on"' : '') + ' title="按事看: 把一件事的人话 / 派活 / 子派活按血缘 (for) 串成树, 每个节点标出卡在谁">树</button>' +
+      '<button type="button" data-bd-view="cols"' + (B.view === 'cols' ? ' class="on"' : '') + ' title="按账本状态分列看">列</button></span>';
+    return '<div class="bd-bar">' + view + segs + custom + scope + roomDd + chDd + '</div>';
+  };
+  // ── 进展树 ──
+  // 服务端 (shared/duty-tree.ts) 已按 for 串好森林并给出每个节点的 blocker 与子树汇总; 这里只画: 顶部 chip (计数 + 过滤) + 缩进列表。
+  // 陈年节点默认不画 (父节点上留一句「+N 条陈年」), 整棵都陈年的树收进底部折叠条; 点节点跳到开这条账的那一行。
+  var bkMatch = function (c) {
+    var chip = B.blk && bkChip(B.blk);
+    return !!chip && chip[2].indexOf(c.blocker) >= 0;
+  };
+  var btCount = function (n) { return 1 + n.children.reduce(function (a, k) { return a + btCount(k); }, 0); };
+  var btHas = function (n) { return bkMatch(n.card) || n.children.some(btHas); };
+  var btNode = function (n, now, root) {
+    var c = n.card, kids = n.children.filter(function (k) { return B.showStale || k.card.blocker !== 'stale'; });
+    var folded = n.children.filter(function (k) { return !(B.showStale || k.card.blocker !== 'stale'); }).reduce(function (a, k) { return a + btCount(k); }, 0);
+    var k0 = BK[c.blocker] || BK.idle;
+    var sum = root && n.descendants ? '<span class="bt-sum" title="这件事名下一共 ' + n.descendants + ' 条下游账, 其中 ' + n.closed + ' 条已关账">' + n.closed + '/' + n.descendants + ' 已交代' +
+      (n.summary !== c.blocker ? ' · 整体 ' + bkTag(n.summary) : '') + '</span>' : '';
+    var tip = '#' + c.seq + ' · ' + (DUTY_KIND[c.kind] || c.kind) + ' · 开于 ' + fmtDay(c.openedAt) + ' · ' + c.roomLabel + ' · ' + k0[2] + ' · 点击跳到这条消息';
+    return '<li class="bt-li">' +
+      '<button type="button" class="bt-n' + (bkMatch(c) ? ' hit' : '') + (root ? ' root' : '') + '" style="--bk:' + k0[1] + '" data-room="' + esc(c.room) + '" data-msg="' + esc(c.msg) + '" title="' + esc(tip) + '">' +
+        '<span class="bt-dot"></span>' +
+        '<span class="bt-body"><span class="bt-t">' + (esc(c.summary) || '<i>(无正文)</i>') + '</span>' +
+        '<span class="bt-meta">' + bdWho2(c) + '<span class="bd-kind">' + esc(DUTY_KIND[c.kind] || c.kind) + '</span>' + bkTag(c.blocker) + sum +
+        '<span class="rv-chip">' + esc(c.roomLabel) + '</span><span class="bd-age' + (c.column === 'overdue' ? ' bad' : '') + '">' + bdWhen(c, now) + '</span></span></span></button>' +
+      (kids.length ? '<ul class="bt-ul">' + kids.map(function (k) { return btNode(k, now, false); }).join('') + '</ul>' : '') +
+      (folded ? '<div class="bt-fold">+' + folded + ' 条陈年已折叠</div>' : '') + '</li>';
+  };
+  var btChips = function (counts) {
+    return '<div class="bt-chips" role="group" aria-label="按卡在谁过滤">' + BK_CHIPS.map(function (c) {
+      var n = c[2].reduce(function (a, b) { return a + ((counts || {})[b] || 0); }, 0), k = BK[c[2][0]];
+      return '<button type="button" class="bt-chip' + (B.blk === c[0] ? ' on' : '') + (n ? '' : ' zero') + '" data-bt-chip="' + c[0] + '" style="--bk:' + k[1] + '" title="' + esc(k[2]) + '"><i></i>' + c[1] + ' <b>' + n + '</b></button>';
+    }).join('') + (B.blk ? '<button type="button" class="bt-chip clr" data-bt-chip="">清除过滤</button>' : '') + '</div>';
+  };
+  var treeHTML = function (d, now) {
+    var t = d.tree;
+    if (!t) return '<div class="rv-note">这个 daemon 还没有进展树 (老版本)。切到「列」看账。</div>';
+    var roots = t.roots.filter(function (r) { return !B.blk || btHas(r); });
+    var live = roots.filter(function (r) { return r.summary !== 'stale'; });
+    var stale = roots.filter(function (r) { return r.summary === 'stale'; });
+    var more = t.total > t.roots.length ? '<div class="bd-foot">只显示最靠前的 ' + t.roots.length + ' 棵 (共 ' + t.total + ' 棵)</div>' : '';
+    var staleBox = stale.length ? '<section class="bd-stale"><button type="button" class="bd-stale-h" data-bd-stale="1">' + (B.showStale ? '▾' : '▸') + ' 陈年 <b>' + stale.length + '</b> 棵 <i>整棵都静默超过 24 小时或持有人已不在名册, 默认折叠</i></button>' +
+      (B.showStale ? '<ul class="bt-ul bt-top">' + stale.map(function (r) { return btNode(r, now, true); }).join('') + '</ul>' : '') + '</section>' : '';
+    var body = live.length ? '<ul class="bt-ul bt-top">' + live.map(function (r) { return btNode(r, now, true); }).join('') + '</ul>'
+      : '<div class="bd-none">' + (B.blk ? '没有符合过滤的事' : '没有在办的事') + '</div>';
+    var foot = '<div class="bd-foot">已载入 ' + d.loaded + ' 个 room' + (d.archived ? ' · 另有 ' + d.archived + ' 个冷归档 room 未载入' : '') + (B.loading ? ' · 刷新中…' : '') + '</div>';
+    return btChips(t.counts) + '<div class="bt-wrap">' + body + staleBox + more + '</div>' + foot;
+  };
+  var staleStrip = function (d, now) {
+    var v = d.columns.stale || { total: 0, cards: [] };
+    if (!v.total) return '';
+    var more = v.total > v.cards.length ? '<button type="button" class="rv-older bd-more" data-bd-more="1">显示更多 (还有 ' + (v.total - v.cards.length) + ')</button>' : '';
+    return '<section class="bd-stale"><button type="button" class="bd-stale-h" data-bd-stale="1">' + (B.showStale ? '▾' : '▸') + ' 陈年 <b>' + v.total + '</b> <i>静默超过 24 小时或持有人已不在名册, 默认折叠</i></button>' +
+      (B.showStale ? '<div class="bd-stale-cards">' + v.cards.map(function (x) { return bdCard(x, now); }).join('') + more + '</div>' : '') + '</section>';
   };
   var paintBoard = function () {
     if (!boardEl || S.pane !== 'board') return;
@@ -1952,7 +2030,7 @@
       }).join('');
       var foot = '<div class="bd-foot">已载入 ' + d.loaded + ' 个 room' + (d.archived ? ' · 另有 ' + d.archived + ' 个冷归档 room 未载入 (其中的账已不在看板里)' : '') +
         (B.loading ? ' · 刷新中…' : '') + '</div>';
-      body = '<div class="bd-cols">' + cols + '</div>' + foot;
+      body = B.view === 'tree' ? treeHTML(d, now) : '<div class="bd-cols">' + cols + '</div>' + staleStrip(d, now) + foot;
     }
     var html = bdBar() + body;
     if (boardEl._html === html) return;
@@ -1968,10 +2046,20 @@
   var bdRefetch = function () { B.limit = 30; B.data = null; boardEl._html = ''; loadBoard(); };
   var bindBoard = function () {
     boardEl.querySelectorAll('[data-bd-scope]').forEach(function (b) { b.onclick = function () { B.scope = b.getAttribute('data-bd-scope'); bdRefetch(); }; });
+    boardEl.querySelectorAll('[data-bd-view]').forEach(function (b) {
+      b.onclick = function () {
+        var v = b.getAttribute('data-bd-view');
+        if (v === B.view) return;
+        B.view = v; try { localStorage.setItem(BD_VIEW_KEY, v); } catch (e) { /* 忽略 */ }
+        bdRefetch();
+      };
+    });
+    boardEl.querySelectorAll('[data-bt-chip]').forEach(function (b) { b.onclick = function () { var k = b.getAttribute('data-bt-chip'); B.blk = B.blk === k ? '' : k; if (k === 'stale' && B.blk) B.showStale = true; paintBoard(); }; });
+    boardEl.querySelectorAll('[data-bd-stale]').forEach(function (b) { b.onclick = function () { B.showStale = !B.showStale; paintBoard(); }; });
     bindDropdown(boardEl, 'bdroom', function (v) { B.room = v; bdRefetch(); });
     bindDropdown(boardEl, 'bdch', function (v) { B.channel = v; bdRefetch(); });
     boardEl.querySelectorAll('.bd-more').forEach(function (b) { b.onclick = function () { B.limit += 30; loadBoard(true); }; });
-    boardEl.querySelectorAll('.bd-card').forEach(function (b) {
+    boardEl.querySelectorAll('.bd-card, .bt-n').forEach(function (b) {
       b.onclick = function () { jumpRow({ id: b.getAttribute('data-msg'), room: b.getAttribute('data-room') }); };
     });
   };
