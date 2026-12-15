@@ -5,6 +5,11 @@
 ## [Unreleased]
 
 ### Added
+- **rolepage 进展树 (admin 消息 774 拍板方案 A 第一步; 设计 `docs/evolve/progress-view.md`)** — duty 看板标题行加「树 | 列」开关 (默认树): 按 `Duty.for` 血缘把「人话 → 派 → 子派」串成一件事, 跨 room; 每个节点标出**卡在谁** (等人 / 卡审批 / 休眠 / 闲着 / 等同伴 / 在跑 / 陈年 / 已完成), 根行带「已交代 n/m」与子树整体状态; 顶部 chip 给各类计数并可点选过滤。只读, 不新增账本语义: `for` 缺失 / 指向不在这批里的 duty 就自成一根, 退化成平的看板。
+  - **`shared/duty-tree.ts`** (纯函数): `blockerOf` (已关 > 陈年 > 人 > 审批 > 在跑 > 反问 > 等下游 > 休眠 / 闲着) · `isStale` · `buildDutyTree` (同一消息派给多人时挂到「持有人就是子件 asker」的那张卡; `for` 成环也不丢账; `who` 过滤时整棵树给)。`BoardCard` 多 `for` / `planId` / `blocker`; 持有人此刻状态来自世界快照 (`busy` / `alive` / `parked` / `waiting`)。
+  - **`GET /api/duties?tree=1`** 多回 `tree` (`roots` / `total` / `counts`); 不带就与旧版一致。
+  - **陈年折叠**: 开着且静默超过 24 小时 (`STALE_MS`) 或持有人已不在名册 = 陈年。看板列视图多一条默认折叠的「陈年」条 (不再占「已超时 / 开着」), 树里陈年节点折成「+N 条陈年」、整棵陈年的树收进底部折叠条; 泳道的「欠账闲着」红底也不再为陈年账着色 (60s 采样里 `owing` 排除它们)。**只是读时折叠, 账仍开着, 不会自动 canceled。**
+  - 测试 `tests/duty-tree.test.ts`。
 - **MCP `room_search`: 按关键词搜全部 wizard 的历史聊天 (wezard-1 消息 761)** — 搜全部 room 账本 (群 / 单聊 / dm / adhoc / 帖子, 不限成员), 可按作者 `name`、单个 `room`、`since` / `until` 收窄, `limit` 1-50 (默认 20); 回包是 daemon 排好的纯文本, 新的在前, 一行 `[时刻 · room] [id] 作者 → 收件人 [status]: 命中处片段`, 命中超过 limit 时末行给往前翻的 `until`。检索核与 rolepage ⌘K (`/api/search`) 共用: `shared/room-search.ts` 抽出 `matchRows` (同一套分词 / 剥 reminder 与 markdown / 片段), 新增 `renderRowSearch`; daemon 路由 `POST /room/search`; 宪章工具清单加一行。只搜账本里说出来的话, 不搜 turn store 的工具过程。
 - **room 成员自动清退 (admin 消息 744: rolepage 里 room 成员很多且没有名字)** — 成因两条: ① 名册里的身份被 drop 却没走 `forgetWizard` (出生回滚 / 同名顶替 / 引导化身 / 迁移遗留) → 账本没有 leave, 成员只剩一个名册已无记录的 uid, rolepage 只能拿 id 当名字 (实测 2 个群里 35 个这样的成员, 全是 `via inbound`); ② spawn / delegate 带 `room` 免审进群后干完活的执行者从不退群 (实测一个 adhoc 48 人、一个 dm 41 人)。新增 `daemon/room-tidy.ts` (纯规划) + 看门狗节拍的一拍 (`rooms.tidy.settleMin` 缺省 360 / `perScan` 20, 每拍现读, `settleMin: 0` = 只清名册已无的): 名册已无此身份 → 任何 room 都由 daemon 写 leave; 非绑定 room (dm / adhoc) 里「交差」的 wizard (不是 host / dm 两端、名下没有未结 duty、没有自己开出去未关的 duty、没订阅、游标后没有叫它的行、6h 没动静) → 写 leave「交差退群」。带账的走 `leaveOps` (先落 canceled); 刚入群 10 分钟宽限; 退了的人被 `room_invite` / spawn|delegate 带 room 点名照常回来。绑定 room (企微群) 不按闲置清, 仍走手动 `POST /room/prune`。
 - **rolepage 成员列: 名册已无的 wizard 显示「已退役 · 尾号」并灰显斜体** (原先 `safeName` 把 uid 折成省略号 `…`)。

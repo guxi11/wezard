@@ -6,6 +6,7 @@
 //   overdue  开着且超时 —— 口径就是 daemon 催办的那套 (shared/room-overdue.ts `overdueStateOf`)
 //   done     以 done 关账
 //   dropped  以 canceled / passed 关账 (没做, 不算交付)
+//   stale    陈年: 开着, 静默超过 env.staleMs 或持有人已不在名册 (读时折叠, 不改账; 没给 staleMs 就没有这一列)
 // 时间范围按「开账或关账落在范围内」收已关的; 开着的 (含超时) 无论多久都在, 开账早于范围起点的标 carried。
 // 调用方只喂「已载入的 room 状态」: 冷归档 room 不在其中 (本层从不触发归档恢复)。
 import {
@@ -15,9 +16,10 @@ import {
   buildClosedDone, buildDescendantActivity, buildOpenChildDuties, overdueStateOf, type OverdueThresholds,
 } from "./room-overdue.js";
 import { dutySummary, type ChannelOf } from "./room-view.js";
+import { blockerOf, buildDutyTree, type Blocker, type DutyTree, type HolderState } from "./duty-tree.js";
 
-export type BoardColumn = "open" | "overdue" | "done" | "dropped";
-export const BOARD_COLUMNS: readonly BoardColumn[] = ["overdue", "open", "done", "dropped"];
+export type BoardColumn = "open" | "overdue" | "done" | "dropped" | "stale";
+export const BOARD_COLUMNS: readonly BoardColumn[] = ["overdue", "open", "done", "dropped", "stale"];
 
 export interface BoardCard {
   key: string;
@@ -34,6 +36,11 @@ export interface BoardCard {
   holder?: Who;
   holderName: string;
   summary: string;
+  /** 血缘 / 计划: 账本上本来就有的两个字段, 原样透传 (树靠 for 串, planId 只是记录)。 */
+  for?: string;
+  planId?: string;
+  /** 此刻卡在谁身上 (见 duty-tree.ts blockerOf)。 */
+  blocker: Blocker;
   openedAt: number;
   /** 已关: 关账时刻与 status。 */
   closedAt?: number;
@@ -53,6 +60,9 @@ export interface BoardQuery {
   channel?: string;
   /** 每列最多多少张 (总数另给)。 */
   limit?: number;
+  /** 要不要同时给进展树 (树不受 limit 约束, 但最多 treeLimit 棵)。 */
+  tree?: boolean;
+  treeLimit?: number;
 }
 
 export interface BoardColumnView { total: number; cards: BoardCard[] }
@@ -60,6 +70,8 @@ export interface DutyBoard {
   since: number;
   until: number;
   columns: Record<BoardColumn, BoardColumnView>;
+  /** q.tree 时才有: 同一批账按 `for` 串成的森林 (q.who 时只留与这个人相关的整棵树)。 */
+  tree?: DutyTree;
 }
 
 export const BOARD_LIMIT_DEFAULT = 30;
@@ -73,6 +85,10 @@ export interface BoardEnv {
   known?: (uid: string) => boolean;
   channelOf?: ChannelOf;
   channelName?: (channelId: string) => string;
+  /** 持有人此刻的活体事实 (blocker 分类用); 缺省 = 都当作「不在」。 */
+  holderState?: (uid: string) => HolderState | undefined;
+  /** 陈年阈值; 缺省 = 不分陈年。 */
+  staleMs?: number;
 }
 
 const closedColumn = (d: Duty): BoardColumn => (d.closed?.status === "done" ? "done" : "dropped");
@@ -82,10 +98,10 @@ const inRange = (t: number, since: number, until: number): boolean => t >= since
 const touchesWho = (s: RoomState, d: Duty, who: Who): boolean =>
   sameWho(d.asker, who) || sameWho(holderOf(s, d), who);
 
-/** 一个 room 的 duty 该不该进这张看板 (范围 / 当事人 / room / 频道; join-req 与 daemon 自己开的账不算)。 */
+/** 一个 room 的 duty 该不该进这张看板 (范围 / 频道; join-req 与 daemon 自己开的账不算)。
+ *  当事人 (q.who) 不在这里过滤: 树要整棵给, 只有出列卡片时才按它收。 */
 const wanted = (s: RoomState, d: Duty, q: BoardQuery, since: number, until: number, env: BoardEnv): boolean =>
   d.kind !== "join-req"
-  && (!q.who || touchesWho(s, d, q.who))
   && (!q.channel || env.channelOf?.(s.id)?.channel === q.channel)
   && (d.closed ? inRange(d.at, since, until) || inRange(d.closed.at, since, until) : true);
 
@@ -103,35 +119,49 @@ export const buildDutyBoard = (states: readonly RoomState[], q: BoardQuery, env:
     const ch = env.channelOf?.(s.id);
     const open = !d.closed;
     const st = open ? overdueStateOf(s, d, env.now, env.thresholds, env.known, descendant, openChild, closedDone) : undefined;
+    // 持有人是 wizard 却不在名册 (known 说不认得) = 没人能接这条账, 与催办「查无此人不催」同源, 在这里归陈年。
+    const gone = open && holder?.kind === "wizard" && !!env.known && !env.known(holder.id);
+    const facts = {
+      ...(d.closed ? { closedAt: d.closed.at, closeStatus: d.closed.status } : { idleMs: st!.idleMs }),
+      asker: d.asker, ...(holder ? { holder } : {}), ...(d.last ? { lastStatus: d.last.status } : {}),
+    };
+    const blocker = blockerOf(facts, holder?.kind === "wizard" ? env.holderState?.(holder.id) : undefined, { openChild: open && openChild(d.msg), holderGone: gone, staleMs: env.staleMs });
     return {
       key: d.key, msg: d.msg, seq: d.seq, room: s.id, roomLabel: env.names.roomLabel(s.id),
       ...(ch ? { channel: { id: ch.channel, name: env.channelName?.(ch.channel) ?? env.names.roomLabel("chat:" + ch.channel) } } : {}),
       kind: d.kind,
-      column: open ? (st!.overdue ? "overdue" : "open") : closedColumn(d),
+      column: open ? (blocker === "stale" ? "stale" : st!.overdue ? "overdue" : "open") : closedColumn(d),
       asker: d.asker, askerName: env.names.nameOf(d.asker),
       ...(holder ? { holder } : {}), holderName: holder ? env.names.nameOf(holder) : "",
       summary: dutySummary(s, d),
+      ...(d.for ? { for: d.for } : {}),
+      ...(d.planId ? { planId: d.planId } : {}),
+      blocker,
       openedAt: d.at,
       ...(d.closed ? { closedAt: d.closed.at, closeStatus: d.closed.status } : { idleMs: st!.idleMs }),
       ...(open && d.at < since ? { carried: true as const } : {}),
     };
   };
-  const cards = scoped.flatMap((s) => [...s.duties.values()].filter((d) => wanted(s, d, q, since, until, env)).map((d) => cardOf(s, d)));
+  const all = scoped.flatMap((s) => [...s.duties.values()].filter((d) => wanted(s, d, q, since, until, env)).map((d) => ({ card: cardOf(s, d), mine: !q.who || touchesWho(s, d, q.who) })));
+  const cards = all.filter((x) => x.mine).map((x) => x.card);
+  const mine = new Set(cards);
   // 各列排序: 超时 = 最久没动静在前; 开着 = 开得最早在前; 已关 = 最近关的在前。
   const order: Record<BoardColumn, (a: BoardCard, b: BoardCard) => number> = {
     overdue: (a, b) => (b.idleMs ?? 0) - (a.idleMs ?? 0),
     open: (a, b) => a.openedAt - b.openedAt,
     done: (a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0),
     dropped: (a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0),
+    stale: (a, b) => (b.idleMs ?? 0) - (a.idleMs ?? 0),
   };
   const tie = (a: BoardCard, b: BoardCard): number => (a.room < b.room ? -1 : a.room > b.room ? 1 : 0) || a.seq - b.seq;
   const column = (c: BoardColumn): BoardColumnView => {
-    const mine = cards.filter((x) => x.column === c).sort((a, b) => order[c](a, b) || tie(a, b));
-    return { total: mine.length, cards: mine.slice(0, limit) };
+    const inCol = cards.filter((x) => x.column === c).sort((a, b) => order[c](a, b) || tie(a, b));
+    return { total: inCol.length, cards: inCol.slice(0, limit) };
   };
   return {
     since, until: Number.isFinite(until) ? until : 0,
-    columns: { overdue: column("overdue"), open: column("open"), done: column("done"), dropped: column("dropped") },
+    columns: { overdue: column("overdue"), open: column("open"), done: column("done"), dropped: column("dropped"), stale: column("stale") },
+    ...(q.tree ? { tree: buildDutyTree(all.map((x) => x.card), (c) => mine.has(c), Math.max(1, Math.min(q.treeLimit ?? 60, 200))) } : {}),
   };
 };
 

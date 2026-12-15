@@ -68,6 +68,8 @@ import { readMem, sampleOf } from "./stats-sampler.js";
 import { statEventsOfOps } from "../shared/stats-events.js";
 import { pruneLeaveOps, selectRoomPrune } from "./room-prune.js";
 import { createOverdueScan } from "./room-overdue.js";
+import { buildDescendantActivity, overdueStateOf } from "../shared/room-overdue.js";
+import { isStale } from "../shared/duty-tree.js";
 import { selectTidy, tidyLeaveOps } from "./room-tidy.js";
 import { createRoomHub, type RoomHub } from "./room-hub.js";
 import { createExternal, type ExternalGateway } from "./external.js";
@@ -2982,10 +2984,16 @@ const main = async (): Promise<void> => {
     setTimeout(tidyScan, 30_000).unref?.();
     // 统计视图的 60s 状态采样 (P3): 不碰 tmux, 读注册表 / transcript / 账本 (见 stats-sampler.ts); 与看门狗同一类后台任务。
     const statsSample = async (): Promise<void> => {
+      // 陈年账 (静默超 STALE_MS) 不算「欠账闲着」: 它们常驻会把泳道染成一片红, 真停滞反而看不见 (见 duty-tree.ts)。
       const owing = new Set<string>();
-      for (const id of roomStore.ids()) {
-        const st = roomState(id);
-        if (st) for (const d of openDuties(st)) { const h = holderOf(st, d); if (h?.kind === "wizard") owing.add(h.id); }
+      const states = roomStore.ids().flatMap((id) => { const st = roomState(id); return st ? [st] : []; });
+      const descendant = buildDescendantActivity(states);
+      const nowMs = Date.now();
+      for (const st of states) {
+        for (const d of openDuties(st)) {
+          const h = holderOf(st, d);
+          if (h?.kind === "wizard" && !isStale({ idleMs: overdueStateOf(st, d, nowMs, { remindMs: 0, groupMs: 0 }, undefined, descendant).idleMs }, false)) owing.add(h.id);
+        }
       }
       const all = wizards.all();
       const live = all.filter((w) => m.hasAttach(w.target)).map((w) => ({ target: w.target, uid: w.uid, idleVerdict: m.idleVerdict(w.target), parked: m.parkedNow(w.target) }));
