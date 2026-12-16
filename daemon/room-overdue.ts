@@ -39,6 +39,8 @@ export interface OverdueDeps {
   /** 处理人与提问者都没有 home 群时的回落 (= cfg.defaultChat): 非绑定 room 的升级行发这里,
    *  否则人永远看不见。缺省 = 只记账本。 */
   defaultChat?: () => string;
+  /** 引导化身 / 未绑定幽灵房里的 wizard: 不催、不收账 (收了会唤醒引导重问)。缺省 = 都不豁免。 */
+  quietWizard?: (uid: string, room: string) => boolean;
 }
 
 const mins = (ms: number): number => Math.floor(ms / 60_000);
@@ -172,7 +174,7 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
         return parked;
       };
       for (const [room, s] of states) {
-        for (const hit of overdueDue(s, now, o, known, descendant, openChild, closedDone)) {
+        for (const hit of overdueDue(s, now, o, known, descendant, openChild, closedDone, p.quietWizard)) {
           // 忙 = 这一轮还在跑 / 停在审批框上: 不落提醒, 等它闲下来下一轮再判 (去重认账本, 不认内存)。
           if (await busyOf(hit.holder.id)) continue;
           // 一条 duty 一个 try: hub.append 遇损坏 room 的 state() 会直接抛, 一条坏的不饿死后面的。

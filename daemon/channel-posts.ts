@@ -18,7 +18,13 @@ import { sleep } from "../shared/std.js";
 import { chatNameOf } from "./chat-name.js";
 import { parseTopicRoomId, topicRoomId } from "../shared/topic-room.js";
 
-export interface ChannelPostRef { channel: string; post: string }
+export interface ChannelPostRef {
+  channel: string;
+  post: string;
+  /** 配对落定时该 base 上已有一个配对超时误生的 wecom-group 引导房 (不是存量帖子 room):
+   *  残留的 room 不再被 topicRoomOf 当作存量帖子 room 落行。 */
+  ghost?: true;
+}
 
 const stores = new Map<string, JsonMap<ChannelPostRef | string>>();
 const storeOf = (cfg: Config): JsonMap<ChannelPostRef | string> => {
@@ -34,7 +40,7 @@ const storeOf = (cfg: Config): JsonMap<ChannelPostRef | string> => {
 const refOf = (v: ChannelPostRef | string | undefined): ChannelPostRef | undefined => {
   // 旧格式只有频道, 根帖 id 无从得知 (留空) —— 出站评论要它, 下一次配对自愈。
   if (typeof v === "string") return v ? { channel: v, post: "" } : undefined;
-  if (v && typeof v.channel === "string" && v.channel) return { channel: v.channel, post: typeof v.post === "string" ? v.post : "" };
+  if (v && typeof v.channel === "string" && v.channel) return { channel: v.channel, post: typeof v.post === "string" ? v.post : "", ...(v.ghost ? { ghost: true as const } : {}) };
   return undefined;
 };
 
@@ -60,12 +66,12 @@ export const channelOf = (cfg: Config, base: string): string => {
 /** 该频道里某个裸 post_id 在**旧口径**下配过对的帖子 base (chat:opk…); 没有 = undefined。 */
 export const postBaseOf = (cfg: Config, topicId: string, postId: string): string | undefined =>
   Object.keys(storeOf(cfg).all())
-    .find((b) => { const r = refOf(storeOf(cfg).get(b)); return r?.channel === topicId && !!r.post && r.post === postId; });
+    .find((b) => { const r = refOf(storeOf(cfg).get(b)); return !r?.ghost && r?.channel === topicId && !!r.post && r.post === postId; });
 
 /** 该频道已配对的旧帖子 base (chat:opk…, 不含频道键自己 —— 它由 learnChannel 记进来, 根帖 id 为空)。 */
 export const postsOfChannel = (cfg: Config, topicId: string): string[] =>
   Object.keys(storeOf(cfg).all())
-    .filter((b) => { const r = refOf(storeOf(cfg).get(b)); return r?.channel === topicId && !!r.post; });
+    .filter((b) => { const r = refOf(storeOf(cfg).get(b)); return !r?.ghost && r?.channel === topicId && !!r.post; });
 
 /** 记一个频道为已知频道 (映射里 chat:<topic_id> → {channel, post:""}): 未绑定、还没有帖子配对过的频道
  *  也要认得出 —— 引导 / 绑定落 wrc.channel.steward 都要先认出「这是一个频道」。幂等。
@@ -87,6 +93,15 @@ export const learnChannelPost = (cfg: Config, base: string, topicId: string, pos
   const next: ChannelPostRef = { channel: topicId, post: postId };
   if (cur && cur.channel === next.channel && cur.post === next.post) return false;
   storeOf(cfg).set(base, next);
+  return true;
+};
+
+/** 把一个刚配对的旧帖子 base 标成「配对前已误生过 wecom-group 引导房」: 之后它不再当存量帖子 room 落行
+ *  (topicRoomOf 走新口径 topic:<T>/<P>), 同样的配对再来不会把标记抹掉。 */
+export const markChannelPostGhost = (cfg: Config, base: string): boolean => {
+  const cur = postRefOf(cfg, base);
+  if (!cur?.post || cur.ghost) return false;
+  storeOf(cfg).set(base, { channel: cur.channel, post: cur.post, ghost: true });
   return true;
 };
 

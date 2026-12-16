@@ -613,6 +613,8 @@ export interface InboundOpts {
   /** 频道原生 @ 帧 (base = 帖子自己的 chat:opk…, 已配上频道): 这个帖子的 topic room id (不开 room);
    *  没配上 = undefined。频道引导用它决定引导化身入座哪个 room。 */
   channelRoom?: (base: string) => string | undefined;
+  /** 原生帧等 topic_at_bot 配对的上限 (ms); 缺省 2000, 测试注入短值。 */
+  channelPairWaitMs?: number;
 }
 
 export type GuideInbound = NonNullable<InboundOpts["guideInbound"]>;
@@ -1174,8 +1176,8 @@ export const installInboundRouter = (
   // 频道 (人 2026-11-17 拍板: 整个频道一个管家, 每个帖子复用): 原生帧的 base 是帖子群, 先等它与
   // 同句 topic_at_bot 配上对拿到频道键 (原生帧可能先到), 再把散落的帖子级绑定收口成频道一条。
   const settleChannelPost = async (base: string): Promise<void> => {
-    const topicId = channelOfPost(cfg, base) || await awaitChannelOfPost(cfg, base, CHANNEL_PAIR_WAIT_MS);
-    if (!topicId) { log.info({ base }, "channel post: 未配上频道 (没有同句 topic_at_bot), 按普通群判"); return; }
+    const topicId = channelOfPost(cfg, base) || await awaitChannelOfPost(cfg, base, opts.channelPairWaitMs ?? CHANNEL_PAIR_WAIT_MS);
+    if (!topicId) { log.info({ base }, "channel post: 未配上频道 (没有同句 topic_at_bot), 不是普通群 — 丢弃不引导"); return; }
     const { r } = guardCharter(() => settleChannelSteward(cfg, wizardStore(), sourcePath, base),
       (s) => (s ? { what: "频道 " + s.topicId + " 的管家收口为 " + s.name + " (清掉帖子级绑定 " + s.cleared.join(", ") + ")", byHuman: false } : undefined));
     if (r) log.info({ base, ...r }, "channel post: steward settled at channel level");
@@ -1203,6 +1205,10 @@ export const installInboundRouter = (
       // 住人说话的那个帖子 room (guideRoom) —— 频道自己没有 room (2026-11-27)。
       const topicId = channelOfPost(cfg, base);
       if (topicId) { guideRoom = opts.channelRoom?.(base) ?? ""; base = "chat:" + topicId; }
+      // 帖子专属群 (chat:opk…) 的原生帧配对超时: 绝不按普通群走引导/onboarding —— 那会在 chat:opk…
+      // 误生一个 wecom-group 幽灵房 (同一句的 topic_at_bot 事件会正常落它自己的 topic room)。
+      // 丢弃这一帧 (事件路径是兜底/正路)。
+      if (!topicId) return true;
     }
     const store = wizardStore();
     if (!needsOnboarding(cfg, store, base)) {

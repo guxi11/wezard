@@ -30,6 +30,8 @@ export interface StaleGcDeps {
   planActive: (planId: string) => boolean;
   /** 处理人此刻正忙 (跑着这一轮 / 停在审批卡): 默认跳过, 不关一个正在被干的活。 */
   isBusy?: (uid: string) => Promise<boolean> | boolean;
+  /** 引导化身 / 未绑定幽灵房: 它的账不走 GC (收了会唤醒引导重问)。缺省 = 不豁免。 */
+  quietWizard?: (uid: string, room: string) => boolean;
 }
 
 export interface StaleGcItem { room: string; msg: string; holder: string; asker: string; kind: string; idleMin: number; reason: string }
@@ -89,6 +91,7 @@ export const createStaleGc = (p: StaleGcDeps): { run: (o?: StaleGcOpts) => Promi
         openChild: buildOpenChildDuties(all, known),
         closedDone: buildClosedDone(all),
         planActive: p.planActive,
+        ...(p.quietWizard ? { quietWizard: p.quietWizard } : {}),
       };
       const th = { minIdleMs: c.minIdleMin * 60_000, humanWaitMs: c.humanWaitMin * 60_000 };
       const hits = states.flatMap(([room, s]) => staleDutyDue(s, now, th, ctx).map((h) => ({ room, s, ...h })));

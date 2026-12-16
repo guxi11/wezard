@@ -99,12 +99,12 @@ const seen = (s: S, who: Who, seq: number): void => { applyOp(s, { op: "seen", a
   assert.deepEqual(lv(119 * MIN), [], "不到 groupMs");
   assert.deepEqual(lv(120 * MIN), ["group:1"], "第 1 次: groupMs");
   daemonRow(s, groupSysOf(Hu.id), 120 * MIN, ask.id);
-  assert.deepEqual(lv(239 * MIN), [], "第 2 次间隔 = 120×2");
-  assert.deepEqual(lv(240 * MIN), ["group:2"], "第 2 次: backoff 翻倍");
-  daemonRow(s, groupSysOf(Hu.id), 240 * MIN, ask.id);
-  assert.deepEqual(lv(479 * MIN), [], "第 3 次间隔 = 120×4");
-  assert.deepEqual(lv(480 * MIN), ["group:3:final"], "第 3 次 = humanMaxReminds 缺省 3, 标 final");
-  daemonRow(s, groupSysOf(Hu.id), 480 * MIN, ask.id);
+  assert.deepEqual(lv(359 * MIN), [], "第 2 次按距上一条提醒行计时: 120 + 120×2 = 360");
+  assert.deepEqual(lv(360 * MIN), ["group:2"], "第 2 次: backoff 翻倍 (距第 1 条提醒 240 分钟)");
+  daemonRow(s, groupSysOf(Hu.id), 360 * MIN, ask.id);
+  assert.deepEqual(lv(839 * MIN), [], "第 3 次: 360 + 120×4 = 840");
+  assert.deepEqual(lv(840 * MIN), ["group:3:final"], "第 3 次 = humanMaxReminds 缺省 3, 标 final");
+  daemonRow(s, groupSysOf(Hu.id), 840 * MIN, ask.id);
   assert.deepEqual(lv(9999 * MIN), [], "到上限后不再提醒 (也不刷屏)");
   // 上限可配: 0 = 不设上限; 1 = 只提醒一次; backoff 1 = 间隔不退避
   assert.deepEqual(lv(9999 * MIN, { ...O, humanMaxReminds: 0 }), ["group:4"], "0 = 不设上限 (120×2³)");
@@ -124,7 +124,17 @@ const seen = (s: S, who: Who, seq: number): void => { applyOp(s, { op: "seen", a
   const ask4 = say(s4, { author: A, kind: "ask", to: [Hu], text: "确认一下" }, { now: 0 });
   const lv4 = (now: number) => overdueDue(s4, now, O).filter((h) => h.duty.msg === ask4.id).map((h) => h.level + ":" + h.reminds);
   daemonRow(s4, groupSysOf(Hu.id), 120 * MIN, ask4.id);
-  assert.deepEqual(lv4(240 * MIN), ["group:2"]);
+  assert.deepEqual(lv4(359 * MIN), []);
+  assert.deepEqual(lv4(360 * MIN), ["group:2"]);
+  // 久无活动不会一轮扫描连发多条: 4 天后第 1 条落盘, 下一轮 (一分钟后) 还没到退避间隔
+  const s5 = mkRoom("adhoc:hu5", [A, Hu]);
+  const ask5 = say(s5, { author: A, kind: "ask", to: [Hu], text: "几个月前的" }, { now: 0 });
+  const lv5 = (now: number) => overdueDue(s5, now, O).filter((h) => h.duty.msg === ask5.id).map((h) => h.level + ":" + h.reminds);
+  assert.deepEqual(lv5(4 * 1440 * MIN), ["group:1"], "4 天无活动: 第 1 条");
+  daemonRow(s5, groupSysOf(Hu.id), 4 * 1440 * MIN, ask5.id);
+  assert.deepEqual(lv5(4 * 1440 * MIN + 2 * MIN), [], "下一轮不退避就不连发");
+  assert.deepEqual(lv5(4 * 1440 * MIN + 239 * MIN), [], "还没到 120×2");
+  assert.deepEqual(lv5(4 * 1440 * MIN + 240 * MIN), ["group:2"], "按距上一条提醒行计时");
   say(s4, { author: A, kind: "say", re: [ask4.id], text: "补充一句" }, { now: 300 * MIN });
   assert.deepEqual(lv4(419 * MIN), [], "活动后重新计时");
   assert.deepEqual(lv4(420 * MIN), ["group:1"], "计数清零, 又从第 1 次起算");
@@ -592,14 +602,14 @@ const prog = (s: S, ask: MsgRow, at: number): void => { say(s, { author: B, kind
   assert.match(rows()[0]!.text, /第 1 次提醒/);
   assert.deepEqual(rows()[0]!.wake, [], "不唤醒谁");
   assert.equal(homeRows().length, 1, "非绑定 room 转 home 群");
-  clock = at0 + 240 * MIN;
+  clock = at0 + 361 * MIN;
   await sc.scan();
-  assert.equal(rows().length, 2, "第 2 次 (间隔翻倍)");
+  assert.equal(rows().length, 2, "第 2 次 (距第 1 条 120×2 分钟)");
   assert.match(rows()[1]!.text, /第 2 次提醒/);
-  clock = at0 + 479 * MIN;
+  clock = at0 + 840 * MIN;
   await sc.scan();
-  assert.equal(rows().length, 2, "第 3 次还没到 (120×4)");
-  clock = at0 + 480 * MIN;
+  assert.equal(rows().length, 2, "第 3 次还没到 (361 + 120×4 = 841)");
+  clock = at0 + 841 * MIN;
   await sc.scan();
   assert.equal(rows().length, 3, "第 3 次 = 缺省上限");
   assert.match(rows()[2]!.text, /这是最后一次提醒/);

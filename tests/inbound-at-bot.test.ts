@@ -9,6 +9,7 @@ import pino from "pino";
 import { ConfigSchema } from "../shared/config.js";
 import { applyOp } from "../shared/room.js";
 import { atBot, installInboundRouter } from "../daemon/inbound.js";
+import { learnChannelPost } from "../daemon/channel-posts.js";
 import { bindWizardStore, loadWizardStore } from "../daemon/wizard.js";
 import { H, room as mkRoom, say, uid, W } from "./room-fixture.js";
 
@@ -30,10 +31,12 @@ const ROOT = mkdtempSync(join(tmpdir(), "inbound-at-bot-"));
 const cfg = ConfigSchema.parse({
   bot: { botId: "test", secret: "test" },
   daemon: { stateDir: join(ROOT, "state") },
-  wrc: { allowFrom: ["user:tester"], channel: { history: { enabled: false } } },
+  wrc: { allowFrom: ["user:tester"], channel: { history: { enabled: false }, steward: { topicG: "fix" } } },
   chatPolicy: { "chat:G": { steward: "fix" } },
   defaultChat: "user:home",
 });
+// 频道原生帧的 chatid 是帖子专属群 (chat:opk…): 配上频道映射且频道已绑才进主路 (配对超时会被丢弃, 不走引导)。
+learnChannelPost(cfg, "chat:G", "topicG", "p1");
 const store = bindWizardStore(loadWizardStore(join(ROOT, "wizards.json")));
 store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局管家", kind: "global-steward", bornAt: 1 });
 store.upsert("chat:G#fix", { identity: "chat:G#fix", name: "fix", description: "工人", bornAt: 2 });
@@ -49,7 +52,7 @@ const bridge = {
   killPane: async () => ({ ok: true }), submitPane: async () => ({ ok: true }),
 };
 const client = { on: (e: string, h: (f: unknown) => Promise<void>) => handlers.set(e, h), replyStream: async () => ({}) };
-installInboundRouter(client as never, cfg, pino({ level: "silent" }), bridge as never, join(ROOT, "unused.jsonc"), (() => {}) as never);
+installInboundRouter(client as never, cfg, pino({ level: "silent" }), bridge as never, join(ROOT, "unused.jsonc"), (<T>(write: () => T) => ({ r: write(), note: Promise.resolve("") })) as never);
 const text = handlers.get("message.text")!;
 await text({ headers: {}, body: group({ compat_info: { source: "channel" }, text: { content: "分析一下" } }) });
 await text({ headers: {}, body: group({ text: { content: "@wezard 看下" } }) });

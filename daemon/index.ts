@@ -37,7 +37,8 @@ import { newStewardSpec } from "./steward-model.js";
 import { installInboundRouter, type GuideInbound, type InboundOpts } from "./inbound.js";
 import { installChannelTransport, installChannelEvents, rawReplyStream, readChannel, isTopicChat, channelOutboundOf, sendTopicPost, sendTopicPostRaw, sendTopicReply, sendTopicReplyOrPost, type ChannelHuman, type TopicMedia } from "./channel.js";
 import { channelNewPost, createSelfPostLog, newPostSeatOps, newPostTopicOfRef } from "./channel-newpost.js";
-import { channelNameOf, channelNameOfBase, channelOf, channelRefOf, knownChannels, learnChannel, postRefOf, postsOfChannel, topicRoomOf, topicRoomsOf } from "./channel-posts.js";
+import { channelNameOf, channelNameOfBase, channelOf, channelRefOf, knownChannels, learnChannel, markChannelPostGhost, postRefOf, postsOfChannel, topicRoomOf, topicRoomsOf } from "./channel-posts.js";
+import { healGhostRoom } from "./ghost-room.js";
 import { isTopicRoomId, parseTopicRoomId, parseTopicRoomIdWith, topicRoomLabel } from "../shared/topic-room.js";
 import { channelKeyOf, channelMonitorLeaveOps, channelMonitorWanted, channelGuideJoinOps, hostJoinOps, planChannelGuideTurn, topicRoomBirthOps, type ChannelGuideTurn } from "./channel-onboarding.js";
 import { rebindChannel } from "./channel-rebind.js";
@@ -228,6 +229,8 @@ const main = async (): Promise<void> => {
   // (docs/evolve/channel-topic-rooms.md §3.1)。频道自己没有 room, 「首次见到」只记已知频道名单 (channel.ts)。
   let channelIngest: ((e: ChannelHuman) => void) | undefined;
   let channelRoomFor: ((topicId: string, postId: string, opk?: string) => string) | undefined;
+  /** 频道帖子配对落定后的自愈口子 (room 块里回填; 清理配对超时误生的引导幽灵房)。 */
+  let channelPairedHook: ((opk: string, topicId: string, postId: string) => void) | undefined;
   /** 自己刚发的新帖 post_id (最近 N 个): channel.ts 的 topic_event 命中就不当人话落行 (!asker 之外的双保险)。 */
   const selfPosts = createSelfPostLog();
   /** 入站源解析 (§4.1): 群源已绑 / 频道帖子 (原生 @ 帧) 这句话落哪本账、谁是接待人。恒等路径 = undefined。 */
@@ -471,6 +474,7 @@ const main = async (): Promise<void> => {
   // 频道（topic）事件层：接在 inbound 之后，让频道消息复用同一套 gate / route / mirror。
   installChannelEvents(ws.client, cfg, log.child({ mod: "channel" }), {
     selfPost: (p) => selfPosts.has(p),
+    paired: (opk, topicId, postId) => channelPairedHook?.(opk, topicId, postId),
     ingest: (e) => (channelIngest ? channelIngest(e) : log.warn({ room: e.room, msgid: e.msgid }, "channel: room wiring not ready, 人话没落账本")),
     roomFor: (t, p, opk) => (channelRoomFor ? channelRoomFor(t, p, opk) : topicRoomOf({ cfg, topic: t, post: p, ...(opk ? { opk } : {}), roomOfSource: () => undefined, roomExists: () => false })),
   });
@@ -1405,6 +1409,13 @@ const main = async (): Promise<void> => {
       w.kind === "wizard" ? "." + (roomWizardOf(w.id)?.name ?? w.id)
         : w.kind === "human" ? w.id
         : (extNameOf(w) ? extLabel(extNameOf(w)!) : "wezard");
+    /** 引导化身, 或未绑定群 / 幽灵房里的成员: 不逾期催、不走 stale-gc、不收账 ——
+     *  收了 / 催了只会把引导唤起再把同一个问题问人一遍 (24h 循环)。 */
+    const quietWizard = (uid: string, room: string): boolean => {
+      if (isGuideManifestation(wizards.byUid(uid))) return true;
+      const s = roomState(room);
+      return !!s && roomKindOf(s) === "wecom-group" && needsOnboarding(cfg, wizards, room);
+    };
     const roomLabel = (room: string): string => {
       // host 起的名字是显式别名, 优先于聊天名与成员拼名 (对 dm 也生效; 只影响显示, 寻址仍只认 id)。
       const s = roomState(room);
@@ -2702,6 +2713,23 @@ const main = async (): Promise<void> => {
       roomOfSource: (src) => roomStore.roomOfSource(src), roomExists: (r) => !!roomState(r),
       roomKind: (r) => { const s = roomState(r); return s ? roomKindOf(s) : undefined; },
     });
+    /** 配对落定 → 收掉配对超时误生的引导幽灵房 (chat:<opk…> kind=wecom-group)。不做存量扫描。 */
+    channelPairedHook = (opk) => {
+      try {
+        healGhostRoom(opk, {
+          roomOf: roomState, roomOfSource: (src) => roomStore.roomOfSource(src), roomKindOf,
+          guideOf: (base) => guideOf(wizards, base),
+          guideUidOf: (target) => wizards.get(target)?.uid,
+          write: (room, ops) => { hub.write(room, ops); },
+          append: (room, d, extra, o) => hub.append(room, d, extra, o),
+          markGhostPair: (base) => { markChannelPostGhost(cfg, base); },
+          finishOnboarding: (base) => { onboarding.finish(base); },
+          reapGuide: (target) => { void m.killPane(target).catch(() => undefined).then(() => { wizardStore()?.drop(target); }); },
+          now: () => Date.now(),
+          log: (info, msg) => roomLog.info(info, msg),
+        });
+      } catch (e) { roomLog.warn({ base: opk, err: errText(e) }, "channel: 误生引导房自愈失败 (忽略)"); }
+    };
     /** 频道引导期: 引导化身入座人说话的 topic room 并接住这条人话 (人话落那个 room, 一个频道一条引导可同时
      *  住多个 topic room)。与群引导的 guideTakeover 同形, 只是没有企微占位气泡 (topic room 的出站是评论)。 */
     const takeChannelGuide = (turn: ChannelGuideTurn): { ok: boolean; reason?: string } => {
@@ -3007,6 +3035,7 @@ const main = async (): Promise<void> => {
       // plan store 不健康时 fail closed: 当作还活着 (不收属于未知 plan 的账)。
       planActive: (id) => { try { const pl = plans.get(id); return !!pl && (pl.state === "active" || pl.state === "paused"); } catch { return true; } },
       isBusy: async (uid) => { const rec = roomWizardOf(uid); return rec ? await m.isBusy(rec.target) : false; },
+      quietWizard,
     });
     http.register("POST /rooms/stale-gc", guarded(async (req, res) => {
       const b = ((await readBody(req)) ?? {}) as { dryRun?: unknown; ids?: unknown; maxPerRun?: unknown; includeBusy?: unknown; minIdleMin?: unknown; humanWaitMin?: unknown };
@@ -3112,6 +3141,7 @@ const main = async (): Promise<void> => {
       },
       // 处理人 / 提问者都没有 home 群时, dm / adhoc 的逾期升级回落默认聊天 (否则人永远看不见)。
       defaultChat: () => cfg.defaultChat,
+      quietWizard,
     });
     const overdueScan = (): void => {
       bg.track("room-overdue", () => overdue.scan()).catch((e) => roomLog.warn({ err: (e as Error).message }, "overdue: 扫描失败"));

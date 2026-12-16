@@ -7,8 +7,9 @@
 // (holder 的 seen 游标越过那条 trigger) —— 否则处理人在跑长 turn、提醒还没投递, 群里就先说「没有动静」了。
 // 无主的 duty (holder 已不是成员 / 名册上查无此人) 直接跳过: 它归 watchdog 的 canceled 路径收尾。
 // 人名下的 duty (wizard 的 need / 点名人的 ask) 叫不醒人: 不发 remind, 到 groupMs 在群里让人看见一行, 之后按
-// `backoff` 把间隔翻倍 (groupMs, groupMs×backoff, groupMs×backoff² …) 再提醒, 最多 `humanMaxReminds` 次
-// (缺省 3, 0 = 不设上限), 每行标「第 k 次」; 只落 system 行, 不带 to、不唤醒谁。
+// `backoff` 把间隔翻倍 (groupMs, groupMs×backoff, groupMs×backoff² …) 再提醒, 每次的间隔按距**上一条提醒行**
+// 计时 (久无活动不会几轮扫描内连发), 最多 `humanMaxReminds` 次 (缺省 3, 0 = 不设上限), 每行标「第 k 次」;
+// 只落 system 行, 不带 to、不唤醒谁。
 // 计数按「自最后一次活动以来已落了几行」算, 人自己 / 提问者的一句新话 (lastActivity 前移) 就把它清零 ——
 // 不按「给过就不再给」判, 否则人不说话就永远只提醒一次。
 // 提问的 wizard 已不在 room 里就不催了。反过来, wizard 名下那条若它最后一句是 need、而它那句 need
@@ -36,6 +37,8 @@ export interface OverdueThresholds { remindMs: number; groupMs: number; backoff?
  *  zombie = 空闲超过 zombieMs 的 wizard duty 的僵尸升级行 (level=group, 独立 sys, 按 zombieMs 重复);
  *  level=close 时 final 恒 true (提醒用尽、宽限也过完, 该收账了)。 */
 export interface OverdueHit { duty: Duty; holder: Who; level: OverdueLevel; idleMs: number; exhausted?: boolean; final?: boolean; reminds?: number; parked?: boolean; zombie?: boolean }
+/** 不该被自动催 / 自动收账的 wizard (引导化身, 或未绑定群 / 误生幽灵房里的成员): 催它只会让它把同一个问题再问一遍。 */
+export type QuietWizard = (uid: string, room: string) => boolean;
 
 /** 提醒 / Stop hook 共用的「该写哪个 status」口径: progress 只给新事实, 等别人就 need 点名, 做完 done —— 不再有「还在做就报一句」。 */
 export const STATUS_GUIDE =
@@ -164,7 +167,7 @@ const zombieDue = (s: RoomState, d: Duty, holder: Who, now: number, idleMs: numb
 export const overdueDue = (
   s: RoomState, now: number, o: OverdueThresholds, known: (uid: string) => boolean = () => true,
   descendantActivity: DescendantActivity = () => 0, openChild: OpenChildDuties = () => false,
-  closedDone: (msg: string) => boolean = () => true,
+  closedDone: (msg: string) => boolean = () => true, quietWizard: QuietWizard = () => false,
 ): OverdueHit[] =>
   openDuties(s).flatMap((duty): OverdueHit[] => {
     const holder = holderOf(s, duty);
@@ -172,16 +175,20 @@ export const overdueDue = (
     if (duty.kind === "join-req" || !holder || (holder.kind !== "human" && !s.members.has(whoKey(holder)))) return [];
     if (holder.kind === "human") {
       if (duty.asker.kind === "wizard" && !s.members.has(whoKey(duty.asker))) return [];
+      // 引导化身开的账: 可以催人, 但到顶不收账 —— 收了会唤醒引导重问, 24h 循环。
+      const quietAsk = duty.asker.kind === "wizard" && quietWizard(duty.asker.id, s.id);
       const last = lastActivity(s, duty, holder, descendantActivity);
       // 人名下可重复: 第 k 次 (k ≥ 1) 的间隔 = groupMs × backoff^(k-1); 计数按「自 last 起已落了几行」,
       // 人 / 提问者的一句新话把 last 前移即清零。到达 humanMaxReminds 后不再落 (0 = 不设上限)。
-      const given = groupRowsTo(s, duty, holder, last).length;
+      const rows = groupRowsTo(s, duty, holder, last);
+      const given = rows.length;
       const max = o.humanMaxReminds ?? DEFAULT_HUMAN_MAX_REMINDS;
       // 提醒到顶了: 人一直不说话, 这条账不能永远开着 (它是「问了一个不理的人」的典型卡死路径)。
       // 最后一行之后再过 humanCloseMs 仍没有任何新活动 → 收账 (level=close): daemon 写 canceled,
       // 唤醒提问的 wizard 让它重新决策 (改派 / 换人问 / 自己做完)。0 = 不自动收, 保持旧行为。
       if (max > 0 && given >= max) {
-        const lastRow = groupRowsTo(s, duty, holder, last).at(-1);
+        if (quietAsk) return [];
+        const lastRow = rows.at(-1);
         const closeAfter = o.humanCloseMs ?? 0;
         return closeAfter > 0 && lastRow && now - lastRow.at >= closeAfter
           ? [{ duty, holder, level: "close", idleMs: now - last, final: true, reminds: given }] : [];
@@ -189,10 +196,14 @@ export const overdueDue = (
       if (o.groupMs <= 0) return [];
       const factor = Math.max(1, o.backoff ?? DEFAULT_BACKOFF);
       const nextMs = o.groupMs * Math.pow(factor, Math.min(given, 10));
-      return now - last >= nextMs
+      // 退避按「距上一条提醒行」计时 (第 1 条仍按距最后一次活动): 久无活动时不会几轮扫描内连发好几条。
+      const sinceLast = rows.at(-1)?.at ?? last;
+      return now - sinceLast >= nextMs
         ? [{ duty, holder, level: "group", idleMs: now - last, reminds: given + 1, ...(max > 0 && given + 1 >= max ? { final: true } : {}) }] : [];
     }
     if (holder.kind !== "wizard" || !known(holder.id)) return [];
+    // 引导化身 / 未绑定幽灵房: 不催 (催它只会把同一个问题再问一遍)。
+    if (quietWizard(holder.id, s.id) || (duty.asker.kind === "wizard" && quietWizard(duty.asker.id, s.id))) return [];
     // 下游还开着: 先催下游 (它自己也在这一轮被逐条判定), 上游两级都不催。
     if (openChild(duty.msg)) return [];
     const last = lastActivity(s, duty, holder, descendantActivity);

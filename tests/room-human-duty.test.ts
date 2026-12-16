@@ -201,8 +201,8 @@ const heldBy = (s: ReturnType<typeof room>, w: Who) => dutiesHeldBy(s, w);
   assert.deepEqual(tag(125 * MIN, () => false), ["human:T1:group"], "人不看名册");
   // 去重 / 重复: 按「上次提醒 + 已提醒次数」判 —— 首行后按 backoff 翻倍再提醒, 到 humanMaxReminds (3) 才停
   applyOp(s, { op: "msg", at: 126 * MIN, room: s.id, id: "g1", seq: s.seq + 1, author: DAEMON, ord: 0, speak: "daemon", kind: "system", text: "t", re: [n.id], wake: [], origin: "daemon", sys: groupSysOf("T1") });
-  assert.deepEqual(tag(244 * MIN), [], "第 2 次还没到 (last=5, 间隔 120×2), B 仍不计");
-  assert.deepEqual(tag(245 * MIN), ["human:T1:group"], "到退避间隔 → 再提醒一次");
+  assert.deepEqual(tag(365 * MIN), [], "第 2 次还没到 (上一条提醒在 126, 间隔 120×2 → 366)");
+  assert.deepEqual(tag(366 * MIN), ["human:T1:group"], "到退避间隔 → 再提醒一次");
   // 人答了: 人名下关掉, B 那条重新计时 (人话是它的收话人, 又开了一条 human duty 给 B)
   say(s, { author: T1, kind: "say", origin: "inbound", text: "main" }, { now: 200 * MIN });
   const after = tag(200 * MIN + 61 * MIN);

@@ -24,6 +24,7 @@ const cfg = ConfigSchema.parse({
 });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ingested: ChannelHuman[] = [];
+const pairedCalls: Array<[string, string, string]> = [];
 const client = {
   wsManager: { handleFrame: (_f: unknown) => {} },
   reply: async (_h: unknown, body: { post_id_list?: string[] }) => ({ body: { post_list: [{ post_id: body.post_id_list?.[0], content: "@wezard hi" }] } }),
@@ -31,6 +32,7 @@ const client = {
 installChannelEvents(client as never, cfg, log, {
   nativeWaitMs: 400,
   ingest: (e) => ingested.push(e),
+  paired: (opk, topicId, postId) => pairedCalls.push([opk, topicId, postId]),
 });
 const atBot = (postId: string, asker = "tester", msgid = "m-" + postId) => client.wsManager.handleFrame({
   cmd: "aibot_topic_event_callback",
@@ -44,6 +46,7 @@ await sleep(700);
 assert.deepEqual(ingested, [], "原生帧先到: 桥不落第二行人话");
 assert.equal(channelOfPost(cfg, "chat:opkA"), "topicT");
 assert.equal(postRefOf(cfg, "chat:opkA")?.post, "p1");
+assert.deepEqual(pairedCalls, [["chat:opkA", "topicT", "p1"]], "配对落定触发 paired 自愈口子 (opk, topic, post)");
 
 // ② 事件先到, 原生帧 200ms 后到 (实测 0.3–0.8s) → 桥不落行。
 atBot("p2");

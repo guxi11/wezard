@@ -589,6 +589,8 @@ export interface ChannelFacts {
   roomFor?: (topicId: string, postId: string, opk?: string) => string;
   /** 这个 post_id 是机器人自己刚发的新帖 (channelNewPost 记的最近自发集合): 它的 topic_event 不当人话落行。 */
   selfPost?: (postId: string) => boolean;
+  /** 原生帧刚与 topic_at_bot 配上了对 (新学到映射): 配对落定后的自愈口子 (清理误生的引导幽灵房)。 */
+  paired?: (opk: string, topicId: string, postId: string) => void;
 }
 
 export const installChannelEvents = (client: WSClient, cfg: Config, log: Logger, facts?: ChannelFacts): void => {
@@ -688,7 +690,10 @@ export const installChannelEvents = (client: WSClient, cfg: Config, log: Logger,
       if (native) {
         // 原生帧已把这句话投给帖子会话 (= 帖子 room 的那条人话); 桥只记账。
         // 配上的这一对就是「帖子 → 频道」的唯一判据 (原生帧里没有频道标识)。
-        if (learnChannelPost(cfg, native, topicId, postId)) log.info({ topicId, post: native }, "channel post learned");
+        if (learnChannelPost(cfg, native, topicId, postId)) {
+          log.info({ topicId, post: native }, "channel post learned");
+          try { facts?.paired?.(native, topicId, postId); } catch (e) { log.warn({ err: (e as Error).message, post: native }, "channel paired hook failed"); }
+        }
         log.info({ topicId, postId, msgid, nativeChat: native }, "channel at_bot: carried by native frame, bridge skip");
         // 人明确 @ 了本机器人 —— 即便这句话不走 ingest, 也要解除本帖闩锁 (否则之后的普通消息继续被丢)。
         latchOf(roomFor(topicId, postId), false);

@@ -13,7 +13,7 @@ import { ConfigSchema } from "../shared/config.js";
 import { isTopicRoomId, parseTopicRoomId, topicRoomId, topicRoomLabel } from "../shared/topic-room.js";
 import { planOutbound, type MsgRow } from "../shared/room.js";
 import {
-  channelOf, channelRefOf, knownChannels, learnChannel, learnChannelPost, postRefOf, topicRoomOf, topicRoomsOf,
+  channelOf, channelRefOf, knownChannels, learnChannel, learnChannelPost, markChannelPostGhost, postBaseOf, postRefOf, topicRoomOf, topicRoomsOf,
 } from "../daemon/channel-posts.js";
 import { channelOutboundOf, installChannelEvents, type ChannelHuman } from "../daemon/channel.js";
 
@@ -78,6 +78,15 @@ assert.equal(resolve({ opk: "chat:opkTp", post: "pTp", ...withRooms("chat:opkTp"
 learnChannelPost(cfg, "chat:opkLeg", "T1", "pLeg");
 assert.equal(resolve({ opk: "chat:opkLeg", post: "pLeg", ...withRooms("chat:opkLeg") }), "chat:opkLeg", "M1: 存量帖子 room 账本里 kind 是 wecom-group, 但配对表里就是这个帖子 → 照认 (不拆存量对话)");
 assert.equal(resolve({ post: "pLeg", ...withRooms("chat:opkLeg") }), "chat:opkLeg", "M1: 事件路径 (无 opk) 反查同理");
+// 配对前已误生过 wecom-group 引导房: 配对落定后标 ghost → 残留 room 不再当存量帖子 room, 走新口径 topic:<T>/<P>。
+learnChannelPost(cfg, "chat:opkGhost", "T1", "pGhost");
+assert.equal(resolve({ opk: "chat:opkGhost", post: "pGhost", ...withRooms("chat:opkGhost") }), "chat:opkGhost", "标 ghost 前仍按配对表认 (对照)");
+markChannelPostGhost(cfg, "chat:opkGhost");
+assert.equal(resolve({ opk: "chat:opkGhost", post: "pGhost", ...withRooms("chat:opkGhost") }), "topic:T1/pGhost", "幽灵房标 ghost 后: 原生帧落新口径");
+assert.equal(resolve({ post: "pGhost", ...withRooms("chat:opkGhost") }), "topic:T1/pGhost", "事件路径反查也跳过幽灵房");
+assert.equal(postBaseOf(cfg, "T1", "pGhost"), undefined, "postBaseOf 不把幽灵标当作存量帖子 base");
+assert.equal(channelOf(cfg, "chat:opkGhost"), "T1", "频道归属照常认 (原生帧还要配到频道)");
+assert.equal(markChannelPostGhost(cfg, "chat:opkGhost"), false, "重复标 ghost = 幂等");
 assert.equal(resolve({ opk: "chat:opkLeg", post: "pLeg", ...withRooms("topic:T1/pLeg", "chat:opkLeg") }), "topic:T1/pLeg", "M1: 已存在的 topic room 连配过对的旧 room 也不让位");
 assert.equal(resolve({ opk: "chat:opkM", post: "pM", roomOfSource: (s) => (s === "chat:opkM" ? "chat:wrX" : undefined), ...withRooms("topic:T1/pM") }), "chat:wrX", "M1: bind 仍然最高优先");
 

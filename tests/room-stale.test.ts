@@ -81,10 +81,37 @@ const addSys = (s: ReturnType<typeof room>, at: number, sys: string, re: string[
   const o = { remindMs: 60 * MIN, groupMs: 120 * MIN, humanMaxReminds: 2, humanCloseMs: 60 * MIN };
   const levels = (now: number) => overdueDue(s, now, o).filter((x) => x.holder.kind === "human" && x.duty.msg === n.id).map((x) => x.level);
   const r1 = addSys(s, n.at + 121 * MIN, groupSysOf(T.id), [n.id]); // 第 1 次
-  assert.deepEqual(levels(r1.at + 121 * MIN), ["group"], "还在提醒次数内");
-  const r2 = addSys(s, r1.at + 241 * MIN, groupSysOf(T.id), [n.id]); // 第 2 次 = 到顶
+  assert.deepEqual(levels(r1.at + 240 * MIN), ["group"], "还在提醒次数内 (距上一条提醒 120×2)");
+  const r2 = addSys(s, r1.at + 240 * MIN, groupSysOf(T.id), [n.id]); // 第 2 次 = 到顶
   assert.deepEqual(levels(r2.at + 59 * MIN), [], "到顶后先等宽限");
   assert.deepEqual(levels(r2.at + 61 * MIN), ["close"], "宽限过完 → close");
+}
+
+// ②b 引导 / 未绑定幽灵房: 引导开给人的 need 不收账 (不唤醒重问)、引导名下的账不催; stale-gc 也不动
+{
+  const G = W(uid(7));
+  const s = room("chat:opkGHOST", [G, T]);
+  const q = say(s, { author: T, kind: "say", origin: "inbound", text: "帮我看下" });
+  const n = say(s, { author: G, kind: "reply", status: "need", statusGiven: true, re: [q.id], text: "给个目录?" });
+  // 另一个 room: 引导名下 (host 槽位) 还有一条没人回的账 (不是 need, 不会抑制提醒)
+  const s2 = room("chat:opkGHOST2", [G, T]);
+  say(s2, { author: T, kind: "say", origin: "inbound", text: "再看一个" });
+  const o = { remindMs: 60 * MIN, groupMs: 120 * MIN, humanMaxReminds: 1, humanCloseMs: 60 * MIN };
+  const quiet = (u: string): boolean => u === G.id;
+  const r1 = addSys(s, n.at + 121 * MIN, groupSysOf(T.id), [n.id]); // 已到 humanMaxReminds
+  const at = r1.at + 61 * MIN;
+  assert.deepEqual(overdueDue(s, at, o, undefined, undefined, undefined, undefined, quiet).filter((h) => h.duty.msg === n.id), [],
+    "引导开给人的 need 到顶不收账 (收了会唤醒它重问)");
+  assert.deepEqual(overdueDue(s2, at, o, undefined, undefined, undefined, undefined, quiet).filter((h) => h.holder.kind === "wizard"), [],
+    "引导名下的账不催");
+  assert.ok(overdueDue(s, at, o).some((h) => h.duty.msg === n.id && h.level === "close"), "对照: 普通 wizard 的 need 照旧 close");
+  assert.ok(overdueDue(s2, at, o).some((h) => h.holder.kind === "wizard" && h.level === "remind"), "对照: 普通 wizard 照旧 remind");
+  // stale-gc: 涉及引导的账不收
+  const sgO = { minIdleMs: 24 * 60 * MIN, humanWaitMs: 24 * 60 * MIN };
+  const t = r1.at + 25 * 60 * MIN;
+  assert.ok(staleDutyDue(s, t, sgO, ctxOf([s])).some((x) => x.duty.msg === n.id), "对照: 普通账 stale-gc 会收 guide 开给人的 need");
+  assert.ok(!staleDutyDue(s, t, sgO, { ...ctxOf([s]), quietWizard: (u) => quiet(u) }).some((x) => x.duty.msg === n.id),
+    "引导 / 幽灵房: stale-gc 不收 (不触发唤醒重问)");
 }
 
 // ③ 停在审批卡: 逾期 ≥ groupMs 且还没落过 group 行才给一次; 已有 group 行不重复

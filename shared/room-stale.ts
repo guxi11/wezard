@@ -18,7 +18,7 @@
 //     由 B1 的 humanMaxReminds / humanCloseMs 收, 不该被 GC 抢先。
 // 没在这里做「holder 正忙」的判断: 那是 IO (探 pane), 由调用方过滤, 默认也跳过忙的 holder。
 import { afterSatisfied, holderOf, openDuties, sameWho, whoKey, type Duty, type RoomState, type Who } from "./room.js";
-import { ballElsewhere, dutyIdleMs, type DescendantActivity, type OpenChildDuties } from "./room-overdue.js";
+import { ballElsewhere, dutyIdleMs, type DescendantActivity, type OpenChildDuties, type QuietWizard } from "./room-overdue.js";
 
 export interface StaleGcThresholds { minIdleMs: number; humanWaitMs: number }
 
@@ -31,6 +31,8 @@ export interface StaleGcCtx {
   closedDone: (msg: string) => boolean;
   /** plan id → 这个 plan 还活着 (active / paused)。未知 = true (fail closed: 宁可少收)。 */
   planActive: (planId: string) => boolean;
+  /** 引导化身 / 未绑定幽灵房里的 wizard: 它开的或它名下的人账不走 GC (收了会唤醒引导重问)。 */
+  quietWizard?: QuietWizard;
 }
 
 export interface StaleDutyHit { duty: Duty; holder?: Who; idleMs: number; reason: string }
@@ -42,6 +44,10 @@ export const staleDutyDue = (s: RoomState, now: number, o: StaleGcThresholds, ct
   openDuties(s).flatMap((duty): StaleDutyHit[] => {
     if (duty.kind === "join-req") return [];
     const holder = holderOf(s, duty);
+    if (ctx.quietWizard && (
+      (duty.asker.kind === "wizard" && ctx.quietWizard(duty.asker.id, s.id))
+      || (holder?.kind === "wizard" && ctx.quietWizard(holder.id, s.id))
+    )) return [];
     // host 槽位而本 room 已经没有 host (wizard 全走光): 这条账永远不会落到任何人头上 ——
     // 逾期扫描 / 看门狗都要求 holder, 不在这里收就是永久僵尸。照常按阈值收, 告人不在这里做 (由 room 行说明)。
     const orphanHost = !holder;
