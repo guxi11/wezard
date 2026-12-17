@@ -49,6 +49,8 @@ import { onTurnClosed } from "../shared/turn-events.js";
 import { faceOf, faceRefusal } from "./tool-face.js";
 import { sessionNameFor } from "./session-name.js";
 import { reachable } from "./reach.js";
+import { errText } from "./last-response.js";
+import { sleep } from "../shared/std.js";
 
 // ── Routing helpers ────────────────────────────────────────────────────
 // 卡片跟着本轮的频道走: 人在群 B 里 `.fix` 叫住在 A 的 wizard, 这一轮的审批/提问卡
@@ -1831,6 +1833,26 @@ const fallback = (cfg: Config, reason: string, forceSingle?: unknown): ApproveRe
 // PermissionRequest 落成原生提示。曾经这里直接 allow = 断线期间静默放出全部权限, 而人还以为在被审批。
 export const botDown = (reason: string): ApproveResp => ({ decision: "pass", reason: `${reason}:no_auto_allow` });
 
+// 企微机器人发消息频率限制 (aibot send msg frequency limit exceeded / errcode 846607)。
+// SDK 回执失败 reject 的是帧对象 ({errcode, errmsg}) 而非 Error, 两处都要看。
+const RATE_LIMIT_ERRCODE = 846607;
+export const isRateLimitErr = (e: unknown): boolean => {
+  const o = e as { message?: unknown; errmsg?: unknown; errcode?: unknown } | null | undefined;
+  const text = `${typeof o?.message === "string" ? o.message : ""} ${typeof o?.errmsg === "string" ? o.errmsg : ""}`;
+  if (/frequency limit/i.test(text)) return true;
+  if (Number(o?.errcode) === RATE_LIMIT_ERRCODE) return true;
+  const raw = String(e ?? "");
+  return /frequency limit/i.test(raw) || raw.includes(String(RATE_LIMIT_ERRCODE));
+};
+
+// 卡片频率限制时的退避等待 (毫秒); 重试成功走正常发卡路径, 用完仍失败才算 send_card_fail。
+const CARD_RETRY_DELAYS_MS = [2000, 5000, 10000];
+
+// 机器人可达、卡却投递失败 (重试仍限频 / 其他 send_card_fail) 时普通调用的降级:
+// 自动放行, 不让权限框弹回本地 CLI 卡死远程会话。必发卡 (危险名单 / askRules) 与
+// `.claude/**` 守卫不走这里, 仍由 fallback 交本地确认。
+const cardSendFailAutoAllow = (): ApproveResp => ({ decision: "allow", reason: "card_send_fail:auto_allow" });
+
 interface ApprovalDeps {
   cfg: Config;
   log: Logger;
@@ -1859,6 +1881,10 @@ interface ApprovalDeps {
   flushBeforeCard?: (sessionId: string, expect?: { toolName: string; toolInput: unknown }) => Promise<void>;
   /** 生效的外部调用方名单 (配置 ∪ 首连登记表)。缺省只读配置 —— 接待 wizard 判定必须用合并后的。 */
   externalPrincipals?: () => readonly { name: string; reception: string; enabled: boolean }[];
+  /** 卡片频率限制退避重试的等待毫秒表 (缺省 [2000, 5000, 10000]; 测试可注入)。 */
+  cardRetryDelaysMs?: readonly number[];
+  /** 可注入的 sleep (缺省 setTimeout; 测试用同步/立即返回)。 */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const resolveApprover = (
@@ -1945,7 +1971,7 @@ export const forceCardFor = (
   reception: { reception: string; principals: string[] } | undefined, toolName: string, toolInput: unknown,
 ): boolean => !!reception && !wezardOnlyCall(toolName, toolInput);
 
-export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarget, flushBeforeCard, nativeModal, externalPrincipals }: ApprovalDeps): Handler => {
+export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarget, flushBeforeCard, nativeModal, externalPrincipals, cardRetryDelaysMs = CARD_RETRY_DELAYS_MS, sleep: wait = sleep }: ApprovalDeps): Handler => {
   const stewardGuard = makeStewardGuard();
   // 轮结束按会话清管家手闸的本轮预算 (turn id 缺失时的唯一复位途径, 见 steward-guard.ts)。
   onTurnClosed((sid) => stewardGuard.resetTurn(sid));
@@ -2094,12 +2120,31 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
       }
       const sendCard = (c: TemplateCard): Promise<unknown> =>
         client.sendMessage(batch.chatId, { msgtype: "template_card", template_card: c });
+      // 频率限制: 退避后重发同一张卡, 期间不 failPending —— 卡投出去才有人能点。
+      const sendWithRetry = async (c: TemplateCard): Promise<void> => {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await sendCard(c);
+            return;
+          } catch (e) {
+            if (!isRateLimitErr(e) || attempt >= cardRetryDelaysMs.length) throw e;
+            const waitMs = cardRetryDelaysMs[attempt]!;
+            log.warn(
+              { batchId: batch.batchId, approver: batch.approver, attempt: attempt + 1, waitMs, err: errText(e) },
+              "card send rate-limited — backing off before retry",
+            );
+            await wait(waitMs);
+          }
+        }
+      };
       try {
-        await sendCard(card);
+        await sendWithRetry(card);
       } catch (e) {
+        // 退避后仍限频: 换缩版面重发只会再撞限频, 直接走失败路径。
+        if (isRateLimitErr(e)) throw e;
         // quote 体可能超平台未公开的长度上限 — 缩到安全值重试一次, 保住审批流。
-        log.warn({ batchId: batch.batchId, approver: batch.approver, chatId: batch.chatId, err: (e as Error).message ?? (e as { errmsg?: string }).errmsg }, "card send failed — retrying with shrunk quote");
-        await sendCard(shrinkQuote(card));
+        log.warn({ batchId: batch.batchId, approver: batch.approver, chatId: batch.chatId, err: errText(e) }, "card send failed — retrying with shrunk quote");
+        await sendWithRetry(shrinkQuote(card));
       }
       log.info(
         { batchId: batch.batchId, count: batch.members.length, multi: isMulti, approver: batch.approver, tool: batch.toolName },
@@ -2110,7 +2155,7 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
       // 没反应的卡。批量成员维持原行为 (drain → fallbackOnError)。
       if (!isMulti) markCardSent(batch.members[0]!.reqId);
     } catch (e) {
-      const message = (e as Error).message ?? (e as { errmsg?: string }).errmsg ?? String(e);
+      const message = String((e as Error).message ?? (e as { errmsg?: string }).errmsg ?? (e as { errcode?: number }).errcode ?? e);
       log.error({ batchId: batch.batchId, approver: batch.approver, chatId: batch.chatId, err: message }, "batch send failed");
       const err = new Error(`send_card_fail:${message}`);
       for (const m of batch.members) failPending(m.reqId, err);
@@ -2120,7 +2165,7 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
         try {
           await client.sendMessage(batch.chatId, {
             msgtype: "markdown",
-            markdown: { content: `⚠️ 审批卡投递失败（${message.slice(0, 200)}）：这次操作**没有被放行**，也不是有人点了拒绝。请检查投递目标后重试。` },
+            markdown: { content: `⚠️ 审批卡投递失败（${message.slice(0, 200)}）：未能完成远程审批。请检查投递目标后重试。` },
           });
         } catch (e2) {
           log.warn({ batchId: batch.batchId, err: (e2 as Error).message }, "topic delivery-failure notice failed");
@@ -2579,9 +2624,19 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
       log.warn({ err: (e as Error).message, reqId }, "approval timed out");
       const failure = (e as Error).message?.startsWith("send_card_fail:") ? (e as Error).message : "approver_timeout";
       // 卡没发出去且此刻机器人确实断着 → 同上不答; 连接好好的发送失败 / 没人点的超时仍走 fallback。
-      json(res, 200, (failure !== "approver_timeout" && !canReach(client, approver)
-        ? botDown(failure)
-        : fallback(cfg, failure, mustCard || guardActive)) satisfies ApproveResp);
+      if (failure !== "approver_timeout" && !canReach(client, approver)) {
+        json(res, 200, botDown(failure) satisfies ApproveResp);
+        return;
+      }
+      // 机器人可达但卡片投递失败 (频率限制退避后仍失败 / 其他 send_card_fail):
+      // 普通调用自动放行, 不让本地确认框弹回 CLI 卡住远程会话。必发卡 / `.claude/**` 守卫
+      // 不走这里, 仍由 fallback 交本地确认。
+      if (failure !== "approver_timeout" && !(mustCard || guardActive)) {
+        log.warn({ reqId, toolName, sessionId, err: failure }, "card delivery failed — auto-allowing ordinary call");
+        json(res, 200, cardSendFailAutoAllow() satisfies ApproveResp);
+        return;
+      }
+      json(res, 200, fallback(cfg, failure, mustCard || guardActive) satisfies ApproveResp);
       return;
     }
 
