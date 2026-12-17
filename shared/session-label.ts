@@ -188,6 +188,8 @@ export interface TagLinker {
   targetOfUrl?: (url: string) => string | undefined;
   /** 该 wizard 的 rolepage; undefined = 拿不到票据。 */
   urlOf: (target: string) => string | undefined;
+  /** 该 wizard 的 rolepage 在每个入口 (局域网 / 公网 …) 上的链接, 主入口在前; 没提供 = 只有 urlOf 那一条。 */
+  urlsOf?: (target: string) => { name: string; url: string }[];
   /** 全局名字 → 已知 wizard 的 target。`from` = 这段话是谁说的 (其 key): 名字落在别的机器人名下
    *  就当不认识 —— 链接带的是对方的票据, 点开就是别的机器人的整个 rolepage。 */
   resolve: (name: string, from: string) => string | undefined;
@@ -200,6 +202,9 @@ let linker: TagLinker | undefined;
 export const bindTagLinker = (l: TagLinker): void => { linker = l; };
 export const resolveTagTarget = (name: string, from: string): string | undefined => linker?.resolve(name, from);
 export const tagUrlOf = (target: string): string | undefined => linker?.urlOf(target);
+/** 尾部要挂的全部入口链接 (含主入口); 没有多入口就是 urlOf 的那一条。 */
+export const tagUrlsOf = (target: string): { name: string; url: string }[] =>
+  linker?.urlsOf?.(target) ?? ((u) => (u ? [{ name: "", url: u }] : []))(linker?.urlOf(target));
 export const targetOfTagUrl = (url: string): string | undefined => linker?.targetOfUrl?.(url);
 
 /** target 的对外名字: 名册里的全局名, 名册没绑定时退回 slot id。

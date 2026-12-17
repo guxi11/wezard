@@ -47,6 +47,12 @@ const Daemon = z.object({
   logLevel: z.enum(LOG_LEVELS).default("info").describe("日志级别"),
   // 想让手机 WeCom 也能点开, 需要在反向代理后填外网地址。桌面端用回环即可。
   detailPublicBase: knob(z.string().default("").describe("工具调用 / 授权详情页链接的根 URL; 空 = http://<host>:<port> 回环"), { gate: "card", apply: "hot" }),
+  // 多个入口 (局域网 / 公网 …): 气泡尾部按序全挂, 第一条是主链接 (卡片 / 气泡头 / 身份识别都用它)。
+  // 非空时取代 detailPublicBase; base 留空 = 自动根 (detailRemoteBase > 视图口 LAN IP), 相同的根只留一条。
+  detailLinks: knob(z.array(z.object({
+    name: z.string().default("").describe("气泡尾部这条链接的标注, 如 局域网 / 公网; 空 = 只显示 ✦"),
+    base: z.string().default("").describe("该入口的根 URL; 空 = 自动 (视图口 / detailRemoteBase)"),
+  })).default([]).describe("详情 / rolepage 链接的多个入口, 气泡尾部按序同时展示; 空 = 只用 detailPublicBase 一条"), { gate: "card", apply: "hot" }),
   // 每次 record*() 后 fire-and-forget POST 到 <base>/d 存到远端 store, 链接根也换成 <base>。
   // 用这条路径解决 daemon (公司内网) 和 chat 用户 (移动网络) 不同网段的场景。
   detailRemoteBase: knob(z.string().default("").describe("远端 detail svr (wezard svr) 地址; 空 = 不转发, 详情走本机"), { gate: "card" }),

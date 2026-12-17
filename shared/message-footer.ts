@@ -1,11 +1,37 @@
-import { headed, rawTagHeader, resolveTagTarget, said, tagHead, tagUrlOf, targetOfTagUrl } from "./session-label.js";
+import { headed, rawTagHeader, resolveTagTarget, said, tagHead, tagUrlsOf, targetOfTagUrl } from "./session-label.js";
 
 export interface MessageFooterPolicy {
   principal: string;
   url?: string;
 }
 
-const footerUrl = (content: string): string | undefined => /\[✦\]\(([^\n)]*)\)\s*$/.exec(content)?.[1];
+// 尾部 = 一条或多条 `[✦ 名字](url)` (名字可省: `[✦](url)`), 空格相隔、落在正文最后。
+// 第一条是主入口, 身份 (发话人) 由它认; 其余是同一张票据在别的入口 (局域网 / 公网) 上的副本。
+export interface FooterLink { name: string; url: string }
+const FOOTER_LINK = /\[✦(?: ([^\]\n]*))?\]\(([^\n)]*)\)/g;
+const FOOTER_BLOCK = /(?:\n\s*|[ \t]+)?(?:\[✦(?: [^\]\n]*)?\]\([^\n)]*\)[ \t]*)+\s*$/;
+
+/** 正文末尾那一串尾部链接 (按出现序); 没有 = []。 */
+export const footerLinks = (content: string): FooterLink[] => {
+  const block = FOOTER_BLOCK.exec(content)?.[0] ?? "";
+  return [...block.matchAll(FOOTER_LINK)].map((m) => ({ name: (m[1] ?? "").trim(), url: m[2]! }));
+};
+const footerUrl = (content: string): string | undefined => footerLinks(content)[0]?.url;
+/** 头上自带的链接 (本轮 turn 的票据) 决定票据, 入口取发话人的全部入口: 其余几条换上同一张票据。
+ *  发话人没有入口 (名册 / 票据拿不到) 就只挂头上那一条。 */
+const withTicketOf = (links: readonly FooterLink[], headUrl: string): FooterLink[] => {
+  if (!links.length) return [{ name: "", url: headUrl }];
+  const id = ((): string | null => { try { return new URL(headUrl).searchParams.get("id"); } catch { return null; } })();
+  const retick = (l: FooterLink): FooterLink => {
+    if (!id) return l;
+    const u = new URL(l.url);
+    return u.searchParams.get("id") === id ? l : { name: l.name, url: (u.searchParams.set("id", id), u.toString()) };
+  };
+  return links.map((l, i) => (i === 0 ? { name: l.name, url: headUrl } : retick(l)));
+};
+/** 一条尾部链接的 markdown; 无名 = 老的 `[✦](url)`。 */
+export const renderFooter = (links: readonly FooterLink[]): string =>
+  links.map(({ name, url }) => `[✦${name ? ` ${name.replace(/[\[\]\n]/g, "")}` : ""}](${url})`).join(" ");
 
 const endsWithClosedFence = (content: string): boolean => {
   const lines = content.split("\n");
@@ -22,13 +48,13 @@ const endsWithClosedFence = (content: string): boolean => {
 
 /** 别的 wezard 机器人的出站气泡: `withMessageFooter` 一律以 `[✦](…/role?id=…)` 收尾。
  *  入站拿它认「这不是人说的话」—— 只认形状 (域名/路径前缀不问), 别的 wezard 实例也认得出。 */
-const BOT_FOOTER = /\n?\s*\[✦\]\(\s*https?:\/\/[^\s)]*\/role\?[^\s)]*\)\s*$/u;
+const BOT_FOOTER = /\n?\s*\[✦(?: [^\]\n]*)?\]\(\s*https?:\/\/[^\s)]*\/role\?[^\s)]*\)\s*$/u;
 export const endsWithBotFooter = (text: string): boolean => BOT_FOOTER.test(text);
 
 /** Only the daemon's trusted ticket resolver can classify a generated footer. */
 export const withoutMessageFooter = (content: string): string => {
-  const match = /(?:\n\s*)?\[✦\]\(([^\n)]*)\)\s*$/.exec(content);
-  return match && targetOfTagUrl(match[1]!) ? withoutMessageFooter(content.slice(0, match.index).trimEnd()) : content;
+  const match = FOOTER_BLOCK.exec(content);
+  return match && targetOfTagUrl(footerUrl(content)!) ? content.slice(0, match.index).trimEnd() : content;
 };
 
 /** 出站**兜底** (不是根治): 模型在派活回包上取 `.name` 拿到 undefined 时会把「已经交给 .undefined」
@@ -51,8 +77,11 @@ export const withMessageFooter = (content: string, policy?: MessageFooterPolicy)
   const header = !footerTarget || (raw && !raw.url && resolveTagTarget(raw.tag, policy.principal) === footerTarget) ? raw : undefined;
   const sender = footerTarget || (header?.url ? targetOfTagUrl(header.url) : header && resolveTagTarget(header.tag, policy.principal));
   if (!sender) return content;
-  const url = footerTarget ? candidate : header?.url ?? tagUrlOf(sender);
-  if (!url) return content;
+  // 已带尾部 = 原样复用 (幂等); 头上自带链接 = 以它的票据挂全部入口; 否则挂该发话人的全部入口。
+  const links: FooterLink[] = footerTarget ? footerLinks(content)
+    : header?.url ? withTicketOf(tagUrlsOf(sender), header.url)
+    : tagUrlsOf(sender);
+  if (!links.length) return content;
   const body = header?.body ?? clean;
   const emptyHeader = footerTarget && rawTagHeader(body);
   const emptySender = emptyHeader && (emptyHeader.url ? targetOfTagUrl(emptyHeader.url) : resolveTagTarget(emptyHeader.tag, policy.principal));
@@ -63,5 +92,5 @@ export const withMessageFooter = (content: string, policy?: MessageFooterPolicy)
   // `🧙 name：`: default / 非 default 都一样 (2026-11-16 人口径, 反引号在企微里渲染成代码样式)。
   const head = [said(tagHead(sender)), seq].filter(Boolean).join(" ");
   const message = headed(head, payload).trimEnd();
-  return `${message}${endsWithClosedFence(payload) ? "\n\n" : " "}[✦](${url})`;
+  return `${message}${endsWithClosedFence(payload) ? "\n\n" : " "}${renderFooter(links)}`;
 };

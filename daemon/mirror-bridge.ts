@@ -66,7 +66,7 @@ import { hasRegistry, liveSessionPids, markTranscript, pidAlive, probeOf, readRe
 import { waitForIdle, type IdleResult } from "./wait-idle.js";
 import { manifestationOf, wizardStore } from "./wizard.js";
 import { startSubagentWatch, type SubagentItem, type SubagentWatchHandle } from "./subagent-tail.js";
-import { getDetail, knowsToolUse, recordTool, recordToolResult, recordMark, recordTurnStart, recordTurnQuery, recordTurnInject, recordTurnItem, recordTurnUsage, recordTurnClose, recordCloseOpenTurns, recordStatsLine, lastChannelOf, openTurnsOf, buildDetailUrl, buildChatUrl, roleUniq, markTurnTextFinal } from "./detail.js";
+import { getDetail, knowsToolUse, recordTool, recordToolResult, recordMark, recordTurnStart, recordTurnQuery, recordTurnInject, recordTurnItem, recordTurnUsage, recordTurnClose, recordCloseOpenTurns, recordStatsLine, lastChannelOf, openTurnsOf, buildDetailUrl, buildChatUrl, publicBaseOf, roleUniq, markTurnTextFinal } from "./detail.js";
 import type { Asker } from "../shared/detail-store.js";
 import type { CtxCut, TurnFrom, TurnUsage } from "./detail.js";
 import { errText } from "./last-response.js";
@@ -3512,7 +3512,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   // `emoji #tag` (withLinkedTagHeader 自己兜)。
   const chatTurnUrl = (target: string, turnId: string | undefined): string | undefined =>
     turnId
-      ? buildChatUrl(cfg.daemon.detailPublicBase, cfg.daemon.host, cfg.daemon.port, turnId, roleUniq(target), target)
+      ? buildChatUrl(publicBaseOf(cfg.daemon), cfg.daemon.host, cfg.daemon.port, turnId, roleUniq(target), target)
       : undefined;
 
   // `[mirror]` / `[wezard]` 系统提示不是答给谁的话, 不标方向。
@@ -5066,7 +5066,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   // chat reuse one WeCom inner-browser window.
   const detailUrlFor = (id: string, principal?: string): string =>
     cfg.daemon.detailLinksInMirror && id
-      ? buildDetailUrl(cfg.daemon.detailPublicBase, cfg.daemon.host, cfg.daemon.port, id, principal ? stripPrincipalPrefix(principal) : undefined)
+      ? buildDetailUrl(publicBaseOf(cfg.daemon), cfg.daemon.host, cfg.daemon.port, id, principal ? stripPrincipalPrefix(principal) : undefined)
       : "";
 
   // 绑定补存窗口名 + pid (2026-11-19): restore 凭窗口名/shell pid 核对 pane id 有没有被

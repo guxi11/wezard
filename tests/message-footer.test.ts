@@ -76,4 +76,27 @@ const senders = [
   }
 }
 assert.equal(getLastResponse(home), "[✦](https://foreign.test/role?id=article)");
+// ── 多入口 (detailLinks): 尾部按序同时挂局域网 / 公网, 标注名字; 身份由第一条认 ──
+{
+  const roots = [{ name: "局域网", root: "http://192.168.1.5:17890" }, { name: "公网", root: "https://pub.test/wz" }];
+  const urlsOf = (t: string) => roots.map(({ name, root }) => ({ name, url: `${root}/role?id=ticket&role=${encodeURIComponent(t)}` }));
+  const multiTrusted = (u: string) => footerTarget(u, roots.map((r) => r.root), (t) => known.includes(t));
+  bindTagLinker({ urlOf: (t) => urlsOf(t)[0]!.url, urlsOf, nameOf, resolve, targetOfUrl: multiTrusted, voiceOf: (t) => t === voice ? home : t });
+  const mhead = (t: string) => `[.${nameOf(t)}](${urlsOf(t)[0]!.url}): `;
+  const tail = (t: string) => urlsOf(t).map((l) => `[✦ ${l.name}](${l.url})`).join(" ");
+  const multi = (t: string, body: string) => `🧙 ${nameOf(t)}： ${body} ${tail(t)}`;
+  assert.equal(withMessageFooter(`${mhead(worker)}hello`, policy), multi(worker, "hello"), "全部入口按序挂在尾部");
+  assert.equal(withMessageFooter(multi(worker, "hello"), policy), multi(worker, "hello"), "多条尾部幂等");
+  assert.equal(withoutMessageFooter(`hello ${tail(worker)}`), "hello", "整串尾部一起剥掉");
+  assert.equal(withMessageFooter(`hello\n\n${tail(home)}`, policy), multi(home, "hello"), "尾部在另一行也认");
+  assert.equal(multiTrusted(urlsOf(worker)[1]!.url), worker, "公网入口的链接同样认得出是自己的");
+  assert.equal(multiTrusted("https://foreign.test/role?id=x&role=" + encodeURIComponent(worker)), undefined, "别人的根不认");
+  const turnHead = `[.worker](${urlsOf(worker)[0]!.url.replace("id=ticket", "id=turn1")}): `;
+  assert.equal(withMessageFooter(`${turnHead}hi`, policy), multi(worker, "hi").replaceAll("id=ticket", "id=turn1"), "头上的票据 (本轮 turn) 同时落到每个入口");
+  const foreign = `[✦ 公网](https://foreign.test/role?id=article)`;
+  assert.equal(withoutMessageFooter(`only ${foreign}`), `only ${foreign}`, "外来多入口尾巴原样保留");
+  // 单入口时仍是老的 `[✦](url)`, 无名标注。
+  roots.length = 1; roots[0]!.name = "";
+  assert.equal(withMessageFooter(`${mhead(worker)}hello`, policy), `🧙 worker： hello [✦](${urlsOf(worker)[0]!.url})`, "单入口无名 = 老格式");
+}
 console.log("message-footer tests passed");

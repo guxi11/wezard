@@ -46,7 +46,7 @@ import { loadMirrorStore } from "./mirror-store.js";
 import { startMirror, installMirrorEventListener } from "./mirror-bridge.js";
 import { backendFor, prewarmShell, runTmux, setTmuxTimeoutReporter, spawnTmuxClaude } from "./spawn-tmux.js";
 import { installApprovalEventListener, makeApproveHandler, requestConfirm } from "./approval.js";
-import { initDetailPersistence, makeDetailHandler, chatHandlers, configureRemoteForward, chatUrlFor, detailRoot, setViewPort, linksDead, setRoomReader, setWorldFactsProvider, recordCharter, backfillCharter, lastChannelOf, setChannelRef } from "./detail.js";
+import { initDetailPersistence, makeDetailHandler, chatHandlers, configureRemoteForward, chatUrlFor, chatUrlsFor, detailRoots, publicBaseOf, setViewPort, linksDead, setRoomReader, setWorldFactsProvider, recordCharter, backfillCharter, lastChannelOf, setChannelRef } from "./detail.js";
 import { EMPTY_FACTS, type WorldFacts, type WorldFactWizard } from "../shared/world.js";
 import { clearAutoWindow, initAutoWindowPersistence, setAutoWindow } from "./session-cache.js";
 import { makeMessageHandler } from "./outbound.js";
@@ -385,10 +385,9 @@ const main = async (): Promise<void> => {
   const known = (t: string): boolean => bridge.chatTargets(t).includes(t);
   // 名册在下面的 mirror 块里才绑 (bindWizardStore) —— 这里全走 wizardStore() 惰性取。
   bindTagLinker({
-    targetOfUrl: (url) => footerTarget(url,
-      detailRoot(cfg.daemon.detailPublicBase, cfg.daemon.host, cfg.daemon.port),
-      known),
+    targetOfUrl: (url) => footerTarget(url, detailRoots(cfg.daemon).map((l) => l.root), known),
     urlOf: (t) => chatUrlFor(cfg.daemon, t),
+    urlsOf: (t) => chatUrlsFor(cfg.daemon, t),
     resolve: (name, from) => {
       const t = wizardStore()?.byName(name)?.target;
       return t && known(t) ? t : undefined;
@@ -512,7 +511,7 @@ const main = async (): Promise<void> => {
   // 那就不发链接 (裸头), 在这里说一次为什么。
   const onView = (port: number | null): void => {
     setViewPort(port);
-    if (linksDead(cfg.daemon.detailPublicBase)) log.warn({ port: cfg.daemon.port }, "no view listener and no detailPublicBase/detailRemoteBase: chat messages go out without rolepage / detail links");
+    if (linksDead(publicBaseOf(cfg.daemon))) log.warn({ port: cfg.daemon.port }, "no view listener and no detailPublicBase/detailRemoteBase: chat messages go out without rolepage / detail links");
   };
   // 主线程被同步重活堵住的证据: 超线 warn (带此刻在跑的路由) + /status.eventLoopLagMs。
   // background = 最近跑过的后台周期任务 (bg-tasks.ts): 11-28 之后的卡顿多半不在路由里, 要能指认到任务。

@@ -30,7 +30,7 @@ import { dangerOf, dangerEarlyExit, selfConfigWriteOf, type DangerHit } from "./
 import { appendUnique } from "../shared/config-writer.js";
 import { claudeConfigWrite, type ClaudeConfigHit } from "../shared/claude-config-path.js";
 import type { NativeModalAnswer } from "./mirror-bridge.js";
-import { recordApproval, recordApprovalDecision, buildDetailUrl, getDetail, openTurnsOf, targetOfSession } from "./detail.js";
+import { recordApproval, recordApprovalDecision, buildDetailUrl, getDetail, openTurnsOf, publicBaseOf, targetOfSession } from "./detail.js";
 import { isApprentice } from "./apprentice.js";
 import { isTopicRoomId } from "../shared/topic-room.js";
 
@@ -1977,7 +1977,7 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
   onTurnClosed((sid) => stewardGuard.resetTurn(sid));
   setCardQuoteMax(cfg.approval.cardQuoteMaxChars);
   const detailUrlFor = (id: string, approver?: string): string =>
-    buildDetailUrl(cfg.daemon.detailPublicBase, cfg.daemon.host, cfg.daemon.port, id, approver ? targetChatId(approver) : undefined);
+    buildDetailUrl(publicBaseOf(cfg.daemon), cfg.daemon.host, cfg.daemon.port, id, approver ? targetChatId(approver) : undefined);
 
   // 手机端卡片 quote 区实测只渲染前 2~3 行 —— 长命令在卡上看不全。默认解法已经
   // 挪到卡片自身 (引用区可点进详情页 + 右上角「📄 展开完整命令」按需发全文), 所以
@@ -2938,7 +2938,7 @@ export const installApprovalEventListener = (
       const decoded = decodeKey(key);
 
       const detailUrlFor = (id: string, approver?: string): string =>
-        buildDetailUrl(cfg.daemon.detailPublicBase, cfg.daemon.host, cfg.daemon.port, id, approver ? targetChatId(approver) : undefined);
+        buildDetailUrl(publicBaseOf(cfg.daemon), cfg.daemon.host, cfg.daemon.port, id, approver ? targetChatId(approver) : undefined);
 
       // Batch 卡分支: 一次性 resolve N 个成员 pending, 单次 update 卡片状态。
       // 必须在普通 decodeKey 分支前匹配 — 否则 batchId 形如 "b...|allow" 也

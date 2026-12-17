@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listenWithFallback, portsFileOf, readPorts, writePorts, EXIT_CONFIG } from "../shared/ports.js";
 import { daemonSourceOf } from "../shared/instance-id.js";
-import { buildChatUrl, buildDetailUrl, configureRemoteForward, detailRoot, linksDead, setViewPort } from "../daemon/detail.js";
+import { buildChatUrl, buildDetailUrl, configureRemoteForward, detailRoot, detailRoots, linksDead, publicBaseOf, setViewPort } from "../daemon/detail.js";
 
 const HOST = "127.0.0.1";
 const tmp = mkdtempSync(join(tmpdir(), "wz-ports-"));
@@ -115,6 +115,18 @@ const run = async (): Promise<void> => {
   assert.ok(buildChatUrl("", HOST, 0, "t1").startsWith("http://svr.example:17891/role?"), "显式 detailRemoteBase 优先于视图口");
   assert.ok(!linksDead(""));
   configureRemoteForward("", "");
+
+  // ── 多入口 detailLinks: 按序全留, 空 base = 自动根, 相同的根去重, 主入口 = 第一条 ──
+  setViewPort(P + 1);
+  const conf = { detailPublicBase: "https://old.example", host: HOST, port: 17890 };
+  assert.deepEqual(detailRoots(conf), [{ name: "", root: "https://old.example" }], "没配列表 = 老的单值 detailPublicBase");
+  const multi = { ...conf, detailLinks: [{ name: "局域网", base: "" }, { name: "公网", base: "https://pub.example/wz/" }, { name: "重复", base: "https://pub.example/wz" }] };
+  assert.deepEqual(detailRoots(multi), [{ name: "局域网", root: `http://${HOST}:${P + 1}` }, { name: "公网", root: "https://pub.example/wz" }], "按序、去重、空 base 走自动根");
+  assert.equal(publicBaseOf(multi), "", "主入口 = 列表第一条 (这里是自动根)");
+  assert.equal(publicBaseOf(conf), "https://old.example");
+  setViewPort(null);
+  assert.deepEqual(detailRoots({ ...multi, port: 0 }).map((l) => l.name), ["公网"], "视图没起来时自动根丢掉, 不留死链");
+  setViewPort(P + 1);
 
   // ── 实例署名: 同机不同 stateDir 不撞; 同一目录 (含符号链接写法) 稳定 ──────
   const a = join(tmp, "a"), b = join(tmp, "b"), link = join(tmp, "a-link");

@@ -40,11 +40,15 @@ export const addressed = (names: readonly string[], body: string): string =>
   (names.length && body ? `→ ${names.join(", ")} ${body}` : body);
 
 /** A footer is routing metadata only when it belongs to this daemon's rolepage. */
-export const footerTarget = (raw: string, root: string, known: (target: string) => boolean): string | undefined => {
+export const footerTarget = (raw: string, root: string | readonly string[], known: (target: string) => boolean): string | undefined => {
   try {
     const url = new URL(raw);
-    const expected = new URL(root);
-    if (url.origin !== expected.origin || url.pathname !== `${expected.pathname.replace(/\/$/, "")}/role`) return;
+    // 多入口: 任一条自己的根都算 (局域网 / 公网指向同一个 daemon)。
+    const own = (Array.isArray(root) ? root : [root]).some((r) => {
+      const expected = new URL(r);
+      return url.origin === expected.origin && url.pathname === `${expected.pathname.replace(/\/$/, "")}/role`;
+    });
+    if (!own) return;
     const id = url.searchParams.get("id");
     if (!id) return;
     const target = url.searchParams.get("role");

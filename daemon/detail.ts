@@ -378,6 +378,12 @@ export const setViewPort = (port: number | null): void => { viewPort = port; };
 /** 没有任何 base、视图口也没起来: 本机链接一定是死链。 */
 export const linksDead = (publicBase: string): boolean => !publicBase && !remoteBase && viewPort === null;
 
+/** 链接入口配置的读口: `detailLinks` 非空就取代 `detailPublicBase`。 */
+export interface LinkConf { detailPublicBase: string; detailLinks?: readonly { name: string; base: string }[]; host: string; port: number }
+/** 主入口的 base (卡片 / 气泡头 / 身份识别用): 列表第一条, 没列表 = 老的单值 detailPublicBase。 */
+export const publicBaseOf = (d: Pick<LinkConf, "detailPublicBase" | "detailLinks">): string =>
+  d.detailLinks?.length ? d.detailLinks[0]!.base : d.detailPublicBase;
+
 // URL 优先级: publicBase (反代/自定义 host) > remoteBase (chat 端直连 svr)
 // > fallback host + **实际监听口** (回环 → LAN IP 替换; 配置口被占时视图落在 +N 上)。
 // 都没有 (视图没起来 / port=0) = "": 调用方按无链接处理 (裸头 / 卡片不挂跳转), 不发死链。
@@ -397,6 +403,13 @@ const detailParams = (id: string, uniq?: string, role?: string): string =>
     ...(role ? { role } : {}),
     forceInnerBrowser: "1", ww_vw: "1600", ww_vh: "1200", ww_uniq: uniq ?? id,
   }).toString();
+
+/** 全部入口 `{name, root}` 按配置序; 空根 (视图没起来且无 base) 丢掉, 相同的根只留第一条。
+ *  没配 `detailLinks` = 老行为: 恰好一条无名入口 (根可能为空 → 空数组)。 */
+export const detailRoots = (d: LinkConf): { name: string; root: string }[] =>
+  (d.detailLinks?.length ? d.detailLinks : [{ name: "", base: d.detailPublicBase }])
+    .map(({ name, base }) => ({ name: name.trim(), root: detailRoot(base, d.host, d.port) }))
+    .filter(({ root }, i, all) => root && all.findIndex((x) => x.root === root) === i);
 
 /** 没有根就没有链接 (""), 不拼出一个 `/detail?…` 相对路径。 */
 const under = (root: string, path: string): string => (root ? `${root}${path}` : "");
@@ -425,12 +438,13 @@ export const buildChatUrl = (
 // 那条 turn, 取不到退到它所在聊天的长期票据 (见 chatTicketFor): 任一有效票据都能看
 // 任一 role, 视角由 `role=` 明说, 所以换票既不多给权限也不会开错人。
 // undefined = store 还没起来 (boot 早期), 调用方退回裸头。
-export const chatUrlFor = (
-  d: { detailPublicBase: string; host: string; port: number },
-  target: string,
-): string | undefined => {
+export const chatUrlFor = (d: LinkConf, target: string): string | undefined =>
+  chatUrlsFor(d, target)[0]?.url;
+
+/** 同一张票据在每个入口上的 rolepage 链接 (气泡尾部同时全挂); 主入口在前。 */
+export const chatUrlsFor = (d: LinkConf, target: string): { name: string; url: string }[] => {
   const id = latestTurnIdFor(target) ?? chatTicketFor(baseOfKey(target));
-  return (id && buildChatUrl(d.detailPublicBase, d.host, d.port, id, roleUniq(target), target)) || undefined;
+  return id ? detailRoots(d).map(({ name, root }) => ({ name, url: `${root}/role?${detailParams(id, roleUniq(target), target)}` })) : [];
 };
 
 // rolepage 的 ww_uniq 取 wizard 名字: 同一个 wizard 的链接复用一个 WeCom 窗口, 不同
