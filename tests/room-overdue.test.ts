@@ -467,6 +467,23 @@ const prog = (s: S, ask: MsgRow, at: number): void => { say(s, { author: B, kind
   assert.deepEqual(levels(s, 189 * MIN), [], "提问者回话是活动: 重新计时");
   assert.deepEqual(levels(s, 190 * MIN), ["2:remind"], "球回到 holder → 照催");
 }
+// 提问者用新 ask 续派 (不 re 旧账): 球已回到 holder 手里, 旧账不能被永久当成「球在对方」而只剩 group
+{
+  const { s, ask } = mk();
+  say(s, { author: B, ...need, re: [ask.id], text: "落点要确认" }, { now: 5 * MIN });
+  assert.deepEqual(levels(s, 70 * MIN), [], "提问者没回 → 不催 remind");
+  const ask2 = say(s, { author: A, kind: "ask", to: [B], text: "确认，按此 push" }, { now: 6 * MIN });
+  say(s, { author: B, kind: "reply", re: [ask2.id], status: "done", statusGiven: true, text: "推完了" }, { now: 7 * MIN });
+  assert.deepEqual(levels(s, 67 * MIN), ["2:remind"], "新 ask 已回应 need → 旧账照催 (即使新 ask 已关账)");
+  assert.deepEqual(levels(s, 67 * MIN).filter((x) => x.startsWith("2:")), ["2:remind"], "只催旧账; 新 ask 已关");
+}
+// 提问者 re 那句 need 行 (不 re 原账) 也算回应: 球回到 holder
+{
+  const { s, ask } = mk();
+  const nr = say(s, { author: B, ...need, re: [ask.id], text: "落点要确认" }, { now: 5 * MIN });
+  say(s, { author: A, kind: "say", re: [nr.id], text: "按 A 落点" }, { now: 35 * MIN });
+  assert.deepEqual(levels(s, 100 * MIN), ["2:remind"], "回应 need 行 → 催旧账");
+}
 // 前置 after 未满足: holder 还没轮到, 不催 remind; 满足后照催
 {
   const s = mkRoom("adhoc:x", [A, B, C]);

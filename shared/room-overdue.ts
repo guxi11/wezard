@@ -127,6 +127,11 @@ export const buildClosedDone = (states: Iterable<RoomState>): ((msg: string) => 
   return (msg) => { const x = ds.get(msg) ?? []; return x.length > 0 && x.every((d) => d.closed?.status === "done"); };
 };
 
+/** need 之后又把话递回给 holder 的行: 触到这条 duty / 回应那句 need 行 / 新点名 holder 的 ask·task。 */
+const ballBackToHolder = (r: MsgRow, d: Duty, holder: Who, needRow: MsgRow): boolean =>
+  touches(r, d) || (r.re ?? []).includes(needRow.id)
+  || ((r.kind === "ask" || r.kind === "task") && (r.to ?? []).some((t) => sameWho(t, holder)));
+
 /** 球在别处: 催 holder 没有意义 (它在等别人)。"human" = 那句 need 在人名下开的账还开着 (人那条自己会到 groupMs 在群里报一行,
  *  holder 不再重复报); "wizard" = 在等同伴 (need 对 wizard 提问者 / 前置 after 未满足) —— 这一类只抑制 remind, group 照旧。 */
 export const ballElsewhere = (s: RoomState, d: Duty, holder: Who, closedDone: (msg: string) => boolean): "human" | "wizard" | false => {
@@ -136,8 +141,9 @@ export const ballElsewhere = (s: RoomState, d: Duty, holder: Who, closedDone: (m
   if (!row) return false;
   if (openDuties(s).some((x) => x.msg === row.id && x.kind === "need")) return "human";
   // 对 wizard: need 行不开账 (球传给提问者); 提问者 (或任何非 holder 的人) 在那句之后没再说过话就算球在对方。
+  // 递回 holder 的不只 re 原账: 提问者用新 ask/task 点名 holder 续派 (不 re 旧账) 或回应那句 need 行, 都算已回应。
   return d.asker.kind === "wizard" && s.members.has(whoKey(d.asker))
-    && !s.msgs.some((r) => touches(r, d) && r.seq > row.seq && r.author.kind !== DAEMON.kind && !sameWho(r.author, holder))
+    && !s.msgs.some((r) => r.seq > row.seq && r.author.kind !== DAEMON.kind && !sameWho(r.author, holder) && ballBackToHolder(r, d, holder, row))
     ? "wizard" : false;
 };
 
