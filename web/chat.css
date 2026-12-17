@@ -550,6 +550,19 @@ span.av.go:hover { background: var(--av-hot); box-shadow: 0 0 0 3px var(--av-hot
 .bt-n { display: flex; gap: 8px; align-items: flex-start; width: 100%; text-align: left; border: 1px solid transparent; border-radius: 8px; background: none; padding: 5px 8px; font: inherit; cursor: pointer; color: var(--ink) }
 .bt-n:hover { background: var(--them) }
 .bt-n.root { background: var(--card); border-color: var(--line); border-left: 3px solid var(--bk); padding: 7px 10px }
+/* 视觉层级: 在跑 (run) / 球在别人手上 (wait: 等人·审批·等同伴) 突出; 终态 (closed: done·dropped) 弱化收紧; 休眠·闲着·陈年保持中性。 */
+.bt-n.run, .bt-n.wait { background: color-mix(in srgb, var(--bk) 9%, var(--card)); border-color: color-mix(in srgb, var(--bk) 45%, var(--line)); border-left: 3px solid var(--bk); padding-left: 10px }
+.bt-n.run { background: color-mix(in srgb, var(--bk) 14%, var(--card)); border-color: color-mix(in srgb, var(--bk) 60%, var(--line)) }
+.bt-n.run .bt-t, .bt-n.wait .bt-t { font-weight: 600 }
+.bt-n.run .bt-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--bk) 22%, transparent) }
+.bt-n.run:hover, .bt-n.wait:hover { background: color-mix(in srgb, var(--bk) 16%, var(--card)) }
+.bt-n.closed { opacity: .58; padding-top: 2px; padding-bottom: 2px; gap: 6px; color: var(--mute) }
+.bt-n.closed:hover { opacity: .92 }
+.bt-n.closed.root { background: transparent; border-color: transparent; border-left: 3px solid color-mix(in srgb, var(--bk) 55%, var(--line)) }
+.bt-n.closed .bt-t { font-size: 11.5px; line-height: 1.35; -webkit-line-clamp: 1; font-weight: 400 }
+.bt-n.closed .bt-dot { width: 7px; height: 7px; margin-top: 4px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--bk) }
+.bt-n.closed .bt-meta { font-size: 11px; color: var(--faint) }
+.bt-n.closed .bt-sum { color: var(--mute) }
 .bt-n.hit { background: color-mix(in srgb, var(--bk) 12%, var(--card)); border-color: var(--bk) }
 .bt-dot { flex: none; width: 9px; height: 9px; margin-top: 6px; border-radius: 50%; background: var(--bk) }
 .bt-body { display: flex; flex-direction: column; gap: 3px; min-width: 0 }

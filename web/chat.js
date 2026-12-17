@@ -1976,11 +1976,15 @@
     var c = n.card, kids = n.children.filter(function (k) { return B.showStale || k.card.blocker !== 'stale'; });
     var folded = n.children.filter(function (k) { return !(B.showStale || k.card.blocker !== 'stale'); }).reduce(function (a, k) { return a + btCount(k); }, 0);
     var k0 = BK[c.blocker] || BK.idle;
+    // 视觉层级: 在跑 (run) 与球在别人手上 (wait: 等人/卡审批/等同伴) 突出; 终态 done/dropped (closed) 弱化收紧; 休眠/闲着/陈年保持中性。
+    var st = c.blocker === 'running' ? ' run'
+      : c.blocker === 'human' || c.blocker === 'approval' || c.blocker === 'peer' ? ' wait'
+      : c.blocker === 'done' || c.blocker === 'dropped' ? ' closed' : '';
     var sum = root && n.descendants ? '<span class="bt-sum" title="这件事名下一共 ' + n.descendants + ' 条下游账, 其中 ' + n.closed + ' 条已关账">' + n.closed + '/' + n.descendants + ' 已交代' +
       (n.summary !== c.blocker ? ' · 整体 ' + bkTag(n.summary) : '') + '</span>' : '';
-    var tip = '#' + c.seq + ' · ' + (DUTY_KIND[c.kind] || c.kind) + ' · 开于 ' + fmtDay(c.openedAt) + ' · ' + c.roomLabel + ' · ' + k0[2] + ' · 点击跳到这条消息';
+    var tip = (st === ' closed' && c.summary ? c.summary + ' · ' : '') + '#' + c.seq + ' · ' + (DUTY_KIND[c.kind] || c.kind) + ' · 开于 ' + fmtDay(c.openedAt) + ' · ' + c.roomLabel + ' · ' + k0[2] + ' · 点击跳到这条消息';
     return '<li class="bt-li">' +
-      '<button type="button" class="bt-n' + (bkMatch(c) ? ' hit' : '') + (root ? ' root' : '') + '" style="--bk:' + k0[1] + '" data-room="' + esc(c.room) + '" data-msg="' + esc(c.msg) + '" title="' + esc(tip) + '">' +
+      '<button type="button" class="bt-n' + st + (bkMatch(c) ? ' hit' : '') + (root ? ' root' : '') + '" style="--bk:' + k0[1] + '" data-room="' + esc(c.room) + '" data-msg="' + esc(c.msg) + '" title="' + esc(tip) + '">' +
         '<span class="bt-dot"></span>' +
         '<span class="bt-body"><span class="bt-t">' + (esc(c.summary) || '<i>(无正文)</i>') + '</span>' +
         '<span class="bt-meta">' + bdWho2(c) + '<span class="bd-kind">' + esc(DUTY_KIND[c.kind] || c.kind) + '</span>' + bkTag(c.blocker) + sum +
