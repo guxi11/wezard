@@ -118,6 +118,7 @@ export const captureQuota = async (cfg: Config, log: Logger): Promise<QuotaRepor
   try {
     const envPrefix = [
       ...(supportsE ? [] : ["DISABLE_AUTO_UPDATE=true", "DISABLE_UPDATE_PROMPT=true"]),
+      ...(backend.name === "tclaude" ? ["TCLAUDE_SKIP_UPDATE=1"] : []),
       "DISABLE_AUTOUPDATER=1",
     ].join(" ");
     const cd = supportsC ? "" : `cd ${cwd.includes(" ") ? `'${cwd}'` : cwd} && `;

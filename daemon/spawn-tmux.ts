@@ -215,6 +215,9 @@ const launchEnv = (cfg: Config, backendName?: string): string[] => {
     `WEZARD_STATE_DIR=${shQuote(stateDir)}`,
     `WEZARD_HOOK_TIMEOUT=${cfg.approval.hookTimeoutSec}`,
   ];
+  // tclaude 启动时会拉更新清单, 发现新版本就在 TTY 上问 "Update tclaude to x? [Y/n]",
+  // 吞掉首条注入 (只认 "1" 为跳过)。只在 wezard spawn 的进程里设, 不影响人手跑的那份。
+  if (backendName === "tclaude") env.push("TCLAUDE_SKIP_UPDATE=1");
   // Claude 系的 UDS 消息目录默认 /tmp (不读 TMPDIR), 而本机 /private/tmp 是 0777 无 sticky,
   // 会被它拒绝并关掉跨会话消息。给同族一个 0700 的私有目录; codebuddy/codex 不认这个变量,
   // 也不加。

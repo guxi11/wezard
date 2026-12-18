@@ -2457,6 +2457,8 @@ const injectViaSpawn = async (args: InjectArgs): Promise<InjectResult> => {
         WEZARD_DAEMON_SOCK: daemonSocketPath(cfg),
         WEZARD_STATE_DIR: expandHome(cfg.daemon.stateDir),
         WEZARD_HOOK_TIMEOUT: String(cfg.approval.hookTimeoutSec),
+        // tclaude 的更新检查 / 提示只属于人手交互会话, wezard 的一次性注入不参与。
+        ...(backend.name === "tclaude" ? { TCLAUDE_SKIP_UPDATE: "1" } : {}),
       },
       stdio: ["ignore", "ignore", "pipe"],
     });
