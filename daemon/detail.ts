@@ -395,7 +395,7 @@ const detailParams = (id: string, uniq?: string, role?: string): string =>
   new URLSearchParams({
     id,
     ...(role ? { role } : {}),
-    forceInnerBrowser: "1", ww_vw: "1000", ww_vh: "800", ww_uniq: uniq ?? id,
+    forceInnerBrowser: "1", ww_vw: "1600", ww_vh: "1200", ww_uniq: uniq ?? id,
   }).toString();
 
 /** 没有根就没有链接 (""), 不拼出一个 `/detail?…` 相对路径。 */
