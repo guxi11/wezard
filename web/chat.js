@@ -2144,13 +2144,16 @@
       return all.length ? all[Math.min(all.length - 1, Math.floor(all.length * 0.97))] * 1.15 : 0;
     };
     var max = o.max != null ? o.max : o.kind === 'lines' ? stNice(capOf()) : stNice(Array.apply(null, { length: n }).reduce(function (m, _, i) { return Math.max(m, colTop(i)); }, 0));
+    // yint: 纵轴只出整数刻度 (并行 wizard 数) —— 上限取 4 的倍数, 4 等分后每个刻度都是整数。
+    var yfmt = o.yfmt;
+    if (o.yint) { max = Math.max(4, Math.ceil(max / 4) * 4); yfmt = function (v) { return String(Math.round(v)); }; }
     var clip = function (v) { return Math.min(v, max); };
     var X = function (i) { return L + (i + 0.5) * pw / n; };
     var Y = function (v) { return T + ph - (v / max) * ph; };
     var out = ['<svg class="st-svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">'];
     for (var g = 0; g <= 4; g++) {
       var gv = max * g / 4, gy = Y(gv);
-      out.push('<line class="st-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + gy + '" y2="' + gy + '"/><text class="st-ax" x="' + (L - 5) + '" y="' + (gy + 3.5) + '" text-anchor="end">' + esc(o.yfmt(gv)) + '</text>');
+      out.push('<line class="st-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + gy + '" y2="' + gy + '"/><text class="st-ax" x="' + (L - 5) + '" y="' + (gy + 3.5) + '" text-anchor="end">' + esc(yfmt(gv)) + '</text>');
     }
     var ticks = Math.max(2, Math.floor(pw / (d.win === '7d' ? 140 : 100)));
     for (var k = 0; k <= ticks; k++) {
@@ -2226,12 +2229,12 @@
         '<td>' + (t.tps50 == null ? '–' : Math.round(t.tps50)) + stDelta(t.tps50, p.tps50, false) + '</td><td>' + (t.tps10 == null ? '–' : Math.round(t.tps10)) + '</td></tr>';
     }).join('');
   };
-  var stFix = function (v) { return v == null ? '–' : (Math.round(v * 10) / 10) + ''; };
+  var stFix = function (v) { return v == null ? '–' : Math.round(v) + ''; };
   var stParSummary = function (d) {
     var dist = d.par.dist, keys = Object.keys(dist), tot = keys.reduce(function (a, k) { return a + dist[k]; }, 0);
     var avgAll = d.par.avg.reduce(function (a, v) { return a + v; }, 0) / (d.n || 1);
     var parts = keys.sort().map(function (k) { return k + (k === '9' ? '+' : '') + ' 个 ' + Math.round(dist[k] / tot * 100) + '%'; });
-    return '平均 ' + avgAll.toFixed(2) + ' 个 wizard · 峰值 ' + Math.max.apply(null, d.par.max.concat(0)) + (tot ? ' · 有 wizard 在跑的时间里: ' + parts.join(' / ') : '');
+    return '平均 ' + Math.round(avgAll) + ' 个 wizard · 峰值 ' + Math.max.apply(null, d.par.max.concat(0)) + (tot ? ' · 有 wizard 在跑的时间里: ' + parts.join(' / ') : '');
   };
 
 
@@ -2328,13 +2331,13 @@
       parSeries = [{ name: '工作中', color: '#2da44e', vals: d.states.wk }, { name: '停在审批卡', color: '#f0a23b', vals: d.states.pk }, { name: '闲着但欠账', color: '#e5484d', vals: d.states.ow }];
       parTop = Math.max.apply(null, d.par.max.concat(d.states.wk.map(function (v, i) { return (v || 0) + (d.states.pk[i] || 0) + (d.states.ow[i] || 0); }), [2]));
       var memMax = Math.max.apply(null, d.states.mem.map(function (v) { return v || 0; }).concat(1));
-      parChart = stChart('par', d, { kind: 'steps', series: parSeries, lines: [{ vals: d.par.max, color: '#1f2328', dash: '4 3' }], right: { vals: d.states.mem, max: stNice(memMax), color: '#7a869a', fmt: function (v) { return v >= 1000 ? (v / 1000).toFixed(1) + 'GB' : Math.round(v) + 'MB'; } }, yfmt: stNum, h: 140, max: stNice(parTop) });
+      parChart = stChart('par', d, { kind: 'steps', series: parSeries, lines: [{ vals: d.par.max, color: '#1f2328', dash: '4 3' }], right: { vals: d.states.mem, max: stNice(memMax), color: '#7a869a', fmt: function (v) { return v >= 1000 ? (v / 1000).toFixed(1) + 'GB' : Math.round(v) + 'MB'; } }, yfmt: stNum, yint: true, h: 140, max: parTop });
     } else {
       parSeries = [{ name: '在跑的 wizard (时间加权平均)', color: '#2da44e', vals: d.par.avg }, { name: '峰值', color: '#1a7f37', dash: '', vals: d.par.max }];
-      parChart = stChart('par', d, { kind: 'area', series: parSeries, yfmt: stNum, h: 120, max: Math.max(2, Math.max.apply(null, d.par.max)) });
+      parChart = stChart('par', d, { kind: 'area', series: parSeries, yfmt: stNum, yint: true, h: 120, max: Math.max.apply(null, d.par.max.concat(0)) });
     }
     ST.ro.par = function (i) {
-      return stTime(d.from + i * d.step, d.win) + ' · ' + (hasS ? '工作 ' + stFix(d.states.wk[i]) + ' · 审批 ' + stFix(d.states.pk[i]) + ' · 欠账闲着 ' + stFix(d.states.ow[i]) + ' · 内存 ' + (d.states.mem[i] == null ? '–' : d.states.mem[i] + 'MB') + ' · ' : '') + '在跑 wizard 平均 ' + d.par.avg[i] + ' · 峰值 ' + d.par.max[i];
+      return stTime(d.from + i * d.step, d.win) + ' · ' + (hasS ? '工作 ' + stFix(d.states.wk[i]) + ' · 审批 ' + stFix(d.states.pk[i]) + ' · 欠账闲着 ' + stFix(d.states.ow[i]) + ' · 内存 ' + (d.states.mem[i] == null ? '–' : d.states.mem[i] + 'MB') + ' · ' : '') + '在跑 wizard 平均 ' + (d.par.avg[i] == null ? '–' : Math.round(d.par.avg[i])) + ' · 峰值 ' + d.par.max[i];
     };
     // ④ 停滞事件 (账本里的 sys 行) + 叫醒延迟
     var EVS = [['overdue-remind', '催办', '#e8743b'], ['overdue-group', '群通报', '#cf222e'], ['undelivered', '投不到', '#7c4dcc'], ['pane-revive', 'pane 重建', '#7a869a']];
