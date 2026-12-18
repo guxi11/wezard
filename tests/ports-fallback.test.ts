@@ -116,17 +116,18 @@ const run = async (): Promise<void> => {
   assert.ok(!linksDead(""));
   configureRemoteForward("", "");
 
-  // ── 多入口 detailLinks: 按序全留, 空 base = 自动根, 相同的根去重, 主入口 = 第一条 ──
+  // ── 多入口 detailLinks (一串 URL): 按序全留、去重、去尾斜杠, 各条一视同仁 (没有「空 = 自动根」特例); 主入口 = 第一条 ──
   setViewPort(P + 1);
   const conf = { detailPublicBase: "https://old.example", host: HOST, port: 17890 };
-  assert.deepEqual(detailRoots(conf), [{ name: "", root: "https://old.example" }], "没配列表 = 老的单值 detailPublicBase");
-  const multi = { ...conf, detailLinks: [{ name: "局域网", base: "" }, { name: "公网", base: "https://pub.example/wz/" }, { name: "重复", base: "https://pub.example/wz" }] };
-  assert.deepEqual(detailRoots(multi), [{ name: "局域网", root: `http://${HOST}:${P + 1}` }, { name: "公网", root: "https://pub.example/wz" }], "按序、去重、空 base 走自动根");
-  assert.equal(publicBaseOf(multi), "", "主入口 = 列表第一条 (这里是自动根)");
-  assert.equal(publicBaseOf(conf), "https://old.example");
+  assert.deepEqual(detailRoots(conf), ["https://old.example"], "没配列表 = 老的单值 detailPublicBase");
+  assert.deepEqual(detailRoots({ ...conf, detailPublicBase: "" }), [`http://${HOST}:${P + 1}`], "老单值为空 = 老的自动根 (视图实际口)");
+  const multi = { ...conf, detailLinks: ["http://192.168.1.5:17890/", "https://pub.example/wz/", "https://pub.example/wz", " ", ""] };
+  assert.deepEqual(detailRoots(multi), ["http://192.168.1.5:17890", "https://pub.example/wz"], "按序、去重、去尾斜杠、丢空串; 列表里不做自动根");
+  assert.equal(publicBaseOf(multi), "http://192.168.1.5:17890", "主入口 = 列表第一条");
+  assert.equal(publicBaseOf({ ...conf, detailLinks: [] }), "https://old.example", "空列表退回老单值");
+  assert.equal(buildChatUrl(publicBaseOf(multi), HOST, 17890, "t1").startsWith("http://192.168.1.5:17890/role?"), true);
+  assert.deepEqual(detailRoots({ ...multi, port: 0 }), ["http://192.168.1.5:17890", "https://pub.example/wz"], "列表里的 URL 与视图口无关");
   setViewPort(null);
-  assert.deepEqual(detailRoots({ ...multi, port: 0 }).map((l) => l.name), ["公网"], "视图没起来时自动根丢掉, 不留死链");
-  setViewPort(P + 1);
 
   // ── 实例署名: 同机不同 stateDir 不撞; 同一目录 (含符号链接写法) 稳定 ──────
   const a = join(tmp, "a"), b = join(tmp, "b"), link = join(tmp, "a-link");

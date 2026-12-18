@@ -385,7 +385,7 @@ const main = async (): Promise<void> => {
   const known = (t: string): boolean => bridge.chatTargets(t).includes(t);
   // 名册在下面的 mirror 块里才绑 (bindWizardStore) —— 这里全走 wizardStore() 惰性取。
   bindTagLinker({
-    targetOfUrl: (url) => footerTarget(url, detailRoots(cfg.daemon).map((l) => l.root), known),
+    targetOfUrl: (url) => footerTarget(url, detailRoots(cfg.daemon), known),
     urlOf: (t) => chatUrlFor(cfg.daemon, t),
     urlsOf: (t) => chatUrlsFor(cfg.daemon, t),
     resolve: (name, from) => {

@@ -5,9 +5,9 @@
 ## [Unreleased]
 
 ### Added
-- **链接支持多个入口: `daemon.detailLinks` (局域网 / 公网 …), 气泡尾部同时全挂 (admin 消息 786)** — 新配置 `daemon.detailLinks: [{name, base}]` (`gate: card`, 热生效): 非空时取代单值 `detailPublicBase`, 老单值配置原样可读、行为不变。`base` 留空 = 自动根 (`detailRemoteBase` > 视图口 LAN IP), 同一个根只留一条, 视图没起来时自动根不留死链。尾部按序渲染 `[✦ 局域网](url) [✦ 公网](url)` (无名仍是老的 `[✦](url)`); **第一条是主入口** —— 卡片 / 气泡头 / 发话人识别都只用它, 其余是同一张票据在别的入口上的副本 (头上自带本轮 turn 票据时, 各入口换成同一张)。
-  - `daemon/detail.ts` 新增 `detailRoots` / `publicBaseOf` / `chatUrlsFor` (`chatUrlFor` = 主入口); `shared/message-footer.ts` 新增 `footerLinks` / `renderFooter`, 剥尾 / 幂等 / 「别的 wezard 机器人的尾巴」识别 (`endsWithBotFooter`) 都认整串; `footerTarget` 的 root 可传数组 (任一自己的入口都算), `TagLinker` 多一个可选 `urlsOf`。
-  - 测试: `tests/message-footer.test.ts` (多入口渲染 / 幂等 / 剥尾 / 外来尾巴 / 票据同步) · `tests/ports-fallback.test.ts` (`detailRoots` 去重 / 自动根 / 死链)。
+- **链接支持多个入口: `daemon.detailLinks` (一串 URL), 气泡尾部同时全挂, 记号依次不同 (admin 消息 786 / 789)** — 新配置 `daemon.detailLinks: string[]` (`gate: card`, 热生效), 例 `["http://192.168.1.5:17890", "https://pub.example/wz"]`: 非空时取代单值 `detailPublicBase`, 老单值配置原样可读、行为不变。列表里每条就是一个根 URL, **各条一视同仁** —— 没有名字 / 文本, 也没有「留空 = 自动 LAN 根」的特例 (自动根只属于老的单值路径); 去空白 / 尾斜杠、丢空串、相同的只留一条。尾部按序渲染 `[✦](u1) [🌐](u2) [🔗](u3)`: 第一条 ✦, 第二条起依次换 emoji (`FOOTER_GLYPHS`, 用完循环); 只有一条 = 老的 `[✦](url)`。**第一条是主入口** —— 卡片 / 气泡头 / 发话人识别都只用它, 其余是同一张票据在别的入口上的副本 (头上自带本轮 turn 票据时, 各入口换成同一张)。
+  - `daemon/detail.ts` 新增 `detailRoots` / `publicBaseOf` / `chatUrlsFor` (`chatUrlFor` = 主入口); `shared/message-footer.ts` 新增 `footerLinks` / `renderFooter` / `FOOTER_GLYPHS`, 剥尾 / 幂等 / 「别的 wezard 机器人的尾巴」识别 (`endsWithBotFooter`) 都认整串; `footerTarget` 的 root 可传数组 (任一自己的入口都算), `TagLinker` 多一个可选 `urlsOf`。
+  - 测试: `tests/message-footer.test.ts` (多入口渲染 / 记号依次不同 / 幂等 / 剥尾 / 外来尾巴 / 票据同步) · `tests/ports-fallback.test.ts` (`detailRoots` 去重 / 去尾斜杠 / 无自动根特例 / 老单值兼容)。
 - **rolepage 进展树 (admin 消息 774 拍板方案 A 第一步; 设计 `docs/evolve/progress-view.md`)** — duty 看板标题行加「树 | 列」开关 (默认树): 按 `Duty.for` 血缘把「人话 → 派 → 子派」串成一件事, 跨 room; 每个节点标出**卡在谁** (等人 / 卡审批 / 休眠 / 闲着 / 等同伴 / 在跑 / 陈年 / 已完成), 根行带「已交代 n/m」与子树整体状态; 顶部 chip 给各类计数并可点选过滤。只读, 不新增账本语义: `for` 缺失 / 指向不在这批里的 duty 就自成一根, 退化成平的看板。
   - **`shared/duty-tree.ts`** (纯函数): `blockerOf` (已关 > 陈年 > 人 > 审批 > 在跑 > 反问 > 等下游 > 休眠 / 闲着) · `isStale` · `buildDutyTree` (同一消息派给多人时挂到「持有人就是子件 asker」的那张卡; `for` 成环也不丢账; `who` 过滤时整棵树给)。`BoardCard` 多 `for` / `planId` / `blocker`; 持有人此刻状态来自世界快照 (`busy` / `alive` / `parked` / `waiting`)。
   - **`GET /api/duties?tree=1`** 多回 `tree` (`roots` / `total` / `counts`); 不带就与旧版一致。

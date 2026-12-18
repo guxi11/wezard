@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { WSClient, WsFrame } from "@wecom/aibot-node-sdk";
 import { ConfigSchema } from "../shared/config.js";
 import { bindTagLinker, parseTagHeader } from "../shared/session-label.js";
-import { withMessageFooter, withoutMessageFooter } from "../shared/message-footer.js";
+import { endsWithBotFooter, FOOTER_GLYPHS, footerLinks, withMessageFooter, withoutMessageFooter } from "../shared/message-footer.js";
 import { getLastResponse, installResponseTracker } from "../daemon/last-response.js";
 import { footerTarget, responseFormatPolicy } from "../daemon/message-format.js";
 
@@ -76,27 +76,32 @@ const senders = [
   }
 }
 assert.equal(getLastResponse(home), "[✦](https://foreign.test/role?id=article)");
-// ── 多入口 (detailLinks): 尾部按序同时挂局域网 / 公网, 标注名字; 身份由第一条认 ──
+// ── 多入口 (detailLinks = 一串 URL): 尾部按序全挂, 第一条 ✦、往后依次换 emoji; 身份由第一条认 ──
 {
-  const roots = [{ name: "局域网", root: "http://192.168.1.5:17890" }, { name: "公网", root: "https://pub.test/wz" }];
-  const urlsOf = (t: string) => roots.map(({ name, root }) => ({ name, url: `${root}/role?id=ticket&role=${encodeURIComponent(t)}` }));
-  const multiTrusted = (u: string) => footerTarget(u, roots.map((r) => r.root), (t) => known.includes(t));
-  bindTagLinker({ urlOf: (t) => urlsOf(t)[0]!.url, urlsOf, nameOf, resolve, targetOfUrl: multiTrusted, voiceOf: (t) => t === voice ? home : t });
-  const mhead = (t: string) => `[.${nameOf(t)}](${urlsOf(t)[0]!.url}): `;
-  const tail = (t: string) => urlsOf(t).map((l) => `[✦ ${l.name}](${l.url})`).join(" ");
+  const roots = ["http://192.168.1.5:17890", "https://pub.test/wz", "https://third.test"];
+  const urlsOf = (t: string) => roots.map((root) => `${root}/role?id=ticket&role=${encodeURIComponent(t)}`);
+  const multiTrusted = (u: string) => footerTarget(u, roots, (t) => known.includes(t));
+  bindTagLinker({ urlOf: (t) => urlsOf(t)[0]!, urlsOf, nameOf, resolve, targetOfUrl: multiTrusted, voiceOf: (t) => t === voice ? home : t });
+  const mhead = (t: string) => `[.${nameOf(t)}](${urlsOf(t)[0]}): `;
+  const tail = (t: string) => `[✦](${urlsOf(t)[0]}) [🌐](${urlsOf(t)[1]}) [🔗](${urlsOf(t)[2]})`;
   const multi = (t: string, body: string) => `🧙 ${nameOf(t)}： ${body} ${tail(t)}`;
-  assert.equal(withMessageFooter(`${mhead(worker)}hello`, policy), multi(worker, "hello"), "全部入口按序挂在尾部");
+  assert.deepEqual(FOOTER_GLYPHS.slice(0, 3), ["✦", "🌐", "🔗"], "第一个 ✦, 之后各不相同");
+  assert.equal(new Set(FOOTER_GLYPHS).size, FOOTER_GLYPHS.length, "记号互不相同");
+  assert.equal(withMessageFooter(`${mhead(worker)}hello`, policy), multi(worker, "hello"), "全部入口按序挂在尾部, 记号依次不同");
   assert.equal(withMessageFooter(multi(worker, "hello"), policy), multi(worker, "hello"), "多条尾部幂等");
+  assert.deepEqual(footerLinks(`hello ${tail(worker)}`), urlsOf(worker), "尾部解析回 URL 列表");
   assert.equal(withoutMessageFooter(`hello ${tail(worker)}`), "hello", "整串尾部一起剥掉");
   assert.equal(withMessageFooter(`hello\n\n${tail(home)}`, policy), multi(home, "hello"), "尾部在另一行也认");
-  assert.equal(multiTrusted(urlsOf(worker)[1]!.url), worker, "公网入口的链接同样认得出是自己的");
+  assert.equal(multiTrusted(urlsOf(worker)[1]!), worker, "第二个入口的链接同样认得出是自己的");
   assert.equal(multiTrusted("https://foreign.test/role?id=x&role=" + encodeURIComponent(worker)), undefined, "别人的根不认");
-  const turnHead = `[.worker](${urlsOf(worker)[0]!.url.replace("id=ticket", "id=turn1")}): `;
+  assert.ok(endsWithBotFooter(`结论 ${tail(worker)}`), "别的机器人的多入口尾巴也算机器人尾巴");
+  const turnHead = `[.worker](${urlsOf(worker)[0]!.replace("id=ticket", "id=turn1")}): `;
   assert.equal(withMessageFooter(`${turnHead}hi`, policy), multi(worker, "hi").replaceAll("id=ticket", "id=turn1"), "头上的票据 (本轮 turn) 同时落到每个入口");
-  const foreign = `[✦ 公网](https://foreign.test/role?id=article)`;
+  const foreign = `[🌐](https://foreign.test/role?id=article)`;
   assert.equal(withoutMessageFooter(`only ${foreign}`), `only ${foreign}`, "外来多入口尾巴原样保留");
-  // 单入口时仍是老的 `[✦](url)`, 无名标注。
-  roots.length = 1; roots[0]!.name = "";
-  assert.equal(withMessageFooter(`${mhead(worker)}hello`, policy), `🧙 worker： hello [✦](${urlsOf(worker)[0]!.url})`, "单入口无名 = 老格式");
+  assert.equal(withMessageFooter(`${mhead(worker)}x [✨](${urlsOf(worker)[0]})`, policy), multi(worker, `x [✨](${urlsOf(worker)[0]})`), "✨ 仍按正文算");
+  // 单入口时仍是老的 `[✦](url)`。
+  roots.length = 1;
+  assert.equal(withMessageFooter(`${mhead(worker)}hello`, policy), `🧙 worker： hello [✦](${urlsOf(worker)[0]})`, "单入口 = 老格式");
 }
 console.log("message-footer tests passed");
