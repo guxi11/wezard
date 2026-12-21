@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.0.21] - 2026-12-21
+
 ### Added
 - **链接支持多个入口: `daemon.detailLinks` (一串 URL), 气泡尾部同时全挂, 记号依次不同 (admin 消息 786 / 789)** — 新配置 `daemon.detailLinks: string[]` (`gate: card`, 热生效), 例 `["http://192.168.1.5:17890", "https://pub.example/wz"]`: 非空时取代单值 `detailPublicBase`, 老单值配置原样可读、行为不变。列表里每条就是一个根 URL, **各条一视同仁** —— 没有名字 / 文本, 也没有「留空 = 自动 LAN 根」的特例 (自动根只属于老的单值路径); 去空白 / 尾斜杠、丢空串、相同的只留一条。尾部按序渲染 `[✦](u1) [🌐](u2) [🔗](u3)`: 第一条 ✦, 第二条起依次换 emoji (`FOOTER_GLYPHS`, 用完循环); 只有一条 = 老的 `[✦](url)`。**第一条是主入口** —— 卡片 / 气泡头 / 发话人识别都只用它, 其余是同一张票据在别的入口上的副本 (头上自带本轮 turn 票据时, 各入口换成同一张)。
   - `daemon/detail.ts` 新增 `detailRoots` / `publicBaseOf` / `chatUrlsFor` (`chatUrlFor` = 主入口); `shared/message-footer.ts` 新增 `footerLinks` / `renderFooter` / `FOOTER_GLYPHS`, 剥尾 / 幂等 / 「别的 wezard 机器人的尾巴」识别 (`endsWithBotFooter`) 都认整串; `footerTarget` 的 root 可传数组 (任一自己的入口都算), `TagLinker` 多一个可选 `urlsOf`。
@@ -1843,7 +1845,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.20...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.21...HEAD
+[3.0.21]: https://github.com/guxi11/wezard/compare/v3.0.20...v3.0.21
 [3.0.20]: https://github.com/guxi11/wezard/compare/v3.0.19...v3.0.20
 [3.0.19]: https://github.com/guxi11/wezard/compare/v3.0.18...v3.0.19
 [3.0.18]: https://github.com/guxi11/wezard/compare/v3.0.17...v3.0.18
