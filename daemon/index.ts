@@ -4570,7 +4570,7 @@ const main = async (): Promise<void> => {
       const sourceInfo = m.sessionInfo(source);
       // 显式 cwd 优先; 省略时 clone 跟来源同 cwd (fork 必须同目录), 白板 spawn 跟随调用方工作区。
       const spawnCwd = resolveSpawnCwd({
-        explicit: expandHome((b.cwd ?? "").toString().trim()),
+        explicit: (b.cwd ?? "").toString(),
         inherit,
         sourceCwd: sourceInfo?.cwd,
         callerCwd: m.getCwd(self).runningCwd,
