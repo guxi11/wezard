@@ -40,6 +40,8 @@ export interface RoomFact {
   kind: RoomKind;
   /** host 起的显示别名 (room_open 的 title 或 room_name 改的); 空 = 没起名, 显示名回落到聊天名 / 成员。 */
   title: string;
+  /** 频道帖管家总结的自动短名 (alias op fold); 显式 title 优先, 缺省 = 没有。 */
+  alias?: string;
   /** 群公告; 空 = 没有。 */
   notice: string;
   /** 绑定了传输 (企微群 / 单聊 / topic 帖 / 微信), 镜像进群。 */
@@ -55,7 +57,7 @@ export interface RoomFact {
   channel?: { id: string; name: string; host?: ChannelHost };
   /** 帖子 room 的根帖 id (send_reply 用); 存档频道 room 没有。 */
   rootPost?: string;
-  /** 帖子 room 里第一条人话的缩略 (~20 字, 读时算; 没有人话 / 不是帖子 room = 缺省): 帖子没有显式 title 时 rolepage 拿它当名字。 */
+  /** 帖子 room 里第一条人话的缩略 (~20 字, 读时算; 没有人话 / 不是帖子 room = 缺省): 帖子没有显式 title / 自动短名时 rolepage 拿它当名字。 */
   firstAsk?: string;
   /** 绑进本 room 的副源 (multi-source-binding; fold 出 bindings, unbind 即消失)。 */
   sources: RoomSourceFact[];
@@ -120,6 +122,7 @@ export const buildRoomFact = (s: RoomState, n: RenderNames, channelOf?: ChannelO
     id: s.id,
     kind,
     title: s.title ?? "",
+    ...(s.alias ? { alias: s.alias } : {}),
     ...(chRef ? {
       ...(chRef.post ? { rootPost: chRef.post } : {}),
       ...(chRef.post && firstAskOf(s) ? { firstAsk: firstAskOf(s) } : {}),

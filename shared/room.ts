@@ -147,6 +147,9 @@ export interface OpenOp extends OpBase { op: "open"; kind: RoomKind; title?: str
 /** 给 room 起显示名 (host 专用)。名字只是别名, 不参与寻址: 账本文件、消息 id、room 参数
  *  一律用 id 原样; 同名的两个 room 互不干扰。 */
 export interface NameOp extends OpBase { op: "name"; title: string; by: Who }
+/** 自动短名 (频道帖管家总结): 与显式 name/title 分开存 —— 显式 title 永远优先, 自动名不覆盖它。
+ *  写入口是 room_name({auto:true}); 空串清掉自动名。 */
+export interface AliasOp extends OpBase { op: "alias"; title: string; by: Who }
 /** 群公告: 每个 room 一条, 让 room 里所有 wizard 一直知道一句话 (本周重点 / 某条规矩)。
  *  与 NameOp 同构, 但空串 = 清除 (name 的空串是忽略)。最后一条生效; 不另存文件, 状态是 fold 出来的。 */
 export interface NoticeOp extends OpBase { op: "notice"; text: string; by: Who }
@@ -208,7 +211,7 @@ export interface MsgRow extends OpBase {
 export interface BindOp extends OpBase { op: "bind"; source: string; by: Who; why?: string }
 /** 解绑: 该源回落恒等 (自己那条 1:1 room), 不立即补开任何东西 (lazy)。 */
 export interface UnbindOp extends OpBase { op: "unbind"; source: string; by: Who; why?: string }
-export type RoomOp = OpenOp | NameOp | NoticeOp | JoinOp | LeaveOp | SeenOp | MoveOp | WatchOp | AssignOp | PerceiveOp | BindOp | UnbindOp | MsgRow;
+export type RoomOp = OpenOp | NameOp | AliasOp | NoticeOp | JoinOp | LeaveOp | SeenOp | MoveOp | WatchOp | AssignOp | PerceiveOp | BindOp | UnbindOp | MsgRow;
 
 // ── fold ───────────────────────────────────────────────────────────────
 
@@ -249,6 +252,8 @@ export interface RoomState {
   kind?: RoomKind;
   /** 显示别名 (host 起), 不是索引: 寻址永远用 id。 */
   title?: string;
+  /** 自动短名 (频道帖管家总结; 显式 title 优先, 这个只作回落), 寻址不用它。 */
+  alias?: string;
   /** 群公告 (最近一条 notice 行); undefined = 没有 / 已清除。 */
   notice?: string;
   openedAt?: number;
@@ -328,6 +333,7 @@ export const applyOp = (s: RoomState, op: RoomOp): RoomState => {
     case "open":
       s.kind = op.kind; if (op.title) s.title = op.title; s.openedAt ??= op.at; break;
     case "name": if (op.title) s.title = op.title; else delete s.title; break;  // 空 title = 清名字 (room_name 传空串)
+    case "alias": if (op.title) s.alias = op.title; else delete s.alias; break;
     case "notice": if (op.text.trim()) s.notice = op.text; else delete s.notice; break;
     case "join": {
       const k = whoKey(op.who);

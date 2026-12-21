@@ -491,10 +491,11 @@ export const createWezardServer = (): McpServer => {
         room: z.string().describe(ROOM_DOC),
         name: z.string().optional().describe("新的显示名, 一句话, 最多 60 字; 空串 = 清除。"),
         notice: z.string().optional().describe("群公告正文, 最多 500 字 (空白会折成单个空格); 空串 = 清除。"),
+        auto: z.boolean().optional().describe("自动短名 (频道帖管家总结用): true = 只写自动短名 (不碰显式 title, 已有显式 title 时忽略), 仅该帖的频道管家 / host 可调。"),
       }),
     },
-    async ({ room, name, notice }) =>
-      unwrap("room_name", await daemonPost("/room/name", { room, ...(name !== undefined ? { name } : {}), ...(notice !== undefined ? { notice } : {}) })),
+    async ({ room, name, notice, auto }) =>
+      unwrap("room_name", await daemonPost("/room/name", { room, ...(name !== undefined ? { name } : {}), ...(notice !== undefined ? { notice } : {}), ...(auto !== undefined ? { auto } : {}) })),
   );
   server.registerTool(
     "room_invite",

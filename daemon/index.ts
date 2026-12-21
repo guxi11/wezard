@@ -38,6 +38,7 @@ import { installInboundRouter, type GuideInbound, type InboundOpts } from "./inb
 import { installChannelTransport, installChannelEvents, rawReplyStream, readChannel, isTopicChat, channelOutboundOf, sendTopicPost, sendTopicPostRaw, sendTopicReply, sendTopicReplyOrPost, type ChannelHuman, type TopicMedia } from "./channel.js";
 import { channelNewPost, createSelfPostLog, newPostSeatOps, newPostTopicOfRef } from "./channel-newpost.js";
 import { channelNameOf, channelNameOfBase, channelOf, channelRefOf, knownChannels, learnChannel, markChannelPostGhost, postRefOf, postsOfChannel, topicRoomOf, topicRoomsOf } from "./channel-posts.js";
+import { POST_NAME_SYS, postNameDue, postNameTriggerText } from "./channel-post-name.js";
 import { healGhostRoom } from "./ghost-room.js";
 import { isTopicRoomId, parseTopicRoomId, parseTopicRoomIdWith, topicRoomLabel } from "../shared/topic-room.js";
 import { channelKeyOf, channelMonitorLeaveOps, channelMonitorWanted, channelGuideJoinOps, hostJoinOps, planChannelGuideTurn, topicRoomBirthOps, type ChannelGuideTurn } from "./channel-onboarding.js";
@@ -229,6 +230,8 @@ const main = async (): Promise<void> => {
   // (docs/evolve/channel-topic-rooms.md §3.1)。频道自己没有 room, 「首次见到」只记已知频道名单 (channel.ts)。
   let channelIngest: ((e: ChannelHuman) => void) | undefined;
   let channelRoomFor: ((topicId: string, postId: string, opk?: string) => string) | undefined;
+  /** 频道帖子新内容落账后请管家总结短名 (room 块里回填; 见 channel-post-name.ts)。 */
+  let postNameTrigger: ((room: string) => void) | undefined;
   /** 频道帖子配对落定后的自愈口子 (room 块里回填; 清理配对超时误生的引导幽灵房)。 */
   let channelPairedHook: ((opk: string, topicId: string, postId: string) => void) | undefined;
   /** 自己刚发的新帖 post_id (最近 N 个): channel.ts 的 topic_event 命中就不当人话落行 (!asker 之外的双保险)。 */
@@ -457,6 +460,7 @@ const main = async (): Promise<void> => {
       return;
     }
     // 冷目标 (会话还没起): pump 贴不进没有绑定的 pane, 先起一个; pump 30s 重 kick 会接上。
+    postNameTrigger?.(room);
     if (!bridge.hasMirrorTarget(a.principal)) {
       const store = wizardStore();
       if (store) void bridge.newSession(a.principal, settleName(store, chatNameOf(cfg, a.principal), a.principal) || a.principal, { silent: true })
@@ -1946,6 +1950,7 @@ const main = async (): Promise<void> => {
         });
         if (!out.ok) { json(res, out.status, { ok: false, reason: out.reason }); return; }
         if (!("room" in out)) { json(res, 200, { ok: true, warning: out.warning }); return; }
+        postNameTrigger?.(out.room);
         roomReply(res, out.verdict, { post: out.post, ...(out.warning ? { warning: out.warning } : {}) });
         return;
       }
@@ -2109,16 +2114,36 @@ const main = async (): Promise<void> => {
       if (refuseReception(res, "POST /room/name", self)) return;
       const me = roomSelfOf(self);
       if (!me) { json(res, 400, { ok: false, reason: "caller 不在名册上, 没有 uid" }); return; }
-      const b = body as { room?: string; name?: string; notice?: string };
+      const b = body as { room?: string; name?: string; notice?: string; auto?: boolean };
       const r = roomResolve(b.room);
       if (r.error || !r.room) { json(res, 400, { ok: false, reason: r.error ?? "room required" }); return; }
       const s = roomState(r.room)!;
       if (!s.members.has(whoKey(me))) { json(res, 403, { ok: false, reason: "你不是 " + roomLabel(r.room) + " 的成员, 起不了名 / 改不了公告" }); return; }
-      if (!canRename(s, me)) { json(res, 403, { ok: false, reason: "只有本 room 的 host 能起名 / 改公告 (现在是 " + (roomHost(s) ? roomNameOf(roomHost(s)!) : "无人") + ")" }); return; }
+      const auto = b.auto === true;
+      // auto = 频道帖管家总结的自动短名: host 或该帖的频道管家 (wrc.channel.steward.<topic>) 可写;
+      // 它写 alias op、不碰显式 title —— 已有显式 title 时忽略, 已有自动短名时保留第一次的。
+      const autoSteward = auto && (() => {
+        if (!postRefOf(cfg, r.room!)?.post) return false;
+        const key = channelKeyOf(cfg, r.room!);
+        const rec = wizards.byUid(me.id);
+        const ident = key ? stewardIdentityOf(cfg, wizardStore(), key) : undefined;
+        return !!ident && !!rec && identityOfRec(rec) === ident;
+      })();
+      if (!canRename(s, me) && !autoSteward) { json(res, 403, { ok: false, reason: "只有本 room 的 host 能起名 / 改公告 (现在是 " + (roomHost(s) ? roomNameOf(roomHost(s)!) : "无人") + ")" }); return; }
       const name = (b.name ?? "").toString().trim().replace(/\s+/g, " ");
       // name 给了 (哪怕是空串) 就算「给了」: 空串 = 清掉 title, 回落到频道名 / 首条人话缩略 / 聊天名。
       const nameGiven = b.name !== undefined && b.name !== null;
       const noticeGiven = b.notice !== undefined && b.notice !== null;
+      if (auto) {
+        if (!nameGiven || !name) { json(res, 400, { ok: false, reason: "auto 需要非空的 name (自动短名)" }); return; }
+        if (noticeGiven) { json(res, 400, { ok: false, reason: "auto 只设自动短名, 不能同时改 notice" }); return; }
+        if (name.length > 60) { json(res, 400, { ok: false, reason: "名字太长 (最多 60 字)" }); return; }
+        if (s.title) { json(res, 200, { ok: true, room: r.room, skipped: true, reason: "已有显式名字, 不覆盖" }); return; }
+        if (s.alias) { json(res, 200, { ok: true, room: r.room, alias: s.alias, unchanged: true }); return; }
+        hub.write(r.room, [{ op: "alias", at: Date.now(), room: r.room, title: name, by: me }]);
+        json(res, 200, { ok: true, room: r.room, alias: name });
+        return;
+      }
       if (!nameGiven && !noticeGiven) { json(res, 400, { ok: false, reason: "name 与 notice 至少给一个" }); return; }
       if (name.length > 60) { json(res, 400, { ok: false, reason: "名字太长 (最多 60 字)" }); return; }
       // 先判公告再写名字: 公告被拒 (太长) 时整个请求不留半截。
@@ -2824,6 +2849,7 @@ const main = async (): Promise<void> => {
         ...(e.mention ? { mention: e.mention } : {}), ...(mediaFiles.length ? { files: mediaFiles } : {}),
       });
       if (!v.ok) roomLog.warn({ room: e.room, msgid: e.msgid, reason: v.reason }, "channel: 人话落行被拒");
+      else postNameTrigger?.(e.room);
     };
     /** §4.1 入站源解析 (inbound 的 resolve / send 用): base 是入站发生地 (群 / 帖子群)。
      *   - 频道帖子的原生 @ 帧 (base = 帖子自己的 chat:opk…, 配上对了): 落 topicRoomOf 定的 topic room
@@ -3301,6 +3327,23 @@ const main = async (): Promise<void> => {
         if (ops.length) hub.write(room, ops);
       }
     };
+    /** 频道帖子短名: 新内容落账后请该帖的管家读帖总结一次 (落一条不镜像的 trigger 行叫它)。
+     *  跳过条件 (postNameDue): 已有显式 title / 自动短名 / 已触发过 / 还没有文字; 频道引导期不触发;
+     *  存量帖不做批量回填 —— 下一次有新内容时走同一惰性路径, 没动静的继续用 firstAsk 兜底。 */
+    const maybeTriggerPostName = (room: string): void => {
+      const s = roomState(room);
+      if (!s || !postNameDue(s)) return;
+      if (!postRefOf(cfg, room)?.post) return;
+      const key = channelKeyOf(cfg, room);
+      if (!key || !channelMonitorWanted(cfg, wizardStore(), key)) return;
+      seatChannelRoom(room, key);
+      const steward = roomStewardOf(room, key);
+      if (!steward || wizards.byUid(steward.id)?.endedAt !== undefined) return;
+      const v = hub.append(room, { author: DAEMON, kind: "trigger", origin: "daemon", sys: POST_NAME_SYS, to: [steward], text: postNameTriggerText(room) });
+      if (v.ok) roomLog.info({ room, steward: roomWizardOf(steward.id)?.target ?? steward.id }, "post-name: 已请管家读帖起短名");
+      else roomLog.warn({ room, reason: v.reason }, "post-name: 触发管家起短名被拒");
+    };
+    postNameTrigger = maybeTriggerPostName;
     /** 引导落定: 管家进 room → 引导名下 duty 全部转给它并唤醒 → 引导离开 → 完成系统行。对引导所在的
      *  **每个** room 做一遍 (群 = 一个; 频道 = 它住过的每个 topic room, 管家各用本 room 的实例)。
      *  false = 引导不在任何 room 里 (老流程 / 没走过 room), 调用方自己回一句。 */
