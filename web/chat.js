@@ -2239,7 +2239,7 @@
 
 
   // 停滞泳道 (6h / 24h): 一行一个 wizard, 轮画成绿段; 名下有账却闲着的时段铺红底, 球在人手里 (等人回话) 的铺蓝底,
-  // 停在审批卡的时段铺橙底; 账本事件打标记。红 = 该干没干; 蓝是客观等待, 不该混成一类。
+  // 名下有账却闲着的时段铺橙底, 停在审批卡的时段铺红底; 账本事件打标记。橙 = 该干没干; 蓝是客观等待, 不该混成一类。
   // 采样是 60s 一次, 红 / 蓝 / 橙底的精度 ±1 分钟; 采样出现之前的历史只有轮与事件。窄屏换成「最长的 10 次停滞」列表。
   var ST_MARK = { 'overdue-remind': ['催办', '#e8743b', 'tri'], 'overdue-group': ['群通报', '#cf222e', 'dia'], 'undelivered': ['投不到', '#7c4dcc', 'sq'], 'pane-revive': ['pane 重建', '#7a869a', 'dot'], 'wake': ['叫醒慢', '#2f6fed', 'ring'] };
   var stLaneName = function (w) { var n = nodeOf(w); return (n && n.name) || String(w).replace(/^chat:/, '').slice(-10); };
@@ -2247,7 +2247,7 @@
   var stLanesSection = function (d) {
     var L = d.lanes;
     if (d.win !== '6h' && d.win !== '24h') return '';
-    var head = '<section class="st-sec"><div class="st-h"><h3>停滞泳道 <small>绿 = 在跑的轮 · 红底 = 名下有账却闲着 · 蓝底 = 在等人回话 · 橙底 = 停在审批卡 · 标记 = 账本事件</small></h3></div>';
+    var head = '<section class="st-sec"><div class="st-h"><h3>停滞泳道 <small>绿 = 在跑的轮 · 橙底 = 名下有账却闲着 · 蓝底 = 在等人回话 · 红底 = 停在审批卡 · 标记 = 账本事件</small></h3></div>';
     if (!L || !L.lanes.length) return head + '<div class="bd-none">这段时间没有可画的泳道。</div></section>';
     var note = L.sampled ? '' : '<div class="st-sub">这段时间没有 60s 状态采样, 只有轮与账本事件, 没有「欠账闲着 / 等人 / 停在审批卡」的底色。</div>';
     var legend = stLegend(Object.keys(ST_MARK).map(function (k) { return { name: ST_MARK[k][0], color: ST_MARK[k][1] }; }));
@@ -2275,9 +2275,9 @@
     L.lanes.forEach(function (ln, i) {
       var y = T + i * rh;
       o.push('<text class="st-lane-nm" x="' + (lab - 6) + '" y="' + (y + 13) + '" text-anchor="end" data-node="' + esc(ln.w) + '">' + esc(stLaneName(ln.w).slice(0, 14)) + '</text>');
-      ln.owe.forEach(function (sp) { o.push('<rect x="' + X(sp[0]).toFixed(1) + '" y="' + y + '" width="' + Math.max(2, X(sp[1]) - X(sp[0])).toFixed(1) + '" height="' + (rh - 2) + '" fill="#fdecec" stroke="#f3c6c6"><title>' + esc(stLaneName(ln.w)) + ' 欠账闲着 ' + stMin(sp[1] - sp[0]) + ' · ' + stTime(sp[0], d.win) + '</title></rect>'); });
+      ln.owe.forEach(function (sp) { o.push('<rect x="' + X(sp[0]).toFixed(1) + '" y="' + y + '" width="' + Math.max(2, X(sp[1]) - X(sp[0])).toFixed(1) + '" height="' + (rh - 2) + '" fill="#fff0db" stroke="#f0cf9a"><title>' + esc(stLaneName(ln.w)) + ' 欠账闲着 ' + stMin(sp[1] - sp[0]) + ' · ' + stTime(sp[0], d.win) + '</title></rect>'); });
       (ln.wait || []).forEach(function (sp) { o.push('<rect x="' + X(sp[0]).toFixed(1) + '" y="' + y + '" width="' + Math.max(2, X(sp[1]) - X(sp[0])).toFixed(1) + '" height="' + (rh - 2) + '" fill="#eaf2ff" stroke="#b6cff5"><title>' + esc(stLaneName(ln.w)) + ' 在等人回话 ' + stMin(sp[1] - sp[0]) + ' · ' + stTime(sp[0], d.win) + '</title></rect>'); });
-      ln.park.forEach(function (sp) { o.push('<rect x="' + X(sp[0]).toFixed(1) + '" y="' + y + '" width="' + Math.max(2, X(sp[1]) - X(sp[0])).toFixed(1) + '" height="' + (rh - 2) + '" fill="#fff0db" stroke="#f0cf9a"><title>' + esc(stLaneName(ln.w)) + ' 停在审批卡 ' + stMin(sp[1] - sp[0]) + ' · ' + stTime(sp[0], d.win) + '</title></rect>'); });
+      ln.park.forEach(function (sp) { o.push('<rect x="' + X(sp[0]).toFixed(1) + '" y="' + y + '" width="' + Math.max(2, X(sp[1]) - X(sp[0])).toFixed(1) + '" height="' + (rh - 2) + '" fill="#fdecec" stroke="#f3c6c6"><title>' + esc(stLaneName(ln.w)) + ' 停在审批卡 ' + stMin(sp[1] - sp[0]) + ' · ' + stTime(sp[0], d.win) + '</title></rect>'); });
       ln.turns.forEach(function (t) { o.push('<rect x="' + X(t[0]).toFixed(1) + '" y="' + (y + 4) + '" width="' + Math.max(1.5, X(t[1]) - X(t[0])).toFixed(1) + '" height="10" rx="2" fill="#2da44e" fill-opacity=".85"><title>' + stTime(t[0], d.win) + ' · 一轮 ' + stMin(t[1] - t[0]) + (t[2] ? ' · ' + t[2] + ' 次调用' : '') + '</title></rect>'); });
       ln.marks.forEach(function (m) {
         var mk = ST_MARK[m[1]], cx = X(m[0]).toFixed(1), cy = y + 9, ttl = '<title>' + esc(mk[0]) + (m[2] ? ' ' + stSec(m[2]) : '') + ' · ' + stTime(m[0], d.win) + '</title>';
@@ -2328,7 +2328,7 @@
     var hasS = d.states.wk.some(function (v) { return v !== null; });
     var parSeries, parChart, parTop;
     if (hasS) {
-      parSeries = [{ name: '工作中', color: '#2da44e', vals: d.states.wk }, { name: '停在审批卡', color: '#f0a23b', vals: d.states.pk }, { name: '闲着但欠账', color: '#e5484d', vals: d.states.ow }];
+      parSeries = [{ name: '工作中', color: '#2da44e', vals: d.states.wk }, { name: '停在审批卡', color: '#e5484d', vals: d.states.pk }, { name: '闲着但欠账', color: '#f0a23b', vals: d.states.ow }];
       parTop = Math.max.apply(null, d.par.max.concat(d.states.wk.map(function (v, i) { return (v || 0) + (d.states.pk[i] || 0) + (d.states.ow[i] || 0); }), [2]));
       var memMax = Math.max.apply(null, d.states.mem.map(function (v) { return v || 0; }).concat(1));
       parChart = stChart('par', d, { kind: 'steps', series: parSeries, lines: [{ vals: d.par.max, color: '#1f2328', dash: '4 3' }], right: { vals: d.states.mem, max: stNice(memMax), color: '#7a869a', fmt: function (v) { return v >= 1000 ? (v / 1000).toFixed(1) + 'GB' : Math.round(v) + 'MB'; } }, yfmt: stNum, yint: true, h: 140, max: parTop });
