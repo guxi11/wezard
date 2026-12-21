@@ -85,6 +85,12 @@ assert.ok(!/notify|sendText|replyStream|sendMessage/.test(wiring), "只打日志
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 assert.ok(/const mtimeOf = \(target: string\): number => transcriptActiveAt\(target\) \|\| now;/.test(src), "pane 上限的「最久没动」排序同口径");
+// 关系图 / 名册的 lastActivity 同口径: 只认 transcript 最后一条真记录, mtime 仅作回落 (外部碰新不算活动)
+{
+  const peer = src.slice(src.indexOf("const peerInfoOf = async"), src.indexOf("const byRecent = "));
+  assert.ok(peer.includes("lastRecordMs(jsonlPath) || statSync(jsonlPath).mtimeMs"), "peerInfoOf 的 lastActivity 优先 lastRecordMs, 拿不到才回落 mtime");
+  assert.ok(src.includes("lastActivity: (target) => transcriptActiveAt(target)"), "bridge.lastActivity 与 transcriptActiveAt / 空闲回收同口径");
+}
 assert.ok(idx.slice(idx.indexOf("const idleSweep"), idx.indexOf("setInterval(idleSweep")).includes('"idle reap sweep"') && !/if \(r\.reaped\.length\) log\.info/.test(wiring), "每轮清扫都留日志");
 
 // ── ⑦ 刚重生的 pane 不被回收 (BobZane 每 5 分钟被杀又拉起的死循环) ──
@@ -122,6 +128,6 @@ assert.ok(wiring.length > 0 && idx.slice(idx.indexOf("const reapVeto"), idx.inde
 }
 const hangingSrc = src.slice(src.indexOf("const hanging = ("), src.indexOf("const parkedNow"));
 assert.ok(hangingSrc.includes("openToolUses(jsonl, startedAt)"), "hanging 只数本 CLI 进程启动之后发出的调用");
-assert.ok(src.includes("live.startedAt)") && (src.match(/hanging\(target, live\.sessionId, live\.startedAt\)/g) ?? []).length === 2, "idleVerdict / parkedNow 都带上进程启动时刻");
+assert.ok(src.includes("live.startedAt)") && (src.match(/hanging\(target, live\.sessionId, live\.startedAt\)/g) ?? []).length === 3, "idleVerdict / parkedNow / inFlightNow 都带上进程启动时刻 (667a50d 加了 inFlightNow, 旧钉还是 2 处)");
 
 console.log("idle-reap: 阈值 + 豁免矩阵 + 配置 + 接线全过");

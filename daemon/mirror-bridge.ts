@@ -2774,8 +2774,9 @@ export interface MirrorBridge {
    *  the pane cap's reap — the next inbound resurrects it via the dead-pane
    *  `--resume` path with its whole context (reap = asleep, /kill = dead). */
   sleepPane: (target: string) => Promise<{ ok: boolean; reason?: string }>;
-  /** Transcript mtime of the session bound to `target`; 0 = no session / not
-   *  written yet. One statSync, no tmux — no pane probe. */
+  /** 会话最后一次真活跃的时刻: transcript 最后一条带 timestamp 的记录, 没有 (刚起) 才回落
+   *  文件 mtime; 0 = 没有会话 / 读不到。不要直接用 mtime —— 闲置会话的 jsonl 会被外部碰新
+   *  (见 peers.ts `lastRecordMs`)。 */
   lastActivity: (target: string) => number;
   /** Transcript 里最后一条真记录 (带 timestamp) 的时刻; 0 = 没有会话 / 还没写过 / 读不到。
    *  这是「这一轮还在前进」的判据 (room-hub 判忙升级); 不要改用 mtime —— 闲置会话的 jsonl
@@ -6924,8 +6925,9 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     const paneAlive = pane && probe ? await tmuxPaneAlive(pane) : false;
     const tag = tagOfKey(t);
     const name = displayName(t);
+    // 只认真记录, 不信外部 mtime (metadata 行 / 重写会把闲置 transcript 碰新) —— 同 transcriptActiveAt。
     let lastActivity = 0;
-    try { if (jsonlPath) lastActivity = statSync(jsonlPath).mtimeMs; } catch { /* not written yet */ }
+    try { if (jsonlPath) lastActivity = lastRecordMs(jsonlPath) || statSync(jsonlPath).mtimeMs; } catch { /* not written yet */ }
     // 摘要是惰性的: 名册 (最大的调用方) 有自己的一行摘要 (lastExchange) 不读这个, 以前每次全量 summarizeTail
     // 几百份 transcript 只为了被覆盖。真有人读 (rolepage 世界快照 / peers 列表) 才算, 且 summarizeTail 自带缓存。
     let summary: string | undefined;
@@ -8233,10 +8235,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       return r;
     },
     sleepPane: (target) => downPane(target, false),
-    lastActivity: (target) => {
-      const jsonl = jsonlOf(target);
-      try { return jsonl ? statSync(jsonl).mtimeMs : 0; } catch { return 0; }
-    },
+    lastActivity: (target) => transcriptActiveAt(target),
     lastRecordAt: (target) => {
       const jsonl = jsonlOf(target);
       if (!jsonl) return 0;
