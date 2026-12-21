@@ -5,6 +5,7 @@ import { DAEMON, applyOp, type MsgRow } from "../shared/room.js";
 import { buildClosedDone, buildDescendantActivity, buildOpenChildDuties, groupSysOf, overdueDue, parkedOverdue } from "../shared/room-overdue.js";
 import { staleDutyDue } from "../shared/room-stale.js";
 import { staleGcAutoDue } from "../daemon/room-stale-gc.js";
+import { ConfigSchema } from "../shared/config.js";
 import { H, W, room, say, uid } from "./room-fixture.js";
 
 const A = W(uid(1)), B = W(uid(2)), C = W(uid(3)), T = H("T1");
@@ -133,5 +134,8 @@ const addSys = (s: ReturnType<typeof room>, at: number, sys: string, re: string[
   assert.equal(staleGcAutoDue(t0, t0 + 60 * MIN, 60), true, "满间隔跑一轮");
   assert.equal(staleGcAutoDue(t0, t0 + 120 * MIN, 60), true, "上次之后一直没跑, 满足就继续");
 }
+
+// ⑤ 缺省开启定时兜底: 长期无人动的账不用人记得去清
+assert.equal(ConfigSchema.shape.rooms.parse(undefined).staleGc.autoRunMin, 60);
 
 console.log("room-stale ok");

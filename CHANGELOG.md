@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- **活干完了账还开着、反复冒「疑似僵尸账」(admin 消息 805)** — 处理人把交代回在追问行上 (need → 提问者回一句 → done 回那句) 时, 那句回复不开账, 判定成普通线程回复, 原账永远不关。`shared/room.ts` `threadRoot`: wizard 的回复沿 `re` 链认回自己名下唯一那条开着的账 (中途遇到开过别的账的行、或通向多条都不认)。
+- 定时陈旧清理丢了 `noMirror`, 绑定 room 里收账行会发进企微 (`daemon/index.ts`)。
+
+### Changed
+- `rooms.staleGc.autoRunMin` 缺省 0 → 60: 空闲满 `minIdleMin` (1440) 且无未关子件 / 活跃 plan / 不在等人的账自动 canceled (不唤醒), 不再只靠手动 `wezard rooms gc`。
+
 ## [3.0.21] - 2026-12-21
 
 ### Added

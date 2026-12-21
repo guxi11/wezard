@@ -3050,12 +3050,12 @@ const main = async (): Promise<void> => {
       });
       json(res, 200, { ok: out.every((x) => !("error" in x)), rooms: out });
     }));
-    // 陈旧 duty 批量收账 (受支持的写入口; 判定 shared/room-stale.ts): 只由显式 CLI / HTTP 触发, 不自动跑。
+    // 陈旧 duty 批量收账 (受支持的写入口; 判定 shared/room-stale.ts): 显式 CLI / HTTP 触发 (定时兜底见下)。
     // dry-run 默认 —— 只列候选; --run 才经 hub.append 落 canceled (silent: 不唤醒处理人)。
     const staleGc = createStaleGc({
       log: roomLog, now: () => Date.now(),
       thresholds: () => ({ minIdleMin: cfg.rooms?.staleGc?.minIdleMin ?? 1440, humanWaitMin: cfg.rooms?.staleGc?.humanWaitMin ?? 1440 }),
-      rooms: roomStore.ids, stateOf: roomState, append: (room, d, extra) => hub.append(room, d, extra),
+      rooms: roomStore.ids, stateOf: roomState, append: (room, d, extra, opts) => hub.append(room, d, extra, opts),
       wizardOf: roomWizardOf, nameOf: roomNameOf,
       // plan store 不健康时 fail closed: 当作还活着 (不收属于未知 plan 的账)。
       planActive: (id) => { try { const pl = plans.get(id); return !!pl && (pl.state === "active" || pl.state === "paused"); } catch { return true; } },

@@ -8,8 +8,8 @@
 // 人问的账被收掉时, 在同一 room 再落一条 system 行 (sys 同为 stale-gc, re 指向那条 ask),
 // 让人知道「这问没人在做, 已经关了」; 绑定 room 里两行都会镜像进企微。
 //
-// 默认只给显式调用 (CLI `wezard rooms gc [--run]` / POST /rooms/stale-gc, dry-run 默认);
-// rooms.staleGc.autoRunMin > 0 时 daemon 按看门狗节拍定时兜底跑一轮 (dryRun:false, 仍跳过正忙 holder),
+// 显式调用: CLI `wezard rooms gc [--run]` / POST /rooms/stale-gc (dry-run 默认)。
+// 另有定时兜底 (rooms.staleGc.autoRunMin, 缺省 60, 0 = 关; dryRun:false, 仍跳过正忙 holder),
 // 让没人记得手动清时的僵尸账也有出口。
 import type { Logger } from "pino";
 import { DAEMON, type Draft, type JudgeCtx, type RoomState, type Verdict, type Who } from "../shared/room.js";

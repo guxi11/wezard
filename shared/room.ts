@@ -772,6 +772,18 @@ export const wakesInWindow = (s: RoomState, now: number, windowMs = WAKE_WINDOW_
 const resolveStatus = (d: Draft, holdsAny: boolean): ReplyStatus | undefined =>
   d.statusGiven && d.status ? d.status : holdsAny ? (d.text.trim() ? "done" : "passed") : undefined;
 
+/** 追问 / 补充行本身不开账: 处理人把交代回在它上面时, 认回它所跟的那条账 —— 沿 re 链上溯到第一条开过账的行,
+ *  是自己名下且还开着的才认 (开在别人名下的行, 如对人的 need, 回它说的是那件事, 到此为止); 通向不止一条 = 有歧义, 不认。不认回就成了「活干完了, 账永远开着」(need → 提问者回一句 → done 回在那句上)。 */
+const threadRoot = (s: RoomState, id: string, who: Who): string | undefined => {
+  const walk = (at: string): string[] => {
+    const opened = [...s.duties.values()].filter((x) => x.msg === at);
+    if (opened.length) return opened.some((x) => !x.closed && holderMatches(s, x, who)) ? [at] : [];
+    return (s.byId.get(at)?.re ?? []).flatMap(walk);
+  };
+  const roots = [...new Set(walk(id))];
+  return roots.length === 1 ? roots[0] : undefined;
+};
+
 /** 判定一条发言能不能落成行; 能 → 算好 seq / id / ord / speak / closes / wake。纯函数。 */
 export const judge = (s: RoomState, d: Draft, ctx: JudgeCtx): Verdict => {
   const member = s.members.get(whoKey(d.author));
@@ -793,10 +805,14 @@ export const judge = (s: RoomState, d: Draft, ctx: JudgeCtx): Verdict => {
   if (!d.text.trim() && d.kind !== "reply" && !d.files?.length && !activate) return fail(400, "text required");
 
   // ② re 必须都在本 room
-  const re = [...new Set(d.re ?? [])];
-  const missing = re.filter((id) => !s.byId.has(id));
+  const given_re = [...new Set(d.re ?? [])];
+  const missing = given_re.filter((id) => !s.byId.has(id));
   if (missing.length) return fail(400, "re 不在这个 room: " + missing.join(", "));
-  if (d.kind === "reply" && !re.length) return fail(400, "reply 必须带 re");
+  if (d.kind === "reply" && !given_re.length) return fail(400, "reply 必须带 re");
+  // wizard 的回复指到追问行上 → 认回原账; 原账 id 一并写进行的 re (超时 / 提醒 / 覆盖检查都按 re 认账)。
+  const targets = d.kind === "reply" && d.author.kind === "wizard"
+    ? [...new Set(given_re.map((id) => threadRoot(s, id, d.author) ?? id))] : given_re;
+  const re = [...new Set([...given_re, ...targets])];
 
   // activate 的合法形状: re 恰一条本 room 最后一条人话; to 至多一个 wizard; 同一条人话只激活一次。
   if (activate) {
@@ -819,7 +835,7 @@ export const judge = (s: RoomState, d: Draft, ctx: JudgeCtx): Verdict => {
     const retire = !!d.statusGiven && (d.status === "canceled" || d.status === "passed");
     const retirable = (x: Duty): boolean => retire && holderOf(s, x)?.kind === "human" && sameWho(x.asker, d.author);
     const mine = (id: string): Duty[] => openDuties(s).filter((x) => x.msg === id && (isHuman || isDaemon ? true : holderMatches(s, x, d.author) || retirable(x)));
-    const holds = re.map((id) => ({ id, duties: mine(id) }));
+    const holds = targets.map((id) => ({ id, duties: mine(id) }));
     const holdsAny = holds.some((h) => h.duties.length);
     status = resolveStatus(d, holdsAny);
     if (status && !isHuman && !isDaemon) {

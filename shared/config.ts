@@ -487,7 +487,7 @@ export const ConfigSchema = z.object({
     staleGc: z.object({
       minIdleMin: z.number().int().min(0).default(1440).describe("陈旧 duty 批量清理 (wezard rooms gc / POST /rooms/stale-gc) 的空闲阈值: 距最后一次活动超过这么多分钟的账才算候选; 0 = 关整条通路"),
       humanWaitMin: z.number().int().min(0).default(1440).describe("陈旧清理对「人问的账」的下限: 提问者是人时至少要空闲这么多分钟 (与 minIdleMin 取大)"),
-      autoRunMin: z.number().int().min(0).default(0).describe("定时兜底清理间隔 (分钟): 每隔这么久自动跑一轮 stale-gc (dryRun:false, 跳过正忙的 holder, 与显式 CLI 同一套判据); 0 = 关 (只由显式 CLI / HTTP 触发)"),
+      autoRunMin: z.number().int().min(0).default(60).describe("定时兜底清理间隔 (分钟): 每隔这么久自动跑一轮 stale-gc (dryRun:false, 跳过正忙的 holder, 与显式 CLI 同一套判据), 长期无人动的账自动收掉; 0 = 关 (只由显式 CLI / HTTP 触发)"),
     }).default({}).describe("陈旧 duty 批量清理的判据 (显式 CLI / HTTP 触发; autoRunMin > 0 时按看门狗节拍自动兜底; 血缘有未关子件 / 活跃 plan / 人在等 (need) 的一律不收)"),
     longTurn: z.number().int().min(0).default(60).describe("长回合中途升级 (P1-1): 同一 wizard 连续忙且仍持有未结 duty 超过这么多分钟 → 给它排一条「回一条 progress, 不用停手」的提醒, 并在安全时 (没有在飞工具调用 / 挂起审批卡) 按一次 Esc; 0 = 关。只看这一场连续忙, 轮终清零"),
     replyHint: z.object({

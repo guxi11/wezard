@@ -133,4 +133,26 @@ const A = W(uid(1)), B = W(uid(2)), C = W(uid(3)), out = W(uid(7)), human = H("T
   say(s, { author: B, kind: "reply", re: [first.id], text: "完" });
   assert.deepEqual(wakeTargets(s, later), [C.id]);
 }
+// done 回在追问行上 = 回在原账上 (need → 提问者回一句 → 执行者 done 回那句): 原账关掉
+{
+  const s = room("dm:thread", [A, B]);
+  const task = say(s, { author: A, kind: "task", to: [B], text: "上线" });
+  const need = say(s, { author: B, kind: "reply", re: [task.id], status: "need", statusGiven: true, text: "push 被拒" });
+  const back = say(s, { author: A, kind: "reply", re: [need.id], text: "合完再推" });
+  const done = say(s, { author: B, kind: "reply", re: [back.id], text: "推完了" });
+  assert.equal(done.status, "done");
+  assert.deepEqual(done.re, [back.id, task.id]);
+  assert.equal(openDuties(s).length, 0);
+  // 原账已关: 再回追问行只是普通线程回复
+  assert.equal(say(s, { author: B, kind: "reply", re: [back.id], text: "补一句" }).status, undefined);
+}
+// 追问行通向两条账 = 有歧义, 不认
+{
+  const s = room("dm:thread2", [A, B]);
+  const t1 = say(s, { author: A, kind: "task", to: [B], text: "一" });
+  const t2 = say(s, { author: A, kind: "task", to: [B], text: "二" });
+  const p = say(s, { author: B, kind: "reply", re: [t1.id, t2.id], status: "progress", statusGiven: true, text: "在做" });
+  assert.equal(say(s, { author: B, kind: "reply", re: [p.id], text: "嗯" }).status, undefined);
+  assert.equal(openDuties(s).length, 2);
+}
 console.log("room-duty ok");
