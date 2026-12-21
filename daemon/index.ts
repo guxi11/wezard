@@ -162,6 +162,7 @@ import { registerPlanRoutes } from "./plan-http.js";
 import { renderReminder } from "../shared/reminder.js";
 import { busyOf, createHandoffs, handedOff, handingOff, type Pending as PendingHandoff } from "./handoff.js";
 import { coldGateOf, wakeCostOf, decide, occupies, rankCandidates, routeDiagnostics, renderCandidates, signalReasons, tierFor, type RouteRow } from "./route.js";
+import { resolveSpawnCwd } from "./spawn-cwd.js";
 import { parseWhen, planHasOpenDuty, renderRoomRead, roomKindOf, whoRef } from "../shared/room-view.js";
 import { renderRowSearch } from "../shared/room-search.js";
 import { memberLabel } from "../shared/room-label.js";
@@ -4567,8 +4568,15 @@ const main = async (): Promise<void> => {
       if (!fromR.ok) { return { status: fromR.status, body: { ok: false, reason: fromR.reason, ...(fromR.candidates ? { candidates: fromR.candidates } : {}) } }; }
       const source = fromR.target;
       const sourceInfo = m.sessionInfo(source);
+      // 显式 cwd 优先; 省略时 clone 跟来源同 cwd (fork 必须同目录), 白板 spawn 跟随调用方工作区。
+      const spawnCwd = resolveSpawnCwd({
+        explicit: expandHome((b.cwd ?? "").toString().trim()),
+        inherit,
+        sourceCwd: sourceInfo?.cwd,
+        callerCwd: m.getCwd(self).runningCwd,
+      });
       const forkBackend = inherit && sourceInfo && existsSync(sourceInfo.jsonlPath)
-        && (!b.cwd?.trim() || expandHome(b.cwd.trim()) === sourceInfo.cwd) ? sourceInfo.cli : undefined;
+        && (!spawnCwd || expandHome(spawnCwd) === sourceInfo.cwd) ? sourceInfo.cli : undefined;
       const pick = pickTier(cfg, b.tier, { model: b.model, effort: askedEffort }, forkBackend);
       if (!pick.ok) return { status: 400, body: pick };
       const effort = pick.effort;
@@ -4635,7 +4643,7 @@ const main = async (): Promise<void> => {
         cli: pick.cli,
         model: pick.model,
         effort,
-        cwd: b.cwd,
+        cwd: spawnCwd,
         systemPrompt: charter,
         inherit,
         // Fork initialization carries no task; actual work is durably accepted below.
