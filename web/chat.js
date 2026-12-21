@@ -2838,10 +2838,32 @@
     });
   };
   // ── 载入 / 渲染 ────────────────────────────────────────────────────
+  // 滚动状态 = 贴底? + scrollTop + 视口里第一条可见行的 id 与它相对 thread 顶的偏移。
+  // 重绘后按这一行对齐而不是只写回 scrollTop: 轮询回包窗口滑动 / 上方块折叠展开都会让内容高度变,
+  // 只恢复数字 scrollTop 时正在看的那一截会整体上移 (闪走)。
   var scrollState = function () {
-    return { top: thread.scrollTop, pinned: thread.scrollHeight - thread.scrollTop - thread.clientHeight < 90 };
+    var boxTop = thread.getBoundingClientRect().top;
+    var anchor = null;
+    for (var i = 0; i < inner.children.length; i++) {
+      var c = inner.children[i], id = c.getAttribute('data-id');
+      if (!id) continue;
+      var rc = c.getBoundingClientRect();
+      if (rc.bottom > boxTop + 1) { anchor = { id: id, top: rc.top - boxTop }; break; }
+    }
+    return { top: thread.scrollTop, pinned: thread.scrollHeight - thread.scrollTop - thread.clientHeight < 90, anchor: anchor };
   };
-  var restore = function (st) { thread.scrollTop = st.pinned ? thread.scrollHeight : st.top; };
+  var restore = function (st) {
+    if (st.pinned) { thread.scrollTop = thread.scrollHeight; return; }
+    if (st.anchor) {
+      for (var i = 0; i < inner.children.length; i++) {
+        var c = inner.children[i];
+        if (c.getAttribute('data-id') !== st.anchor.id) continue;
+        thread.scrollTop = st.top + (c.getBoundingClientRect().top - thread.getBoundingClientRect().top) - st.anchor.top;
+        return;
+      }
+    }
+    thread.scrollTop = st.top;
+  };
   var scrollBottom = function () { thread.scrollTop = thread.scrollHeight; };
   // 左上角 = 这一页的主张: 站在谁的位置上 (role, 视角), 它一睁眼背着什么 (宪章), 家在哪、什么时候出生。
   // 永远是 role 的名片: 选中 room 只换右侧的 detail, 不换名片。
@@ -2983,6 +3005,21 @@
     if (!roomCache[id]) { roomCacheOrder.push(id); if (roomCacheOrder.length > 12) delete roomCache[roomCacheOrder.shift()]; }
     roomCache[id] = r;
   };
+  // 服务端一页只回最近的 limit 条: 新消息进来会把最老的几条挤出窗口。轮询时把上一份里被挤掉的
+  // 头部接回前面 (像 wizard 时间轴那样只增不减), 否则 scrollTop 写回去了、正在看的内容却整体上移。
+  // 新旧窗口没有交集 (一次进来 ≥ limit 条, 如页面隐藏很久后恢复) 就不接: 中间缺一段不如整页换掉。
+  var ROOM_KEEP_MAX = 500;
+  var keepPrevHead = function (prev, prevEarlier) {
+    var ms = D.msgs;
+    if (!prev.length || !ms.length) return;
+    var firstSeq = ms[0].seq;
+    if (prev[prev.length - 1].seq < firstSeq) return;
+    var kept = prev.filter(function (m) { return m.seq < firstSeq; });
+    if (!kept.length) return;
+    D.msgs = kept.concat(ms);
+    D.earlier = prevEarlier;
+    if (D.msgs.length > ROOM_KEEP_MAX) { D.msgs = D.msgs.slice(-ROOM_KEEP_MAX); D.earlier = D.msgs[0].id; }
+  };
   // poll = 定时刷新 (tick), 区别于人点开: 回包与上一份没有差别就一个字也不碰 DOM; 有差别时滚动位置在「替换 innerHTML 的那一刻」现取现还
   // (旧写法在发请求前取、回包后还: 请求在路上时用户滚过的距离被拽回去 —— 远端 svr 上每 4s 一次、可见), 只有贴底才跟随新内容。
   var loadRoom = function (id, limit, instant, poll) {
@@ -3000,7 +3037,9 @@
       if (poll && sig === S.roomSig) { D.at = r.at; return false; }
       S.roomSig = sig;
       var st = scrollState();
+      var prevMsgs = D.msgs, prevEarlier = D.earlier;
       applyRoom(r);
+      if (poll) keepPrevHead(prevMsgs, prevEarlier);
       renderRoom();
       if (poll || shown) {
         var hr = S.hit && S.hit.until > Date.now() && rowEl(S.hit.id);
@@ -3525,7 +3564,8 @@
     if (document.hidden || Date.now() - scrollAt < 1200) return;
     if (S.pane === 'stats') { if ((ST.win === '6h' || ST.win === '24h') && Date.now() - ST.at > ST_REFRESH_MS) loadStats(); return; }
     if (S.pane === 'board') { if (Date.now() - (B.at || 0) > BD_REFRESH_MS || (B.scope === 'role' ? bdWho() : '') !== B.who) renderBoardPane(); return; }
-    if (D.mode === 'room') loadRoom(D.roomId, Math.max(60, D.msgs.length), false, true);
+    // 轮询只取最新 60 条 (固定大小, 别随已加载条数涨成每拍重传一份长历史): 被挤掉的旧头由 keepPrevHead 接回来。
+    if (D.mode === 'room') loadRoom(D.roomId, 60, false, true);
     else if (D.mode === 'wizard' && !S.wizBusy) loadWizard(D.role, true, true);
   };
   setInterval(tick, TICK_MS);

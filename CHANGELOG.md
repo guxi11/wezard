@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **rolepage chatdetail 滚动位置被重置 (正在看的内容被顶走)** — 根因不是旧的「4s 轮询整段重画」: room 轮询回包只取最近 60 条 (`roomHistory` 的 `slice(-limit)`), 新消息进来会把最老的几条挤出窗口, 前端只把数字 `scrollTop` 写回去 —— 内容整体上移, 读得正好的那一截被闪走; 且贴底判断 / 旧头一掉 `更早` 游标也跟着变。修: ① 轮询固定只取 60 条 (不再随已加载条数涨), 回包与上一份有交集时把上份被挤掉的头部接回前面 (`keepPrevHead`, 最多留 500 条, `earlier` 游标跟着旧头走, 无交集时整页换掉); ② `scrollState` / `restore` 从「数字 scrollTop」改成「视口首条可见行的 id + 偏移」锚定, 重绘后按这一行对齐 (盖住其它上方高度变化), 贴底仍跟随新内容。测试 `tests/rolepage-scroll-window.dom.mjs` (窗口每拍滑一条: 中部 / 顶部停住不动、旧头仍在、贴底跟随)。
 - **活干完了账还开着、反复冒「疑似僵尸账」(admin 消息 805)** — 处理人把交代回在追问行上 (need → 提问者回一句 → done 回那句) 时, 那句回复不开账, 判定成普通线程回复, 原账永远不关。`shared/room.ts` `threadRoot`: wizard 的回复沿 `re` 链认回自己名下唯一那条开着的账 (中途遇到开过别的账的行、或通向多条都不认)。
 - 定时陈旧清理丢了 `noMirror`, 绑定 room 里收账行会发进企微 (`daemon/index.ts`)。
 
