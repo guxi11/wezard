@@ -35,7 +35,7 @@ import { computeUsage, costOf, fmtCost, fmtTokens, sumTotal, type ModelTotals } 
 import { humanWakeTail, wakeInjectOpts, wakeTailPorts } from "./wake-tail.js";
 import { newStewardSpec } from "./steward-model.js";
 import { installInboundRouter, type GuideInbound, type InboundOpts } from "./inbound.js";
-import { installChannelTransport, installChannelEvents, rawReplyStream, readChannel, isTopicChat, channelOutboundOf, sendTopicPost, sendTopicPostRaw, sendTopicReply, sendTopicReplyOrPost, type ChannelHuman, type TopicMedia } from "./channel.js";
+import { installChannelTransport, installChannelEvents, rawReplyStream, readChannel, isTopicChat, channelOutboundOf, sendTopicPost, sendTopicPostRaw, sendTopicReply, sendTopicReplyOrPost, dedupNativeChannelFrame, noteNativeRow, takeNativeRowForFallback, noteChannelFallbackRow, type ChannelHuman, type TopicMedia } from "./channel.js";
 import { channelNewPost, createSelfPostLog, newPostSeatOps, newPostTopicOfRef } from "./channel-newpost.js";
 import { channelNameOf, channelNameOfBase, channelOf, channelRefOf, knownChannels, learnChannel, markChannelPostGhost, postRefOf, postsOfChannel, topicRoomOf, topicRoomsOf } from "./channel-posts.js";
 import { POST_NAME_SYS, postNameDue, postNameTriggerText } from "./channel-post-name.js";
@@ -433,8 +433,17 @@ const main = async (): Promise<void> => {
     // 图片以 @path 文本随行 (codebuddy 的唯一通道), 账本行同时记 files。
     // 账本行只存人的原话 (rawText): prompt 里为引用加的块不进正文 —— rolepage 与之后每次
     // room_read / wake 都按行正文复读, 引用 (尤其频道帖子摘要) 进正文等于反复抄整帖。
-    const text = (a.rawText ?? a.text) + (a.images?.length ? "\n" + a.images.map((p) => "@" + p).join(" ") : "");
+    const baseText = a.rawText ?? a.text;
+    const text = baseText + (a.images?.length ? "\n" + a.images.map((p) => "@" + p).join(" ") : "");
     const streamId = String(a.streamId ?? "");
+    // 频道 @ 的两路入站去重: 同一条人话的原生帧与 topic_at_bot 事件 msgid 不同, 可能一先一后到
+    // (原生帧实测晚 3–11s)。另一路已经落了行 (兜底行/原生行) 就跳过这次落行, 只消费配对项;
+    // 配对是 1:1 的, 连续两条同样的真话仍各落一行。
+    const fromChannel = ((a.frame as { body?: { compat_info?: { source?: string } } } | undefined)?.body?.compat_info?.source ?? "") === "channel";
+    if (fromChannel && dedupNativeChannelFrame({ room, author: author.id, text: baseText, msgid: streamId })) {
+      log.info({ mod: "room", room, author: author.id, msgid: streamId }, "room: 频道两路去重 — 迟到的原生帧已有兜底行, 跳过重复落行");
+      return;
+    }
     const expires = Date.now() + 6 * 60_000;
     // 占位气泡: frame 记表 (reload 后也能收口), 先挂 loading; 第一条 re 它的 reply 覆盖 (§3a)。
     // 帖子 / 频道 room 不挂: 它们的答复只能落评论区 (send_reply), 覆盖路径被禁 —— 挂了就永远
@@ -460,6 +469,7 @@ const main = async (): Promise<void> => {
       if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, withTagHeader(a.principal, "[wezard] 这句没能进账本: " + reason), true).catch(() => undefined);
       return;
     }
+    if (fromChannel) noteNativeRow({ room, author: author.id, text: baseText, msgid: streamId });
     // 冷目标 (会话还没起): pump 贴不进没有绑定的 pane, 先起一个; pump 30s 重 kick 会接上。
     postNameTrigger?.(room);
     if (!bridge.hasMirrorTarget(a.principal)) {
@@ -2845,12 +2855,22 @@ const main = async (): Promise<void> => {
         roomLog.warn({ room: e.room, msgid: e.msgid }, "channel: room 不存在, 人话没落账本 (自愈: 下一条事件重建)");
         return;
       }
+      // 同一句可能已由原生帧路径落过行 (两边 msgid 不同, 只能按发话人+归一化正文 1:1 配对):
+      // 命中待配对的原生行就不再落兜底行, 也不登记新待配对项。
+      if (e.mention === "bot" && takeNativeRowForFallback({ room: e.room, author: e.author, text: e.text })) {
+        roomLog.info({ room: e.room, msgid: e.msgid, author: e.author }, "channel: 原生帧已落过同一句, 兜底行不重复落账");
+        return;
+      }
       const v = hub.append(e.room, {
         author: { kind: "human", id: e.author }, kind: "say", text, origin: "inbound",
         ...(e.mention ? { mention: e.mention } : {}), ...(mediaFiles.length ? { files: mediaFiles } : {}),
+        ...(e.msgid ? { ext: e.msgid } : {}),
       });
       if (!v.ok) roomLog.warn({ room: e.room, msgid: e.msgid, reason: v.reason }, "channel: 人话落行被拒");
-      else postNameTrigger?.(e.room);
+      else {
+        if (e.mention === "bot") noteChannelFallbackRow({ room: e.room, author: e.author, text: e.text });
+        postNameTrigger?.(e.room);
+      }
     };
     /** §4.1 入站源解析 (inbound 的 resolve / send 用): base 是入站发生地 (群 / 帖子群)。
      *   - 频道帖子的原生 @ 帧 (base = 帖子自己的 chat:opk…, 配上对了): 落 topicRoomOf 定的 topic room

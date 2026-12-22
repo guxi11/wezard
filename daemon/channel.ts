@@ -42,31 +42,112 @@ const seen = new Set<string>();
  *  企微把频道里 @ 机器人的话**两路**同时推: 原生帧 (chatid = 该帖子自己的 opk… 群 id) 与
  *  topic_at_bot 事件 (topic_id = 频道)。原生帧由 inbound 记一笔, topic_at_bot 等一拍认领
  *  (一帧只抵一个事件); 等不到 (企微没推原生帧) 才由桥自己落一行, 兜底不丢话。 */
-const nativeFrames = new Map<string, Array<{ at: number; chat: string }>>();
+type NativeFrame = { at: number; chat: string; msgid: string };
+const nativeFrames = new Map<string, NativeFrame[]>();
 const NATIVE_WAIT_MS = 3000;
 /** 原生帧可能比事件先到: 认领窗口往前放这么多。 */
 const NATIVE_SKEW_MS = 2000;
-/** inbound 收到原生频道帧时调: 记下发话人与帖子 chatid。 */
-export const noteNativeChannelFrame = (asker: string, chat: string, at = Date.now()): void => {
-  if (!asker) return;
-  const fresh = (nativeFrames.get(asker) ?? []).filter((n) => at - n.at < NATIVE_WAIT_MS + NATIVE_SKEW_MS);
-  nativeFrames.set(asker, [...fresh, { at, chat }]);
+/** 两路迟到配对的有效期 (ms): 兜底行 ↔ 迟到的原生帧、原生行 ↔ 迟到的兜底。 */
+const CHANNEL_DEDUP_TTL_MS = 60_000;
+
+// ── 频道同一句话的两路入站去重 ───────────────────────────────────────────
+// 企微把频道里 @ 机器人的一句推两路: 原生帧 (aibot_msg_callback, compat_info.source=channel,
+// chatid = 帖子的 opk 群) 与 topic_at_bot 事件。两路 msgid 不是同一个值 (各自一套哈希), 只能按
+// (room, 发话人, 归一化正文) 1:1 配对: 兜底先落了行就登记待配对项, 迟到的原生帧命中即跳过;
+// 原生帧先落了行同理。配对项消费即删, 连续两条相同的真话仍各落一行。
+// 正文先剥零宽字符 (频道正文在 @ 占位符后留 U+200B, 原生帧没有) 再折叠空白。
+export const normChannelText = (s: string): string =>
+  s.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").replace(/\s+/g, " ").trim();
+type PairPending = { room: string; author: string; norm: string; at: number; msgid?: string };
+let pendingFallbacks: PairPending[] = [];
+let pendingNatives: PairPending[] = [];
+/** 已被 topic_at_bot 认领的原生帧 msgid → 认领时刻 (原生帧落行时据此不再登记待配对)。 */
+const claimedNative = new Map<string, number>();
+const prunePending = (list: PairPending[], now: number): PairPending[] => list.filter((x) => now - x.at <= CHANNEL_DEDUP_TTL_MS);
+/** 频道兜底行 (topic_at_bot 没等到原生帧, 或评论/新帖事件) 已落账: 迟到的原生帧可据此去重。 */
+export const noteChannelFallbackRow = (e: { room: string; author: string; text: string; at?: number }): void => {
+  const now = e.at ?? Date.now();
+  const norm = normChannelText(e.text);
+  if (!norm) return;
+  pendingFallbacks = [...prunePending(pendingFallbacks, now), { room: e.room, author: e.author, norm, at: now }];
 };
-/** 认领一条 since 之后到达的原生帧 (认领即消耗); 没有 = ""。 */
-const takeNative = (asker: string, since: number): string => {
+/** 原生帧落行前调用: 命中待配对的兜底行 → 消费并返回 true (调用方跳过重复落行)。 */
+export const takeChannelFallbackForNative = (e: { room: string; author: string; text: string; at?: number }): boolean => {
+  const now = e.at ?? Date.now();
+  const norm = normChannelText(e.text);
+  if (!norm) return false;
+  pendingFallbacks = prunePending(pendingFallbacks, now);
+  const i = pendingFallbacks.findIndex((x) => x.room === e.room && x.author === e.author && x.norm === norm);
+  if (i < 0) return false;
+  pendingFallbacks = pendingFallbacks.filter((_, j) => j !== i);
+  return true;
+};
+/** 原生帧已落行 (不是被 topic_at_bot 认领的那种): 登记待配对项, 迟到的频道兜底可据此跳过。 */
+export const noteNativeRow = (e: { room: string; author: string; text: string; msgid?: string; at?: number }): void => {
+  const now = e.at ?? Date.now();
+  const msgid = e.msgid ?? "";
+  if (msgid && (claimedNative.get(msgid) ?? 0) > 0) return;
+  const norm = normChannelText(e.text);
+  if (!norm) return;
+  pendingNatives = [...prunePending(pendingNatives, now), { room: e.room, author: e.author, norm, at: now, ...(msgid ? { msgid } : {}) }];
+};
+/** 频道兜底落行前调用: 命中待配对的原生行 → 消费并返回 true (调用方跳过重复落行)。 */
+export const takeNativeRowForFallback = (e: { room: string; author: string; text: string; at?: number }): boolean => {
+  const now = e.at ?? Date.now();
+  const norm = normChannelText(e.text);
+  if (!norm) return false;
+  pendingNatives = prunePending(pendingNatives, now);
+  const i = pendingNatives.findIndex((x) => x.room === e.room && x.author === e.author && x.norm === norm);
+  if (i < 0) return false;
+  pendingNatives = pendingNatives.filter((_, j) => j !== i);
+  return true;
+};
+/** topic_at_bot 认领了一条原生帧: 该帧不再算「待配对的迟到件」。 */
+const markNativeClaimed = (msgid: string): void => {
+  if (!msgid) return;
+  const now = Date.now();
+  for (const [id, t] of claimedNative) if (now - t > CHANNEL_DEDUP_TTL_MS) claimedNative.delete(id);
+  claimedNative.set(msgid, now);
+  pendingNatives = pendingNatives.filter((x) => x.msgid !== msgid);
+};
+/** inbound 收到原生频道帧时调: 记下发话人、帖子 chatid 与帧 msgid。 */
+export const noteNativeChannelFrame = (asker: string, chat: string, opts: { msgid?: string; at?: number } = {}): void => {
+  if (!asker) return;
+  const at = opts.at ?? Date.now();
+  const fresh = (nativeFrames.get(asker) ?? []).filter((n) => at - n.at < NATIVE_WAIT_MS + NATIVE_SKEW_MS);
+  nativeFrames.set(asker, [...fresh, { at, chat, msgid: opts.msgid ?? "" }]);
+};
+/** 丢掉一条还没被认领的原生帧 (它已命中兜底行被跳过落行时用, 免得之后误被别的事件认领)。 */
+export const forgetNativeChannelFrame = (msgid: string): void => {
+  if (!msgid) return;
+  for (const [asker, list] of nativeFrames) {
+    const next = list.filter((n) => n.msgid !== msgid);
+    if (next.length !== list.length) nativeFrames.set(asker, next);
+  }
+};
+/** 认领一条 since 之后到达的原生帧 (认领即消耗); 没有 = undefined。 */
+const takeNative = (asker: string, since: number): NativeFrame | undefined => {
   const list = nativeFrames.get(asker) ?? [];
   const i = list.findIndex((n) => n.at >= since);
-  if (i < 0) return "";
+  if (i < 0) return undefined;
+  const hit = list[i]!;
   nativeFrames.set(asker, list.filter((_, j) => j !== i));
-  return list[i]!.chat;
+  markNativeClaimed(hit.msgid);
+  return hit;
 };
 /** 最多等 waitMs 看原生帧到没到。 */
-const awaitNative = async (asker: string, since: number, waitMs: number): Promise<string> => {
+const awaitNative = async (asker: string, since: number, waitMs: number): Promise<NativeFrame | undefined> => {
   for (let left = waitMs; ; left -= 100) {
     const hit = takeNative(asker, since);
     if (hit || left <= 0) return hit;
     await sleep(100);
   }
+};
+/** 原生帧落行前统一判断: 命中兜底行 → 消费并清掉待认领的原生帧, 返回 true (跳过落行)。 */
+export const dedupNativeChannelFrame = (e: { room: string; author: string; text: string; msgid?: string; at?: number }): boolean => {
+  if (!takeChannelFallbackForNative(e)) return false;
+  forgetNativeChannelFrame(e.msgid ?? "");
+  return true;
 };
 
 const MENTION_RE = /\$\{inline_mention(?::[^}]*)?\}/g;
@@ -686,15 +767,19 @@ export const installChannelEvents = (client: WSClient, cfg: Config, log: Logger,
       if (seen.has(msgid)) return;
       seen.add(msgid);
       if (seen.size > 3000) seen.delete(seen.values().next().value!);
-      const native = await awaitNative(asker, recvAt - NATIVE_SKEW_MS, facts?.nativeWaitMs ?? NATIVE_WAIT_MS);
+      const since = recvAt - NATIVE_SKEW_MS;
+      const learnPair = (opkChat: string): void => {
+        // 配上的这一对就是「帖子 → 频道」的唯一判据 (原生帧里没有频道标识)。
+        if (learnChannelPost(cfg, opkChat, topicId, postId)) {
+          log.info({ topicId, post: opkChat }, "channel post learned");
+          try { facts?.paired?.(opkChat, topicId, postId); } catch (e) { log.warn({ err: (e as Error).message, post: opkChat }, "channel paired hook failed"); }
+        }
+      };
+      const native = await awaitNative(asker, since, facts?.nativeWaitMs ?? NATIVE_WAIT_MS);
       if (native) {
         // 原生帧已把这句话投给帖子会话 (= 帖子 room 的那条人话); 桥只记账。
-        // 配上的这一对就是「帖子 → 频道」的唯一判据 (原生帧里没有频道标识)。
-        if (learnChannelPost(cfg, native, topicId, postId)) {
-          log.info({ topicId, post: native }, "channel post learned");
-          try { facts?.paired?.(native, topicId, postId); } catch (e) { log.warn({ err: (e as Error).message, post: native }, "channel paired hook failed"); }
-        }
-        log.info({ topicId, postId, msgid, nativeChat: native }, "channel at_bot: carried by native frame, bridge skip");
+        learnPair(native.chat);
+        log.info({ topicId, postId, msgid, nativeChat: native.chat }, "channel at_bot: carried by native frame, bridge skip");
         // 人明确 @ 了本机器人 —— 即便这句话不走 ingest, 也要解除本帖闩锁 (否则之后的普通消息继续被丢)。
         latchOf(roomFor(topicId, postId), false);
         await record(cfg, topicId, postMsg(await fetchPost(client, topicId, postId, log)));
@@ -709,6 +794,15 @@ export const installChannelEvents = (client: WSClient, cfg: Config, log: Logger,
       await record(cfg, topicId, postMsg(post, reply ? NO_MEDIA : media));
       if (reply) await record(cfg, topicId, replyMsg(reply, postId, media));
       const text = cleanContent(hit?.content) || "（在频道里 @ 了你，没有正文）";
+      // 等原生帧的那几秒过后它才到 (常发生在上面抓正文期间): 再认领一次再决定兜底 ——
+      // 实测原生帧可比事件晚 3–11s, 单靠 awaitNative 的窗口会把同一句话落两遍。
+      const late = takeNative(asker, since);
+      if (late) {
+        learnPair(late.chat);
+        log.info({ topicId, postId, msgid, nativeChat: late.chat }, "channel at_bot: carried by native frame (late), bridge skip");
+        latchOf(roomFor(topicId, postId), false);
+        return;
+      }
       // 兜底: 企微没推原生帧 → 桥自己落一行, 与原生路径同一个 topic room; 这一路是 topic_at_bot
       // (人 @ 了机器人), 一样记 mention:"bot" —— 直达 host, 不交给 room 的 perceptron。
       ingest({ room: roomFor(topicId, postId), author: asker, text, at, msgid, mention: "bot", ...mediaOf(media) });

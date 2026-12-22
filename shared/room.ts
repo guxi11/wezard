@@ -881,6 +881,10 @@ export const judge = (s: RoomState, d: Draft, ctx: JudgeCtx): Verdict => {
   }
 
   // ⑦ 去重 (幂等: 返回已有行)
+  // 人话行的幂等键是企微 msgid (ext): 同一个 msgid 重投只落一行。正文键去重仍豁免 inbound
+  // (人可能真连续说两句一样的话; 频道两路入站的同句配对在 channel.ts 里做, 不靠正文吞)。
+  const dupExt = d.ext && d.origin === "inbound" ? [...s.msgs].reverse().find((m) => m.ext === d.ext) : undefined;
+  if (dupExt) return { ok: true, row: dupExt, duplicate: true, degraded: [] };
   const key = dedupKey(d.author, d.kind, d.text, to, re, status);
   const dup = [...s.msgs].reverse().find((m) => ctx.now - m.at < DEDUP_WINDOW_MS && dedupKey(m.author, m.kind, m.text, m.to, m.re, m.status) === key);
   if (dup && d.origin !== "inbound") return { ok: true, row: dup, duplicate: true, degraded: [] };
