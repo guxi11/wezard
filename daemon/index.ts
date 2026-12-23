@@ -46,7 +46,7 @@ import { rebindChannel } from "./channel-rebind.js";
 import { loadMirrorStore } from "./mirror-store.js";
 import { startMirror, installMirrorEventListener } from "./mirror-bridge.js";
 import { backendFor, prewarmShell, runTmux, setTmuxTimeoutReporter, spawnTmuxClaude } from "./spawn-tmux.js";
-import { installApprovalEventListener, makeApproveHandler, requestConfirm } from "./approval.js";
+import { installApprovalEventListener, makeApproveHandler, releaseForSkipAll, requestConfirm } from "./approval.js";
 import { initDetailPersistence, makeDetailHandler, chatHandlers, configureRemoteForward, chatUrlFor, chatUrlsFor, detailRoots, publicBaseOf, setViewPort, linksDead, setRoomReader, setWorldFactsProvider, recordCharter, backfillCharter, lastChannelOf, setChannelRef } from "./detail.js";
 import { EMPTY_FACTS, type WorldFacts, type WorldFactWizard } from "../shared/world.js";
 import { clearAutoWindow, initAutoWindowPersistence, setAutoWindow } from "./session-cache.js";
@@ -5183,7 +5183,12 @@ const main = async (): Promise<void> => {
           const now = planSet(cfg, sourcePath, ask);
           if (!now.ok) return now;
           patchJsonc(sourcePath, [{ path: now.jsonPath, value: now.value }]);
+          const wasSkipAll = cfg.approval.mode === "skip_all";
           applyHot(cfg, now);
+          // 切到 skip_all 的那一刻, 切换前就挂着的卡 / hook 长轮询要一并放行 (见 releaseForSkipAll)。
+          if (!wasSkipAll && cfg.approval.mode === "skip_all") {
+            void releaseForSkipAll({ client: ws.client, log }).catch((e: unknown) => log.warn({ err: errText(e) }, "skip_all release failed"));
+          }
           // 新加的调用方在第一次调用之前就要有口令文件可读 (agent 拿不到口令就发不出请求)。
           external.syncTokens();
           return now;

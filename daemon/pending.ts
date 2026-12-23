@@ -37,6 +37,10 @@ export interface PendingMeta {
    *  `.claude/**` 写守卫 (approval.ts 的 mustCard)。三者语义相同, 用一个字段
    *  统一表达: 只挂 danger 的话, askRules 与守卫的卡会被别的卡的「⏱全过」顺手扫掉。 */
   forceSingle?: boolean;
+  /** 连 skip_all 也不该替它放行的卡: codex 原生沙箱提权 (PermissionRequest) / 外部接待
+   *  wizard 的轮次 (forceCard)。skip_all 切换时 releaseForSkipAll 据此跳过它们 ——
+   *  danger / askRules 的卡 (forceSingle) 不在其列: skip_all 本就压过它们。 */
+  hardCard?: boolean;
 }
 
 interface Pending {

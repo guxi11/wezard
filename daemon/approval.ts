@@ -10,7 +10,7 @@ import type {
 import type { Logger } from "pino";
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { type Config } from "../shared/config.js";
-import { createPending, getPending, getResolvedSnapshot, resolvePending, resolvePendingsByChat, failPending, stashResolved, markCardSent, isReloadError, type Decision } from "./pending.js";
+import { createPending, getPending, getResolvedSnapshot, listPending, resolvePending, resolvePendingsByChat, failPending, stashResolved, markCardSent, isReloadError, type Decision } from "./pending.js";
 import {
   cacheGet,
   cachePut,
@@ -1492,6 +1492,38 @@ export const mootMirrorPicker = (sessionId: string): void => {
   mirrorPickerSlots.delete(sessionId);
 };
 
+// ── 切到 skip_all: 放行已经挂着的卡 ───────────────────────────────────
+// skip_all 只在**新请求**进 handler 时才判 (见 mode === "skip_all" 分支); 切换之前就挂在
+// 长轮询上的 danger 卡 (hook 在等) 和 picker 卡 (哨兵见「卡在途」就直接 return) 没有任何
+// 东西会再看它一眼 —— 人配了「全都不用问」, 它们却一直停到 longPollSec (12h) 才超时,
+// 既不再有新卡、也没被放行。切换那一刻收掉它们: 与 allow_window 的 sweep 同款 (卡本体
+// 没有可用的 frame 去改, 发一条回执说明), 不同的是 danger 卡也在范围内 —— skip_all 本就压过它。
+// 排除项照旧: 学徒会话、codex 原生提权 / 外部接待的卡 (meta.hardCard)。
+export const releaseForSkipAll = async ({ client, log }: { client: WSClient; log: Logger }): Promise<number> => {
+  const pickers = new Set([...mirrorPickerSlots.values()].flatMap((s) => (s.reqId ? [s.reqId] : [])));
+  const hits = listPending().filter(({ reqId, meta }) =>
+    (meta.kind === "approval" ? !meta.hardCard : pickers.has(reqId)) && !apprenticeSession(meta.sessionId ?? ""));
+  hits.forEach(({ reqId }) => resolvePending(reqId, "allow"));
+  if (hits.length === 0) return 0;
+  log.info({ released: hits.length, tools: hits.map(({ meta }) => meta.toolName) }, "approval.mode → skip_all: parked requests released");
+  const byChat = hits.reduce((acc, { meta }) => {
+    const key = meta.chatKey ?? "";
+    return key ? acc.set(key, [...(acc.get(key) ?? []), meta.toolName ?? "?"]) : acc;
+  }, new Map<string, string[]>());
+  await Promise.all([...byChat].map(async ([chatKey, tools]) => {
+    if (!canReach(client, chatKey)) return;
+    try {
+      await client.sendMessage(targetChatId(chatKey), {
+        msgtype: "markdown",
+        markdown: { content: withTagHeader(chatKey, `⚡ 审批已切到 skip_all, 放行挂起的 ${tools.length} 个请求：${tools.join(" / ")}（卡上的按钮不用再点）`) },
+      });
+    } catch (e) {
+      log.warn({ err: (e as Error).message }, "skip_all release notice failed");
+    }
+  }));
+  return hits.length;
+};
+
 // ── picker 代按 → 迟到 hook 请求的去重 ─────────────────────────────────
 // 这类调用的 hook 在本地确认框被按掉**之后**才到 (CodeBuddy「本地面板先行」,
 // 与 askq 同源)。代按 Yes 的那一下就是人工审批结论 —— hook 随后送来的同一调用
@@ -2082,6 +2114,8 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
     if (batch.flushed) return;
     batch.flushed = true;
     activeBatches.delete(batchKeyOf(batch.sessionId, batch.toolName, batch.chatId));
+    // 合流窗口里就被了结的 (切 skip_all 放行 / 超时): 没人在等的卡发出去只是一张死按钮。
+    if (batch.members.every((m) => !getPending(m.reqId))) { batchById.delete(batch.batchId); return; }
     const isMulti = batch.members.length > 1;
     const card: TemplateCard = isMulti
       ? buildBatchCard(batch)
@@ -2550,6 +2584,8 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
         danger: danger?.rule,
         singleNote,
         forceSingle: mustCard,
+        // skip_all 切换时 releaseForSkipAll 要认得「连 skip_all 也不放」的两类 (见 PendingMeta.hardCard)。
+        hardCard: nativePermission || forceCard,
         sessionName,
         denyReason,
         cardSent: Boolean(resumeId), // 续接的前提就是卡已经在群里
