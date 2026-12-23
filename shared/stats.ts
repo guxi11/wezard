@@ -246,7 +246,7 @@ const addCall = (b: Buckets, c: CallRow): Buckets => {
 
 /** 轮区间扫描线: [lo,hi) 内每个 5 分钟桶的 积分 / 峰值 / 并行数持续时间。
  *  并行数 = 此刻有轮在跑的**不同会话数**: 键 = 轮的 x (sessionId 前 8 位), 同键重叠只算 1; 没有 x 的老行每行自成一键 (旧口径, 不报错)。 */
-const sweepTurns = (turns: readonly TurnRow[], lo: number, hi: number): Buckets => {
+const sweepTurns = (turns: readonly TurnRow[], lo: number, hi: number, bucketMs: number = AGG_STEP): Buckets => {
   const clipped = turns.map((t, i) => ({ s: Math.max(t.s, lo), e: Math.min(t.e, hi), key: t.x ?? `#${i}` })).filter((t) => t.e > t.s);
   const events = clipped.flatMap((t) => [{ at: t.s, d: 1, key: t.key }, { at: t.e, d: -1, key: t.key }]).sort((a, b) => a.at - b.at || a.d - b.d);
   const out: Buckets = {};
@@ -254,8 +254,8 @@ const sweepTurns = (turns: readonly TurnRow[], lo: number, hi: number): Buckets 
   let at = lo;
   const span = (from: number, to: number, c: number): void => {
     if (c <= 0 || to <= from) return;
-    for (let b = Math.floor(from / AGG_STEP); b * AGG_STEP < to; b++) {
-      const ms = Math.min(to, (b + 1) * AGG_STEP) - Math.max(from, b * AGG_STEP);
+    for (let b = Math.floor(from / bucketMs); b * bucketMs < to; b++) {
+      const ms = Math.min(to, (b + 1) * bucketMs) - Math.max(from, b * bucketMs);
       const bk = out[String(b)] ?? emptyBucket();
       const dk = String(Math.min(c, 9));
       out[String(b)] = { ...bk, pm: bk.pm + c * ms, px: Math.max(bk.px, c), pd: { ...bk.pd, [dk]: (bk.pd[dk] ?? 0) + ms } };
@@ -512,5 +512,79 @@ export const buildLanes = (rows: readonly StatRow[], from: number, to: number, t
       park: spansOf(samples.filter((x) => x.pkT?.includes(w)).map((x) => x.t)),
       marks: events.filter((e) => e.w === w).map((e): [number, EventName, number?] => (e.ms !== undefined ? [e.t, e.e, e.ms] : [e.t, e.e])).sort((a, b) => a[0] - b[0]),
     })),
+  };
+};
+
+// ── 并行 wizard 图的桶宽 (可选): 与 5 分钟聚合桶同口径, 只是换一把尺 ─────────────────────
+export type ParBucket = "live" | "1m" | "30m" | "1h" | "3h" | "6h" | "24h";
+/** 实时 = 15s 一格 (轮区间扫描线的精度; 状态采样每 60s 一次, 格内取最近一次采样); 其余按名。 */
+export const PAR_STEP: Record<ParBucket, number> = { live: 15_000, "1m": 60_000, "30m": 30 * 60_000, "1h": 3600_000, "3h": 3 * 3600_000, "6h": 6 * 3600_000, "24h": DAY_MS };
+export const PAR_BUCKETS: readonly ParBucket[] = ["live", "1m", "30m", "1h", "3h", "6h", "24h"];
+export const isParBucket = (v: string): v is ParBucket => Object.hasOwn(PAR_STEP, v);
+/** 桶宽不得大于所选窗口的跨度; 细于 5 分钟的两档要读原始行 (与泳道同一条路, 只给 6h / 24h), 实时再收窄到 6h (24h × 15s = 5760 格画不下)。 */
+export const parBucketOk = (b: ParBucket, win: WinName): boolean =>
+  PAR_STEP[b] <= WINDOWS[win].ms && (PAR_STEP[b] >= AGG_STEP || ((win === "6h" || win === "24h") && (b !== "live" || win === "6h")));
+
+export interface ParView {
+  bucket: ParBucket;
+  from: number; to: number; step: number; n: number;
+  /** 每格: 同时在跑的 wizard 数的时间加权平均 / 峰值; 分布 = 各并行数持续的毫秒 (key "9" = ≥9)。 */
+  avg: number[]; max: number[]; dist: Record<string, number>;
+  states: { wk: (number | null)[]; pk: (number | null)[]; ow: (number | null)[]; wh: (number | null)[]; mem: (number | null)[] };
+}
+
+const r2 = (v: number): number => Math.round(v * 100) / 100;
+/** 格 i 里「已经过去的」毫秒数: 最后一格只走了一部分, 不能拿整格去除 (否则平均被稀释)。 */
+const elapsedOf = (from: number, step: number, now: number, i: number): number => Math.max(1, Math.min(step, now - (from + i * step)));
+
+/** 5 分钟聚合桶 → 任意 (5 分钟整数倍) 桶宽的并行视图。 */
+export const buildParCoarse = (buckets: Buckets, bucket: ParBucket, from: number, to: number, now: number): ParView => {
+  const step = PAR_STEP[bucket];
+  const n = Math.max(1, Math.round((to - from) / step));
+  const pm = Array<number>(n).fill(0), px = Array<number>(n).fill(0);
+  const sms: (SampleBucket | undefined)[] = Array<SampleBucket | undefined>(n).fill(undefined);
+  const dist: Record<string, number> = {};
+  for (const [b, bk] of Object.entries(buckets)) {
+    const i = Math.floor((Number(b) * AGG_STEP - from) / step);
+    if (i < 0 || i >= n) continue;
+    pm[i] = pm[i]! + bk.pm;
+    px[i] = Math.max(px[i]!, bk.px);
+    sms[i] = mergeSample(sms[i], bk.sm);
+    for (const [k, v] of Object.entries(bk.pd)) dist[k] = (dist[k] ?? 0) + v;
+  }
+  const avgOf = (f: (x: SampleBucket) => number, per: (x: SampleBucket) => number = (x) => x.n): (number | null)[] =>
+    sms.map((x) => (x && per(x) > 0 ? r2(f(x) / per(x)) : null));
+  return {
+    bucket, from, to, step, n,
+    avg: pm.map((v, i) => r2(v / elapsedOf(from, step, now, i))), max: px, dist,
+    states: { wk: avgOf((x) => x.wk), pk: avgOf((x) => x.pk), ow: avgOf((x) => x.ow), wh: avgOf((x) => x.wh ?? 0), mem: avgOf((x) => x.mem, (x) => x.memN).map((v) => (v === null ? null : Math.round(v))) },
+  };
+};
+
+/** 原始行 → 细桶 (实时 15s / 1 分) 的并行视图。并行数直接用轮区间扫描线; 状态格: 1 分起取格内采样的平均, 比采样节拍还细时取最近一次采样 (两个节拍内有效)。
+ *  rows 已去重。 */
+export const buildParFine = (rows: readonly StatRow[], bucket: ParBucket, from: number, to: number, now: number): ParView => {
+  const step = PAR_STEP[bucket];
+  const n = Math.max(1, Math.round((to - from) / step));
+  const sw = sweepTurns(withoutShadowed(rows.filter((r): r is TurnRow => r.k === "t")), from, to, step);
+  const at = (i: number): Bucket | undefined => sw[String(Math.floor(from / step) + i)];
+  const samples = rows.filter((r): r is SampleRow => r.k === "s" && r.t >= from - 2 * SAMPLE_MS && r.t < to).sort((a, b) => a.t - b.t);
+  const stateOf = (i: number): SampleRow[] => {
+    const lo = from + i * step, hi = lo + step;
+    const inside = samples.filter((x) => x.t >= lo && x.t < hi);
+    if (step >= SAMPLE_MS) return inside;
+    const prior = samples.filter((x) => x.t < hi && x.t > lo - 2 * SAMPLE_MS).slice(-1);
+    return prior;
+  };
+  const cells = Array.from({ length: n }, (_, i) => stateOf(i));
+  const mean = (f: (x: SampleRow) => number | undefined): (number | null)[] =>
+    cells.map((c) => { const v = c.flatMap((x) => { const y = f(x); return y === undefined ? [] : [y]; }); return v.length ? r2(v.reduce((a, b) => a + b, 0) / v.length) : null; });
+  const dist: Record<string, number> = {};
+  for (let i = 0; i < n; i++) for (const [k, v] of Object.entries(at(i)?.pd ?? {})) dist[k] = (dist[k] ?? 0) + v;
+  return {
+    bucket, from, to, step, n,
+    avg: Array.from({ length: n }, (_, i) => r2((at(i)?.pm ?? 0) / elapsedOf(from, step, now, i))),
+    max: Array.from({ length: n }, (_, i) => at(i)?.px ?? 0), dist,
+    states: { wk: mean((x) => x.wk), pk: mean((x) => x.pk), ow: mean((x) => x.ow), wh: mean((x) => x.wh ?? 0), mem: mean((x) => x.mem).map((v) => (v === null ? null : Math.round(v))) },
   };
 };

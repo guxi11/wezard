@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  AGG_STEP, DUR_SPEC, TPS_SPEC, buildView, createCallTracker, dedupeRows, foldRows, histAdd, histCount, histMerge, histQuantile, mergeBuckets, parseStatLines,
+  AGG_STEP, DUR_SPEC, PAR_BUCKETS, PAR_STEP, TPS_SPEC, buildParCoarse, buildParFine, buildView, parBucketOk, createCallTracker, dedupeRows, foldRows, histAdd, histCount, histMerge, histQuantile, mergeBuckets, parseStatLines,
   type CallRow, type StatRow, type TurnRow, type TxLine,
 } from "../shared/stats.js";
 import { appendStat, createStatsReader, dayBuckets, dayOf, pruneStats } from "../shared/stats-store.js";
@@ -180,6 +180,66 @@ const turn = (s: number, e: number): TurnRow => ({ k: "t", s, e });
     assert.equal(Object.values(dayBuckets(dir, "2026-10-01", now))[0]!.m.opus!.o, 9);
     // 目录不存在: 读口给空视图, 不抛
     assert.equal(createStatsReader(join(dir, "nope"), { now: () => now }).read("24h").models.length, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+// ── 并行图的桶宽: 不得大于所选窗口的跨度; 细桶读原始行, 粗桶并 5 分钟桶 ─────────────
+{
+  const ok = (w: Parameters<typeof parBucketOk>[1]): string[] => PAR_BUCKETS.filter((b) => parBucketOk(b, w));
+  assert.deepEqual(ok("6h"), ["live", "1m", "30m", "1h", "3h", "6h"], "6h 窗: 24h 桶比窗口还宽, 不给");
+  assert.deepEqual(ok("24h"), ["1m", "30m", "1h", "3h", "6h", "24h"], "24h 窗: 实时 (5760 格) 不给");
+  assert.deepEqual(ok("7d"), ["30m", "1h", "3h", "6h", "24h"], "7d / 30d 窗: 细于 5 分钟要原始行, 不给");
+  assert.deepEqual(ok("30d"), ok("7d"));
+  assert.ok(PAR_BUCKETS.every((b) => PAR_STEP[b] > 0));
+
+  const t0 = Date.parse("2026-12-10T10:00:00Z");
+  const sess = (x: string, s: number, e: number): TurnRow => ({ k: "t", s, e, x });
+  // 两个会话重叠 10:10~10:20, 各自一轮; 另有一个 10:40~10:50
+  const rows: StatRow[] = [sess("a", t0 + 5 * 60_000, t0 + 20 * 60_000), sess("b", t0 + 10 * 60_000, t0 + 25 * 60_000), sess("c", t0 + 40 * 60_000, t0 + 50 * 60_000),
+    { k: "s", t: t0 + 12 * 60_000, wk: 2, pk: 0, id: 0, cd: 0, ow: 1, mem: 900 }, { k: "s", t: t0 + 13 * 60_000, wk: 2, pk: 1, id: 0, cd: 0, ow: 0, mem: 700 }];
+  const now = t0 + 60 * 60_000;
+  // 1 分一格: 10:12 / 10:13 两个会话同时在跑
+  const hour = buildParFine(rows, "1m", t0, now, now);
+  assert.equal(hour.step, 60_000);
+  assert.equal(hour.n, 60);
+  assert.equal(hour.max[12], 2, "10:12 两个会话同时在跑");
+  assert.equal(hour.max[30], 0, "10:30 没人在跑");
+  assert.equal(hour.avg[12], 2);
+  assert.equal(hour.states.wk[12], 2);
+  assert.equal(hour.states.ow[12], 1);
+  assert.equal(hour.states.wk[30], null, "没采样的格 = null, 不是 0");
+  assert.equal(hour.dist["2"], 10 * 60_000, "并行 2 个的时长 = 10:10~10:20 共 10 分钟");
+  // 实时 (15s): 采样每 60s 一次, 格内沿用最近一次采样 (两个节拍内有效, 之后 null)
+  const live = buildParFine(rows, "live", t0, t0 + 3600_000, now);
+  assert.equal(live.step, 15_000);
+  assert.equal(live.states.wk[(13 * 60 + 30) / 15], 2, "10:13:30 沿用 10:13 那次采样");
+  assert.equal(live.states.wk[(20 * 60) / 15], null, "10:20 距最近采样 > 两个节拍 → 没有");
+  assert.equal(live.max[(12 * 60) / 15], 2);
+  // 粗桶: 并 5 分钟桶, 1h 一格 = 一个桶, 与细桶同一份数据同口径
+  const b5 = foldRows(rows, t0, t0 + 3600_000);
+  const coarse = buildParCoarse(b5, "1h", t0, t0 + 3600_000, now);
+  assert.equal(coarse.n, 1);
+  assert.equal(coarse.max[0], 2);
+  assert.equal(coarse.avg[0], Math.round((40 / 60) * 100) / 100, "时间加权平均 = 轮·分 / 60");
+  assert.equal(coarse.states.wk[0], 2);
+  assert.equal(coarse.states.mem[0], 800, "内存取格内采样平均");
+  // 最后一格只走了一部分: 平均按已过去的时间除, 不被整格稀释
+  const part = buildParCoarse(b5, "1h", t0, t0 + 3600_000, t0 + 30 * 60_000);
+  assert.ok(part.avg[0]! > coarse.avg[0]!, "now 在格中间时按已过去的 30 分钟除");
+  // 读口: 不合窗口的桶宽 = undefined; 合的有 n / step; 粗桶多留一格, 窗口头上的数据不被削掉
+  const dir = mkdtempSync(join(tmpdir(), "stats-par-"));
+  try {
+    rows.forEach((r) => appendStat(dir, r));
+    const reader = createStatsReader(dir, { now: () => now });
+    assert.equal(reader.parallel!("6h", "24h"), undefined);
+    assert.equal(reader.parallel!("7d", "1m"), undefined);
+    const p1 = reader.parallel!("6h", "1h")!;
+    assert.equal(p1.step, 3600_000);
+    assert.equal(p1.n, 7, "6h / 1h = 6 格 + 对齐多留 1 格");
+    assert.equal(Math.max(...p1.max), 2);
+    const pl = reader.parallel!("6h", "live")!;
+    assert.equal(pl.n, 1440, "6h / 15s");
+    assert.equal(Math.max(...pl.max), 2);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 

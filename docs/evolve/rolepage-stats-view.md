@@ -116,6 +116,8 @@
 5. **停滞泳道** (6h / 24h): 一行一个 wizard, 轮画成段, 段内按 模型 / 工具 / 审批 着色; 段之间的空白若落在它有 duty 开着的时候就标红底; `overdue-remind` / `undelivered` / `pane-revive` / 叫醒慢 (超阈值) 打标记。点一段 → 用现有 `/api/turn` 打开那一轮 (turn store 还留着才有, 即约 24h 内)。这张图回答「wizard 什么时候停下来、停在哪」。
 6. **daemon**: loop lag p99 · RSS · 慢后台任务, 直接读 `metrics.jsonl`, 5 分钟粒度。
 
+**后续 (2026-12-23, admin 消息 824)**: ① 泳道图例分三组 (条带·状态 / 标记·账本事件 / 连线·依赖), 底色与标记各自画出图上的样子, 含义不再靠颜色词互指; ② 泳道间画依赖连线 = duty 的 `for` 血缘 (父账处理人 → 子账处理人, 落在子账开账那一刻; `shared/lane-deps.ts`, `/api/stats?lanes=1` 回 `deps`), 可开关; ③ 并行图可选桶宽 实时(15s) / 1 分 / 30 分 / 1h / 3h / 6h / 24h, 上限 = 所选时间窗, 细桶读原始行 (`/api/stats?bucket=` 回 `parallel`)。
+
 窄屏: 单列, 泳道换成「最长的 10 次停滞」列表。轮询: 只在 6h / 24h 且页面可见时每 60s 一次。
 
 配色与图例走 `dataviz` 的规矩 (模型用分类色, 状态沿用图上已有的 working 绿 / blocked 红 / idle 灰)。

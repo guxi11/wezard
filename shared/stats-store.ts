@@ -6,7 +6,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expandHome } from "./paths.js";
-import { DAY_MS, WINDOWS, buildLanes, buildView, dedupeRows, foldRows, mergeBuckets, parseStatLines, rowTime, type Buckets, type LanesView, type StatRow, type StatsView, type WinName } from "./stats.js";
+import { DAY_MS, PAR_STEP, WINDOWS, buildLanes, buildParCoarse, buildParFine, buildView, dedupeRows, foldRows, mergeBuckets, parBucketOk, parseStatLines, rowTime, type Buckets, type LanesView, type ParBucket, type ParView, type StatRow, type StatsView, type WinName } from "./stats.js";
 
 // stateDir 常是 "~/.wezard/state" 原文: 不展开会在 daemon 的 cwd 下建出字面 "~" 目录, 实时行全写丢。
 export const statsDirOf = (stateDir: string): string => join(expandHome(stateDir), "stats");
@@ -94,6 +94,8 @@ export interface StatsReader {
   read: (win: WinName, until?: number) => StatsView;
   /** 泳道 (只给 6h / 24h): 窗口内的原始轮区间 / 采样 / 停滞事件拼出来的, 不走 agg。 */
   lanes?: (win: WinName, until?: number) => LanesView | undefined;
+  /** 并行 wizard 图的另一把桶宽 (bucket 不合 win 的跨度 / 读不了 = undefined)。 */
+  parallel?: (win: WinName, bucket: ParBucket, until?: number) => ParView | undefined;
   ready?: () => boolean;
   serves?: (src: string | undefined) => boolean;
 }
@@ -104,6 +106,12 @@ export const createStatsReader = (dir: string, opts: { serves?: StatsReader["ser
   const clock = opts.now ?? Date.now;
   const cache = new Map<string, { at: number; sig: string; view: StatsView }>();
   const lanesCache = new Map<string, { at: number; sig: string; view: LanesView }>();
+  const parCache = new Map<string, { at: number; sig: string; view: ParView }>();
+  const daysOf = (from: number, to: number): string[] => {
+    const out: string[] = [];
+    for (let t = dayStart(dayOf(from)); t <= dayStart(dayOf(to - 1)); t += DAY_MS) out.push(dayOf(t));
+    return out;
+  };
   const toOf = (win: WinName, until: number | undefined, now: number): number => {
     const { step } = WINDOWS[win];
     // 窗口右端对齐到步长: 同一窗口内重复请求落在同一组桶上, 图不会随秒数抖。
@@ -124,6 +132,27 @@ export const createStatsReader = (dir: string, opts: { serves?: StatsReader["ser
       const view = buildLanes(rows, from, to);
       lanesCache.set(win + "|" + to, { at: now, sig, view });
       if (lanesCache.size > 8) lanesCache.delete(lanesCache.keys().next().value!);
+      return view;
+    },
+    parallel: (win, bucket, until) => {
+      if (!parBucketOk(bucket, win)) return undefined;
+      const now = clock();
+      const step = PAR_STEP[bucket];
+      const { ms } = WINDOWS[win];
+      // 右端对齐到桶宽; 桶宽 ≥ 5 分钟时多留一格: 对齐后最左一格可能只有一部分落在窗口内, 不多留就把窗口头上的数据削掉了。
+      const to = Math.ceil(Math.min(until ?? now, now + step) / step) * step;
+      const n = Math.ceil(ms / step) + (step >= 5 * 60_000 ? 1 : 0);
+      const from = to - n * step;
+      const days = daysOf(from, to);
+      const sig = days.map((d) => sigOf(dir, d)).join(";");
+      const key = `${win}|${bucket}|${to}`;
+      const hit = parCache.get(key);
+      if (hit && hit.sig === sig && now - hit.at < VIEW_TTL_MS) return hit.view;
+      const view = step >= 5 * 60_000
+        ? buildParCoarse(days.reduce<Buckets>((acc, d) => mergeBuckets(acc, dayBuckets(dir, d, now)), {}), bucket, from, to, now)
+        : buildParFine(dedupeRows(days.flatMap((d) => readDayRows(dir, d)).filter((r) => rowTime(r) >= from - DAY_MS && rowTime(r) < to + DAY_MS)), bucket, from, to, now);
+      parCache.set(key, { at: now, sig, view });
+      if (parCache.size > 16) parCache.delete(parCache.keys().next().value!);
       return view;
     },
     read: (win, until) => {

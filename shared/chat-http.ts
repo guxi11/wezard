@@ -37,13 +37,14 @@ import { renderToolBody } from "./detail-render.js";
 import { streamPage } from "./stream-page.js";
 import { isInjection, noteRow, renderTurnBox, roomDeco, spokenTurn, wireMsg, withNotes, wizardStream } from "./role-render.js";
 import { searchRooms } from "./room-search.js";
+import { laneDeps, type LaneDep } from "./lane-deps.js";
 import { buildDutyBoard, loadCut, roomWorthLoading, whoOfRef } from "./duty-board.js";
 import { STALE_MS } from "./duty-tree.js";
 import { chatScript, chatStyles, chatVendor, renderChatPage } from "./chat-render.js";
 import type { Asset } from "./web-assets.js";
 import type { DetailRecord, DetailStore, TurnDetailRecord } from "./detail-store.js";
 import type { SeenLog } from "./seen-log.js";
-import { isWin, type WinName } from "./stats.js";
+import { isParBucket, isWin, parBucketOk, type WinName } from "./stats.js";
 import type { StatsReader } from "./stats-store.js";
 
 export type SimpleHandler = (req: IncomingMessage, res: ServerResponse, url: URL) => void;
@@ -583,8 +584,26 @@ export const createChatRoutes = (store: DetailStore, facts?: WorldFactsProvider,
     const until = Number.isFinite(u) && u > 0 ? u : undefined;
     // 泳道只在 6h / 24h 窗口给, 且要显式 lanes=1 (数字表 / 三张图不为它多读原始行)。
     const lanes = url.searchParams.get("lanes") === "1" ? reader.lanes?.(win, until) : undefined;
-    try { json(res, 200, { ...reader.read(win, until), ...(lanes ? { lanes } : {}), available: true, at: Date.now() }); }
-    catch (e) { json(res, 500, { ok: false, error: String(e) }); }
+    // 并行图的桶宽: 不合窗口跨度的组合 (或读不了) 就不给, 前端退回窗口自带的步长。
+    const pb = url.searchParams.get("bucket") ?? "";
+    const parallel = isParBucket(pb) && parBucketOk(pb, win) ? reader.parallel?.(win, pb, until) : undefined;
+    const send = (deps?: LaneDep[]): void => {
+      try { json(res, 200, { ...reader.read(win, until), ...(lanes ? { lanes } : {}), ...(deps ? { deps } : {}), ...(parallel ? { parallel } : {}), available: true, at: Date.now() }); }
+      catch (e) { json(res, 500, { ok: false, error: String(e) }); }
+    };
+    const ledger = lanes ? liveRooms(ticket) : undefined;
+    if (!lanes || !ledger) { send(); return; }
+    // 依赖连线读账本 (duty 的 for 血缘); 账本读不到 (独立 svr 没有 room 读口) 就只是没有连线。
+    void Promise.resolve(facts ? facts(ticket.src) : EMPTY_FACTS).catch(() => EMPTY_FACTS).then((f) => {
+      const now = Date.now();
+      const snap = new Map((f.rooms ?? []).map((r) => [r.id, r] as const));
+      const cut = loadCut(lanes.from, now, 0);
+      const states = ledger.ids().filter((id) => { const r = snap.get(id); return !r || roomWorthLoading(r, cut); })
+        .flatMap((id) => { try { const s = ledger.get(id); return s ? [s] : []; } catch { return []; } });
+      const uidTarget = new Map(f.wizards.flatMap((w) => (w.uid ? [[w.uid, w.target] as const] : [])));
+      const lane = new Set(lanes.lanes.map((l) => l.w));
+      send(laneDeps(states, (uid) => uidTarget.get(uid), lanes.from, lanes.to).filter((e) => lane.has(e.a) && lane.has(e.b)));
+    });
   });
 
   return { page, styles: asset(chatStyles), script: asset(chatScript), vendor: asset(chatVendor), world, room, wizard, turn, tool, charter, search, duties, stats: statsRoute };

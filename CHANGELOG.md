@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+- **统计视图三处改进 (admin 消息 824)** — ① **停滞泳道画依赖连线**: 账本里 duty 的 `for` 血缘 (父账 → 子账) 画成泳道间的淡灰弯线 + 竖直箭头, 落在子账开出来的那一刻、指向接活的人; 悬停加粗并提示「A → B · 派活时刻 · 子账状态」; 图例里有「依赖连线 (n)」开关 (记在 localStorage), 不挡底色与标记。新纯函数 `shared/lane-deps.ts` (`laneDeps`: 跨 room 找父账, 同一泳道 / 不在名录的不画, 最多 400 条); `GET /api/stats?lanes=1` 多回 `deps` (只在能读账本的 daemon / 同机 svr; 读不到就没有, 前端说一句)。② **并行 wizard 图可选桶宽**: 默认 / 实时 (15s) / 1 分 / 30 分 / 1 小时 / 3 小时 / 6 小时 / 24 小时; **桶宽不得大于顶部所选时间窗** (不合的灰掉并写原因); 细于 5 分钟的两档读原始行 (与泳道同一条路, 只给 6h / 24h 窗, 实时只给 6h), ≥30 分的并既有 5 分钟聚合桶 (时间加权平均 / 峰值 / 状态采样均值同口径, 最后一格按已过去的时间除、不被整格稀释)。`GET /api/stats?bucket=live|1m|30m|1h|3h|6h|24h` 多回 `parallel` (`shared/stats.ts` `buildParCoarse` / `buildParFine` / `parBucketOk`, 读口 `StatsReader.parallel`; svr 走同一个读口, 无需另改); 其余几张图仍共用窗口自带的步长, 十字线改按横向比例对位 (各图格数可以不同)。
+  - 测试: `tests/lane-deps.test.ts` (新) · `tests/stats.test.ts` 补桶宽合法组合 / 细桶与粗桶同口径 / 实时格沿用最近采样 / 最后一格不稀释 / 读口。
+
 ### Fixed
 - **切到 `approval.mode: skip_all` 后, 切换前就挂着的 danger 请求既没放行也没卡 (admin 消息 816)** — `skip_all` 只在**新请求**进 `/approve` 时才判 (`approval.ts` 的 `mode === "skip_all"` 分支); 切换之前已经挂在长轮询上的 danger 卡 (hook 在等) 与 CodeBuddy picker 卡 (哨兵见 `hasMirrorPicker` 就直接 return) 之后没有任何东西再看它们, 一直停到 `longPollSec` (12h) 超时, 期间不再有新卡、也不放行。修: `config_set` 把 `approval.mode` 落成 `skip_all` 的那一刻 (`daemon/index.ts` commit, 仅 `非 skip_all → skip_all`), 调 `releaseForSkipAll` 把它们 resolve 为 allow 并往各自群发一条回执 (卡上按钮不用再点); 范围含 danger / askRules 卡 (skip_all 本就压过它们), 排除项不动 —— 学徒会话、codex 原生沙箱提权卡与外部接待 wizard 的卡 (`PendingMeta.hardCard`)。附带: `flushBatch` 发现合流窗口内成员都已被了结就不再发卡 (免得放行后又冒一张死按钮卡)。手改 config.jsonc 切 skip_all 仍要 reload (reload 本就把挂起请求 drain 后由新 daemon 在 skip_all 分支直接放行)。测试 `tests/skip-all-release.test.ts`。
 - **rolepage chatdetail 滚动位置被重置 (正在看的内容被顶走)** — 根因不是旧的「4s 轮询整段重画」: room 轮询回包只取最近 60 条 (`roomHistory` 的 `slice(-limit)`), 新消息进来会把最老的几条挤出窗口, 前端只把数字 `scrollTop` 写回去 —— 内容整体上移, 读得正好的那一截被闪走; 且贴底判断 / 旧头一掉 `更早` 游标也跟着变。修: ① 轮询固定只取 60 条 (不再随已加载条数涨), 回包与上一份有交集时把上份被挤掉的头部接回前面 (`keepPrevHead`, 最多留 500 条, `earlier` 游标跟着旧头走, 无交集时整页换掉); ② `scrollState` / `restore` 从「数字 scrollTop」改成「视口首条可见行的 id + 偏移」锚定, 重绘后按这一行对齐 (盖住其它上方高度变化), 贴底仍跟随新内容。测试 `tests/rolepage-scroll-window.dom.mjs` (窗口每拍滑一条: 中部 / 顶部停住不动、旧头仍在、贴底跟随)。
@@ -11,6 +15,7 @@
 - 定时陈旧清理丢了 `noMirror`, 绑定 room 里收账行会发进企微 (`daemon/index.ts`)。
 
 ### Changed
+- **停滞泳道图例拆成三组, 消除「橙 / 红 / 蓝」同色异义 (admin 消息 824)** — 原来标题写「橙底 / 红底」(条带背景 = 状态), 下面图例的橙 / 红 (催办 / 群通报) 却是事件标记, 读起来互相矛盾; 现在分「条带 · 状态」(淡色方块, 与图上底色一致) / 「标记 · 账本事件」(图例里画的就是图上那个形状: 三角 / 菱形 / 方块 / 圆点 / 空心圆) / 「连线 · 依赖」, 标题只描述结构, 含义只写在各图例项上。
 - `rooms.staleGc.autoRunMin` 缺省 0 → 60: 空闲满 `minIdleMin` (1440) 且无未关子件 / 活跃 plan / 不在等人的账自动 canceled (不唤醒), 不再只靠手动 `wezard rooms gc`。
 
 ## [3.0.21] - 2026-12-21
