@@ -20,7 +20,7 @@
 - 定时陈旧清理丢了 `noMirror`, 绑定 room 里收账行会发进企微 (`daemon/index.ts`)。
 
 ### Changed
-- **npm 包名改为 `agentteam` (admin 消息 839 要求先直接发包)** — `package.json` 的 `name` 由 `wezard` 改为 `agentteam`, `bin` 新增 `agentteam` / `agentteam-daemon` / `agentteam-mcp` / `agentteam-init` / `agentteam-svr` (指向与原来同一批文件), 原 `wezard*` 五个 bin 原样保留作兼容别名; 首次发布到 registry.npmjs.org。仅动包元数据, 目录 `~/.wezard`、服务名、配置键等完整改名由 agentteam 阶段 2 另行处理。
+- **npm 包名定为 `squadchat` (admin 消息 839 / 855 要求先直接发包; `agentteam` / `agentroom` 被 npm 以「与现有包过于相似」拒绝)** — `package.json` 的 `name` 由 `wezard` 改为 `squadchat`, `bin` 新增 `agentteam` / `agentteam-daemon` / `agentteam-mcp` / `agentteam-init` / `agentteam-svr` (指向与原来同一批文件), 原 `wezard*` 五个 bin 原样保留作兼容别名; 首次发布到 registry.npmjs.org (账号启用了 staged publishing, 版本进入待审, 需维护者在 npm 上批准放行)。命令名与包名可以不同: 安装 `npm i -g squadchat` 后命令仍是 `agentteam` / `wezard`。仅动包元数据, 目录 `~/.wezard`、服务名、配置键等完整改名由 agentteam 阶段 2 另行处理。
 - **停滞泳道图例拆成三组, 消除「橙 / 红 / 蓝」同色异义 (admin 消息 824)** — 原来标题写「橙底 / 红底」(条带背景 = 状态), 下面图例的橙 / 红 (催办 / 群通报) 却是事件标记, 读起来互相矛盾; 现在分「条带 · 状态」(淡色方块, 与图上底色一致) / 「标记 · 账本事件」(图例里画的就是图上那个形状: 三角 / 菱形 / 方块 / 圆点 / 空心圆) / 「连线 · 依赖」, 标题只描述结构, 含义只写在各图例项上。
 - `rooms.staleGc.autoRunMin` 缺省 0 → 60: 空闲满 `minIdleMin` (1440) 且无未关子件 / 活跃 plan / 不在等人的账自动 canceled (不唤醒), 不再只靠手动 `wezard rooms gc`。
 
