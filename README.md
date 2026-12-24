@@ -3,11 +3,11 @@
 <img src="images/banner.svg" alt="agentteam — 在企业微信里指挥一群 AI 编程 wizard" width="880" />
 
 <p>
-  <a href="https://www.npmjs.com/package/agentcorps"><img src="https://img.shields.io/npm/v/agentcorps?style=flat-square&color=07C160&label=npm" alt="npm version" /></a>
-  <a href="https://www.npmjs.com/package/agentcorps"><img src="https://img.shields.io/npm/dm/agentcorps?style=flat-square&color=07C160&label=downloads" alt="npm downloads" /></a>
+  <a href="https://www.npmjs.com/package/corps-cli"><img src="https://img.shields.io/npm/v/corps-cli?style=flat-square&color=07C160&label=npm" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/corps-cli"><img src="https://img.shields.io/npm/dm/corps-cli?style=flat-square&color=07C160&label=downloads" alt="npm downloads" /></a>
   <a href="https://github.com/guxi11/wezard/stargazers"><img src="https://img.shields.io/github/stars/guxi11/wezard?style=flat-square&color=E8825C" alt="GitHub stars" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/npm/l/agentcorps?style=flat-square&color=E8825C" alt="license" /></a>
-  <img src="https://img.shields.io/node/v/agentcorps?style=flat-square&color=339933" alt="node version" />
+  <a href="LICENSE"><img src="https://img.shields.io/npm/l/corps-cli?style=flat-square&color=E8825C" alt="license" /></a>
+  <img src="https://img.shields.io/node/v/corps-cli?style=flat-square&color=339933" alt="node version" />
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-555?style=flat-square" alt="platform" />
 </p>
 
@@ -61,7 +61,7 @@
 **1. 安装并初始化**
 
 ```bash
-npm install -g agentcorps
+npm install -g corps-cli
 agentteam init
 ```
 
@@ -468,7 +468,7 @@ agentteam version
 
 > ⬆️ **升级**：`agentteam update`。升级前就在跑的会话要 respawn 才会带上按会话注入的 hook 与 MCP——空闲的会被 daemon 自动回收，下一句话 `--resume` 重起。
 >
-> ⚠️ **卸载顺序**：先 `agentteam uninstall` 再 `npm uninstall -g agentcorps`。否则 launchd / systemd 会一直尝试拉起已删除的二进制。`~/.agentteam/` 下的 config / secrets 默认不会被清，二次安装可无缝复用。
+> ⚠️ **卸载顺序**：先 `agentteam uninstall` 再 `npm uninstall -g corps-cli`。否则 launchd / systemd 会一直尝试拉起已删除的二进制。`~/.agentteam/` 下的 config / secrets 默认不会被清，二次安装可无缝复用。
 
 ---
 
