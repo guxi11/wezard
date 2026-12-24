@@ -30,7 +30,7 @@ import type { WSClient, WsFrameHeaders } from "@wecom/aibot-node-sdk";
 import type { Card, CardAction, ReplyHandle, SendResult, Transport } from "../shared/transport.js";
 import { pickedIds } from "../shared/transport.js";
 import type { TransportRegistry } from "./transports.js";
-import { cardActionOf, createWecomTransport, renderTemplateCard, type RenderLimits } from "./transport/wecom/index.js";
+import { renderTemplateCard, type RenderLimits } from "./transport/wecom/index.js";
 import type { Logger } from "pino";
 import type { Config } from "../shared/config.js";
 import { newStewardSpec, resumedStewardSpec } from "./steward-model.js";
@@ -78,7 +78,6 @@ import type { CtxCut, TurnFrom, TurnUsage } from "./detail.js";
 import { errText } from "./last-response.js";
 import { labelFor, tagOfKey, baseOfKey, stripSigil, displayName, createdAck, windowLabel, withTagHeader, withLinkedTagHeader, chatHead, headed, tagBadge, parseTagHeader, MAX_BODY_LINKS, isInternalKey } from "../shared/session-label.js";
 import { splitMarkdown } from "../shared/md-chunk.js";
-import { transportOfRoomId } from "../shared/room-kind.js";
 import { readHookMode } from "../shared/hook-mode.js";
 import { chatNameOf, listChatNames, peerAddress } from "./chat-name.js";
 import { stripAnsi, paneIsBusy, lastRecordMs, codexTurnBusy, summarizeTail, lastAssistantText, lastReply, replyToPeer as replyToPeerIn, unwrapPasted, lastContextTokens, lastModel, lastUserTurn, talkRounds, openToolUses, turnClosed, renderDialog, type PeerInfo, type PeerReply } from "./peers.js";
@@ -2669,11 +2668,11 @@ const enqueue = (key: string, job: Job): Promise<void> => {
 export interface MirrorDeps {
   cfg: Config;
   log: Logger;
-  /** 企微 client: 只剩两类过渡用法 —— ① 非 brief 的 typewriter 流 (replyStream 非终态 / replyStreamWithCard, 契约 Placeholder 表达不了),
-   *  ② 没注入 `transports` 时拿它包一个企微 Transport (接线前的企微路径)。integrate 接线后只剩 ①。 */
+  /** 企微 client: 只剩一类用法 —— 非 brief 的 typewriter 流 (replyStream 非终态 / replyStreamWithCard, 契约 Placeholder 表达不了)。 */
   client: WSClient;
-  /** 传输入口 (registry 的 of(room))。省略 = 接线前: 用 createWecomTransport 包上面的 client, 微信等企微不认的 room 退回 client 补丁栈。 */
-  transports?: Pick<TransportRegistry, "of">;
+  /** 传输入口 (registry)。聊天出站一律走 `send` / `sendCard` (chat-gate 中间件: footer / 分页每页头尾 / 空消息 gate / 记账 / 等重连), 不直调传输的 send;
+   *  `of(room)` 只用来取占位气泡 / 改卡这些「改一条已发出的东西」的能力。 */
+  transports: Pick<TransportRegistry, "of" | "send" | "sendCard">;
   store: MirrorStore;
   /** 轮终事件 (非 soft turn_end, 同 target 同轮一次): room 侧据此 hub.onIdle (wiring C)。 */
   onTurnEnd?: (target: string) => void;
@@ -2700,8 +2699,8 @@ export interface MirrorDispatchArgs {
   images?: string[];
   frame: WsFrameHeaders;
   streamId: string;
-  /** 入站句柄 (HumanLine.handle): 占位气泡由它 open。省略 = 由 frame 现推 (接线前 inbound 还只递帧, 见 legacyHandleOf)。 */
-  handle?: ReplyHandle;
+  /** 入站句柄 (HumanLine.handle): 占位气泡由它 open。 */
+  handle: ReplyHandle;
   /** 人是在哪个公开频道 (群 / 单聊 base) 说的这句话。名字全局可达, 它不一定是
    *  target 的 home —— 本轮回复与卡片都回到这里。省略 = target 的 home。 */
   channel?: string;
@@ -2776,7 +2775,7 @@ export interface MirrorBridge {
    *  sessionId went stale after a clear can still resolve their own chat. */
   targetForPane: (tmuxPane: string) => string | undefined;
   /** 卡片点击 (neutral CardAction): 「查看详情」推工具详情 markdown; Codex hook 审查卡的 查看 / 授信 / 跳过。
-   *  不认的 key 直接忽略。接线后由 registry 的 sink.action 调; 接线前由 installMirrorEventListener 把企微点击帧翻成 CardAction 喂进来。 */
+   *  不认的 key 直接忽略。由 registry 的 sink.action 调。 */
   onCardAction: (a: CardAction) => Promise<void>;
   /** Returns full tool detail markdown for a turnId, or undefined if expired/unknown. */
   resolveToolDetail: (turnId: string) => { target: string; markdown: string[] } | undefined;
@@ -3327,22 +3326,11 @@ type OutboundState =
 export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   const { cfg, log, client } = deps;
   // ── 传输入口 ──────────────────────────────────────────────────────────
-  // 注入了 registry 就问它; 没有 (接线前) 就用企微适配器包 client。企微适配器 owns 宽松、addrOf 只认 chat:/user:/topic: —— 微信 (`chat:wx_…`)
-  // 与遗留 `group:` 前缀它回 undefined, 这类 room 在接线前退回 client 补丁栈 (weixin-port 把 client.sendMessage 改成走微信), 接线后由 registry 里的微信传输认领。
-  const wecomFallback: Transport | undefined = deps.transports ? undefined
-    : createWecomTransport({ client, cfg, log, cardLimits: MIRROR_CARD_LIMITS });
-  const transportOf = (room: string): Transport | undefined => (deps.transports ? deps.transports.of(room) : wecomFallback);
+  const transportOf = (room: string): Transport | undefined => deps.transports.of(room);
   /** 一个 target / 频道 principal 对应的 room id (剥掉 `#slot`)。 */
   const roomOfPrincipal = (p: string): string => baseOfKey(p);
-  /** 发一段中立 md 到 room。传输认不得这个 room: 接线前退回 client (过渡), 接线后就是 no transport。 */
-  const sendMd = async (room: string, md: string): Promise<SendResult> => {
-    const t = transportOf(room);
-    const addr = t?.addrOf(room);
-    if (t && addr) return t.send(addr, { md });
-    if (deps.transports) return { ok: false, reason: `no transport for room ${room}`, retryable: false };
-    try { await client.sendMessage(stripPrincipalPrefix(room), { msgtype: "markdown", markdown: { content: md } }); return { ok: true }; }
-    catch (e) { return { ok: false, reason: errText(e), retryable: true }; }
-  };
+  /** 发一段中立 md 到 room: 经 registry (chat-gate 中间件做 footer / 分页 / 空消息 gate / 记账 / 等重连); 没有传输认这个 room = ok:false (no transport)。 */
+  const sendMd = (room: string, md: string): Promise<SendResult> => deps.transports.send(room, { md });
   /** 在入站那条消息的气泡上答一句 (终态): open 再 cover; 传输没有占位 / 开不了 (频道帖 / 过窗口) 就当普通消息发到原 room。永不抛。 */
   const replyOnInbound = async (inbound: ReplyHandle, room: string, md: string): Promise<void> => {
     try {
@@ -3356,14 +3344,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     }
   };
   /** 占位气泡窗口 (毫秒): 取传输的 caps (企微 350s, 微信 24h); 没有占位能力 / 传输不认 = 0 (不开气泡, 不挂收口计时器)。 */
-  const placeholderWindowOf = (room: string): number =>
-    // 接线前微信帧走 client 补丁栈 (weixin-port), 没有企微 stream 窗口: 取微信适配器 caps 同值 (24h), 「不需要到点收口」由它表达。
-    !deps.transports && transportOfRoomId(room) === "weixin" ? 24 * 3600_000 : (transportOf(room)?.caps.placeholder?.windowMs ?? 0);
-  /** 接线前 inbound 只递企微帧: 由帧 + room 现推入站句柄 (内容形状是适配器的, 与它们 HumanLine.handle 同形)。inbound 改传 handle 后这条退役。 */
-  const legacyHandleOf = (room: string, frame: WsFrameHeaders): ReplyHandle =>
-    deps.transports?.of(room)?.id === "weixin"
-      ? { transport: "weixin", data: { chatId: stripPrincipalPrefix(room) } }
-      : { transport: "wecom", data: { frame } };
+  const placeholderWindowOf = (room: string): number => transportOf(room)?.caps.placeholder?.windowMs ?? 0;
   // Multi-mirror: each (sessionId, target) pair is one Attachment. Same
   // sessionId reattaches → replace. Same target with different sessionId →
   // replace too (one WeCom chat can only show one mirror at a time).
@@ -7425,9 +7406,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       if (!review.valid()) return;
       hookReviews.set(id, review);
       hookReviewBySession.set(sid, id);
-      const t = transportOf(room);
-      const addr = t?.addrOf(room);
-      const sent = t && addr ? await t.sendCard(t.cardTarget?.(addr) ?? addr, hookReviewCard(id, pending.length)) : { ok: false, reason: `no transport for room ${room}` };
+      const sent = await deps.transports.sendCard(room, hookReviewCard(id, pending.length));
       if (!sent.ok) throw new Error(sent.reason ?? "card send failed");
       hookCardFailures.delete(sid);
       a.pickerSentinelFp = v.screen;
@@ -8637,7 +8616,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     dispatch: async ({ principal, text, images, frame, streamId, handle, channel, speaker, eventId, guard, onSubmitted }) => {
       // 这句人话说在哪个 room、用哪个入站句柄开占位 / 回话 (句柄缺省由帧现推)。
       const inRoom = roomOfPrincipal(channel ?? principal);
-      const inbound = handle ?? legacyHandleOf(inRoom, frame);
+      const inbound = handle;
       // Route by inbound principal — the WeCom chat the user just messaged us
       // from is the same string we registered as `target` on attach. After a
       // daemon reload the in-memory map is empty; restore from the persisted
@@ -8984,18 +8963,4 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       }));
     },
   };
-};
-
-// 接线前的过渡订阅: 把企微点击帧经适配器的 cardActionOf 拆成中立 CardAction 喂给 bridge.onCardAction。
-// 接线后 registry 的 sink.action 直接调 bridge.onCardAction, 这个函数连同 index.ts 里的那一行退役。
-export const installMirrorEventListener = (
-  client: WSClient,
-  bridge: MirrorBridge,
-  log: Logger,
-): void => {
-  client.on("event.template_card_event", (frame) => {
-    const act = cardActionOf(frame as Parameters<typeof cardActionOf>[0], Date.now());
-    if (!act) return;
-    void bridge.onCardAction(act).catch((e: unknown) => log.warn({ err: errText(e), key: act.key }, "mirror card action failed"));
-  });
 };

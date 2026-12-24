@@ -31,7 +31,11 @@ import { addressedElsewhere } from "../shared/mention-filter.js";
 import { endsWithBotFooter } from "../shared/message-footer.js";
 import { hookModePath, readHookMode, writeHookMode } from "../shared/hook-mode.js";
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { HumanLine } from "../shared/transport.js";
+import type { HumanLine, ReplyHandle } from "../shared/transport.js";
+import type { TransportRegistry } from "./transports.js";
+import { framesOfLine } from "./transport/line-frame.js";
+import { wecomHandleOf } from "./transport/wecom/index.js";
+import { statSync } from "node:fs";
 
 /** 判定"引用内容是否已在目标会话上下文里"时回看的轮数 —— 引用的通常是最近几轮
  *  里的某条气泡,再往前用户多半是真想把老内容重新拎出来说事。 */
@@ -39,8 +43,12 @@ const QUOTE_TAIL_TURNS = 12;
 
 // Chat-binding key: stable id for "this conversation thread". Used as
 // session-map key, mirror target, defaultChat. NOT used for auth.
+// 带命名空间的 chatid (飞书 / Slack: `feishu:chat:oc_x`、`feishu:user:ou_x`) 本身就是 room id / principal, 原样用;
+// 企微 / 微信的 chatid 不带冒号, 照旧按 chattype 拼 `chat:` / `user:`。
+const isNamespaced = (id: string | undefined): id is string => !!id && /^(feishu|slack):/.test(id);
 const chatPrincipal = (msg: BaseMessage): string =>
-  msg.chattype === "group" && msg.chatid ? `chat:${msg.chatid}` : `user:${msg.from.userid}`;
+  isNamespaced(msg.chatid) ? msg.chatid
+  : msg.chattype === "group" && msg.chatid ? `chat:${msg.chatid}` : `user:${msg.from.userid}`;
 
 // 寻址靠 wizard 的**全局名字** —— 人点名单写作 `.name` (`🧙 name` 同样认, 双态), 它可能住在任何一个聊天里。
 // Must be space-delimited or edge-of-string so paths / extensions like `a.ts`
@@ -82,7 +90,9 @@ export const resolveName = (base: string, name: string): string => {
 // grants them access in any chat; allowing a group grants every member of
 // that group access. DMs collapse to just the sender.
 const authPrincipals = (msg: BaseMessage): string[] => {
-  const user = `user:${msg.from.userid}`;
+  // 命名空间 id (feishu:ou_x) 已是完整 principal, 不再套 `user:` / `chat:`。
+  const user = isNamespaced(msg.from.userid) ? msg.from.userid : `user:${msg.from.userid}`;
+  if (isNamespaced(msg.chatid)) return [msg.chatid, user];
   if (msg.chattype === "group" && msg.chatid) return [`chat:${msg.chatid}`, user];
   return [user];
 };
@@ -566,6 +576,8 @@ interface DownloadDeps {
   client: WSClient;
   log: Logger;
   inboxDir: string;
+  /** 这条人话不是企微的: 返回走传输下载的 Promise (已落盘的路径); 企微的返回 undefined, 照旧 client.downloadFile 解密。 */
+  foreign?: (url: string) => Promise<{ path: string; bytes: number } | undefined> | undefined;
 }
 
 /** 下载并解密到 inbox; 落盘名留着原文件名 (没有就按魔数补扩展名) —— agent 靠它认类型。 */
@@ -578,6 +590,8 @@ const downloadToInbox = async (
   attempt = 0,
 ): Promise<{ path: string; bytes: number } | undefined> => {
   try {
+    const foreign = deps.foreign?.(url);
+    if (foreign) return await foreign;
     const { buffer, filename } = await deps.client.downloadFile(url, aesKey);
     const saved = saveToInbox(deps.inboxDir, inboxName(msgid, index, filename || `media${sniffExt(buffer)}`), buffer);
     if ("reason" in saved) {
@@ -596,12 +610,14 @@ const downloadToInbox = async (
 /** 新群引导在 room 模型里的两个接线点 (实现都在 index.ts 的 room 块: 只有它持有 hub)。
  *  缺省 (启动竞态 / 测试) = room 还没装上, 引导路径回一句「稍后再发」。 */
 export interface InboundOpts {
+  /** 传输 registry: 非企微的人话 (微信 / 飞书 / Slack) 的回话、附件下载经它找回那条传输。缺省 = 只有企微 (旧测试 / 接线前)。 */
+  transports?: Pick<TransportRegistry, "byId" | "send">;
   /** 引导在途状态 (onboarding.json)。daemon 传一份共享实例 —— 否则 /onboarding/bind 那边
    *  finish 的是一份自己现读的盘, 与这里的在途表各算各的。缺省 = 自己读。 */
   onboarding?: OnboardingStore;
   /** 人这句落进本群 room (guide 作 founder, ord=1) 并唤醒它。room = 频道原生 @ 帧所在帖子的 topic room
    *  (频道没有 room, 引导住人说话的那个帖子 room); 群引导不给, 落 base 本身。 */
-  guideInbound?: (a: { base: string; guide: string; text: string; from: string; streamId: string; frame: WsFrame<BaseMessage>; room?: string }) => Promise<{ ok: boolean; reason?: string }>;
+  guideInbound?: (a: { base: string; guide: string; text: string; from: string; streamId: string; frame: WsFrame<BaseMessage>; handle?: ReplyHandle; room?: string }) => Promise<{ ok: boolean; reason?: string }>;
   /** 引导落定: 引导在 room 里时 join 管家 / 转 duty / leave / 系统行。false = 没得交 (不在 room 里)。 */
   guideSettle?: (base: string, bound: OnboardingBound) => boolean;
   /** 本群 room 的群公告 (`/notice` 读)。 */
@@ -643,6 +659,20 @@ export const installInboundRouter = (
   opts: InboundOpts = {},
 ): InboundPort => {
   const inboxDir = expandHome(cfg.wrc.mirror.inboxDir);
+  const dl: DownloadDeps = {
+    client, log, inboxDir,
+    // 非企微的人话: 附件 url 就是 MediaRef.ref, 交回那条传输下载 (它落进自己的 inboxDir, 即同一个目录)。
+    foreign: (url) => {
+      const line = currentLine.getStore();
+      if (!line || line.transport === "wecom") return undefined;
+      const ref = line.files.find((f) => f.ref === url);
+      const t = opts.transports?.byId(line.transport);
+      if (!ref || !t) return Promise.resolve(undefined);
+      return t.download(ref).then((r) => (r.ok ? { path: r.path, bytes: statSync(r.path).size } : undefined));
+    },
+  };
+  /** 这条人话的回话句柄: 经 sink 来的用适配器给的 (HumanLine.handle); 直连 client.on 的老路径没有 HumanLine, 按企微帧现包一个。 */
+  const handleOfFrame = (frame: WsFrame<BaseMessage>): ReplyHandle => currentLine.getStore()?.handle ?? wecomHandleOf(frame as never);
   // 已知的机器人名只随配置变; 下面所有入站路径共用这一个剥离器。
   const botNames = [...BUILTIN_BOT_NAMES, ...cfg.wrc.botNames.filter(Boolean)];
   const stripAt = (msg: BaseMessage, text: string): string => maybeStripMentions(botNames, msg, text);
@@ -723,8 +753,15 @@ export const installInboundRouter = (
   // several wizards stays visually disambiguated. Emoji is derived from the
   // name (not sessionId) so it stays stable across /clear cycles.
   const withTagPrefix = withTagHeader;
+  /** 就地回一句: 企微 = 在入站帧的流上 (finish 覆盖 / 非 finish 是进度帧); 别的传输 = 经 registry 往同一个 room 发 (非 finish 只亮占位, 没有就无声)。 */
+  const say = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, text: string, finish: boolean): Promise<void> => {
+    const line = currentLine.getStore();
+    if (!line || line.transport === "wecom") { await client.replyStream(frame, msg.msgid, text, finish); return; }
+    if (finish) { await opts.transports?.send(chatPrincipal(msg), { md: text }); return; }
+    if (line.handle) await opts.transports?.byId(line.transport)?.placeholder?.open(line.handle);
+  };
   const replyText = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, who: string, text: string): Promise<void> => {
-    try { await client.replyStream(frame, msg.msgid, withTagPrefix(who, text), true); } catch { /* ignore */ }
+    try { await say(frame, msg, withTagPrefix(who, text), true); } catch { /* ignore */ }
   };
 
   // daemon 自己的系统行 (会话边界确认 / 失败回执): 不署名头, 以 `[wezard]` 起头。
@@ -732,7 +769,7 @@ export const installInboundRouter = (
   // `[wezard]`/`[mirror]` 系统提示, 所以这条既是给人看的来源记号, 也是「这不是
   // 模型发言」的判据。直发 replyStream, 与 /help /pwd 同一条不经门的口子。
   const replySystem = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, text: string): Promise<void> => {
-    try { await client.replyStream(frame, msg.msgid, text, true); } catch { /* ignore */ }
+    try { await say(frame, msg, text, true); } catch { /* ignore */ }
   };
   // Common gating: claim bootstrap + allowFrom check. Returns true if the
   // caller should stop (claim consumed or message rejected).
@@ -831,12 +868,7 @@ export const installInboundRouter = (
     if (!isAllowed(allow, auths) && !isMirrorTarget(bridge, who)) {
       log.warn({ from: who, auths }, "drop: not in allowFrom");
       try {
-        await client.replyStream(
-          frame,
-          msg.msgid,
-          `未授权\n${renderIds(msg, allow)}\n请将上述任一权限id加入 config 的 wrc.allowFrom 数组`,
-          true,
-        );
+        await say(frame, msg, `未授权\n${renderIds(msg, allow)}\n请将上述任一权限id加入 config 的 wrc.allowFrom 数组`, true);
       } catch { /* ignore */ }
       return { stop: true };
     }
@@ -888,7 +920,7 @@ export const installInboundRouter = (
     // ack, then replace with the result.
     if (isUsageCommand(text)) {
       log.info({ who }, "/usage panel: start");
-      try { await client.replyStream(frame, msg.msgid, withTagPrefix(who, "⏳ 正在拉起 /usage 面板查询真实额度…"), false); } catch (e) { log.warn({ err: (e as Error).message }, "/usage: interim ack failed"); }
+      try { await say(frame, msg, withTagPrefix(who, "⏳ 正在拉起 /usage 面板查询真实额度…"), false); } catch (e) { log.warn({ err: (e as Error).message }, "/usage: interim ack failed"); }
       let body: string;
       try {
         const report = await captureQuota(cfg, log);
@@ -1284,7 +1316,7 @@ export const installInboundRouter = (
     if (err) { await replySystem(frame, msg, "[wezard] 引导会话起不来: " + err + " — 稍后再发一句试试。"); return true; }
     bridge.armCharter(guide, first ? renderGuideOpening() : renderGuideRetry(retryReason));
     const sent = opts.guideInbound
-      ? await opts.guideInbound({ base, guide, text, from: msg.from.userid, streamId: msg.msgid, frame, ...(guideRoom ? { room: guideRoom } : {}) })
+      ? await opts.guideInbound({ base, guide, text, from: msg.from.userid, streamId: msg.msgid, frame, handle: handleOfFrame(frame), ...(guideRoom ? { room: guideRoom } : {}) })
       : { ok: false, reason: "room 接线还没就绪" };
     if (sent.ok) return true;
     log.warn({ base, guide, reason: sent.reason }, "onboarding: 人这句没能进 room");
@@ -1303,10 +1335,10 @@ export const installInboundRouter = (
     // room 模型: 人话行的去重键 = 企微 msgid (账本行 ext), 事件表已退役。
     try {
       // 回复回到发话的这个群 —— `who` 可能住在别的聊天 (名字全局可达)。
-      await bridge.dispatch({ eventId: undefined, identity: JSON.stringify(msg), originalAt: msg.create_time ? (msg.create_time < 1e12 ? msg.create_time * 1000 : msg.create_time) : Date.now(), principal: who, text, rawText: spoken || text, images, frame, streamId: msg.msgid, channel, speaker: `user:${msg.from.userid}`, quoted: parseQuote(msg.quote)?.body, ...(mentionBot ? { mentionBot: true } : {}), ...(sr?.src && sr.room !== sr.src ? { src: sr.src } : {}), ...(sr?.post ? { post: sr.post } : {}) });
+      await bridge.dispatch({ eventId: undefined, identity: JSON.stringify(msg), originalAt: msg.create_time ? (msg.create_time < 1e12 ? msg.create_time * 1000 : msg.create_time) : Date.now(), principal: who, text, rawText: spoken || text, images, frame, streamId: msg.msgid, handle: handleOfFrame(frame), channel, speaker: `user:${msg.from.userid}`, quoted: parseQuote(msg.quote)?.body, ...(mentionBot ? { mentionBot: true } : {}), ...(sr?.src && sr.room !== sr.src ? { src: sr.src } : {}), ...(sr?.post ? { post: sr.post } : {}) });
     } catch (e) {
       log.error({ err: (e as Error).message }, "bridge dispatch failed");
-      try { await client.replyStream(frame, msg.msgid, withTagHeader(who, `[wezard] error: ${(e as Error).message}`), true); } catch { /* ignore */ }
+      try { await say(frame, msg, withTagHeader(who, `[wezard] error: ${(e as Error).message}`), true); } catch { /* ignore */ }
     }
   };
 
@@ -1358,9 +1390,9 @@ export const installInboundRouter = (
     const { text, tag, who } = route(msg, "");
     const { stop } = await gate(frame, msg, "", who, tag);
     if (stop) return;
-    const path = (await downloadToInbox({ client, log, inboxDir }, msg.image.url, msg.image.aeskey, msg.msgid, 0))?.path;
+    const path = (await downloadToInbox(dl, msg.image.url, msg.image.aeskey, msg.msgid, 0))?.path;
     if (!path) {
-      try { await client.replyStream(frame, msg.msgid, "[wezard] 图片下载失败", true); } catch { /* ignore */ }
+      try { await say(frame, msg, "[wezard] 图片下载失败", true); } catch { /* ignore */ }
       return;
     }
     // Pass the path through the bridge's `images` channel — mirror mode pumps
@@ -1399,7 +1431,7 @@ export const installInboundRouter = (
         if (t) texts.push(t);
       } else if (item.msgtype === "image" && item.image?.url) {
         const path = (await downloadToInbox(
-          { client, log, inboxDir },
+          dl,
           item.image.url,
           item.image.aeskey,
           msg.msgid,
@@ -1430,7 +1462,7 @@ export const installInboundRouter = (
       const { stop } = await gate(frame, msg, "", who, tag);
       if (stop) return;
       const { url, aeskey } = pick(msg);
-      const got = await downloadToInbox({ client, log, inboxDir }, url, aeskey, msg.msgid, 0);
+      const got = await downloadToInbox(dl, url, aeskey, msg.msgid, 0);
       // 丢了也照样告诉 agent (同 mixed): 那条流留给 bridge 回这一轮。
       const line = got ? attachmentLine(kind, got.path, got.bytes) : `[对方发来一个${kind === "file" ? "文件" : "视频"}, 下载失败 —— 请让发送者重发]`;
       await send(frame, msg, who, [text, line].filter(Boolean).join("\n"), [], "", atBot(botNames, msg, ""));
@@ -1459,11 +1491,16 @@ export const installInboundRouter = (
   if (!opts.viaSink) for (const [t, h] of Object.entries(byType)) client.on(`message.${t}` as never, h as never);
   return {
     message: (line) => {
-      // 适配器给的 raw 就是企微原帧: 下游 (gate / 回执 / bridge.dispatch 的占位气泡) 在 cut-bridge 之前仍要它, 这里只做分发。
-      const frame = line.raw as WsFrame<BaseMessage> | undefined;
-      const h = byType[frame?.body?.msgtype ?? ""];
-      if (!frame || !h) { log.warn({ msgid: line.msgId, transport: line.transport }, "inbound: 人话没有可分发的原帧, 丢弃"); return; }
-      void currentLine.run(line, () => h(frame as never)).catch((e: unknown) => log.error({ msgid: line.msgId, err: (e as Error).message }, "inbound handler failed"));
+      const run = (frame: WsFrame<BaseMessage> | undefined): void => {
+        const h = byType[frame?.body?.msgtype ?? ""];
+        if (!frame || !h) { log.warn({ msgid: line.msgId, transport: line.transport }, "inbound: 人话没有可分发的帧, 丢弃"); return; }
+        void currentLine.run(line, () => h(frame as never)).catch((e: unknown) => log.error({ msgid: line.msgId, err: (e as Error).message }, "inbound handler failed"));
+      };
+      // 企微: 适配器给的 raw 就是原帧 (gate / 回执在 cut-bridge 之前仍要它)。别的传输: 翻成同形的帧, 同一套处理器照读 (见 transport/line-frame.ts)。
+      if (line.transport === "wecom") { run(line.raw as WsFrame<BaseMessage> | undefined); return; }
+      const room = opts.transports?.byId(line.transport)?.roomOf(line.addr);
+      if (!room) { log.warn({ msgid: line.msgId, transport: line.transport }, "inbound: 传输没注册, 人话丢弃"); return; }
+      framesOfLine(line, room).forEach((f) => run(f as WsFrame<BaseMessage>));
     },
   };
 };

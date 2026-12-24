@@ -1,3 +1,7 @@
+// 【过渡: 只剩出站半边】微信的入站 (人话 / 回菜单数字 → 卡片点击) 已由 daemon/transport/weixin 的传输适配器经 registry 的 sink 接管,
+// 出站 (registry.send / sendCard) 也走适配器; 这里只为还直接 `ws.client.sendMessage(chatid)` / `replyStream(帧)` 的旧调用方 (outbound.ts deliverToChat、
+// tasks.ts、claim.ts、频道 / me-room 旧路径、POST /card) 保留「chatid 是已绑定的 wx_… 就走微信」的分流 —— 它们迁完这个文件整个删。
+// 原来的说明:
 // 把微信 ClawBot 接到 aibot WSClient 上的分流层 —— 原地包装, 与 last-response 的
 // installResponseTracker 同一个做法。
 //
@@ -12,9 +16,9 @@
 // 覆盖微信; tracker 只对微信 chat 不等企微长连接 (它注入的 ownTransport 谓词)。
 import type { WSClient, WsFrame, TemplateCard } from "@wecom/aibot-node-sdk";
 import type { Logger } from "pino";
-import { renderCard, renderAck, choicesOf, parseMenuReply, clickOf, mintCode, wxMarkdown, WX_REQ as REQ, type Choices } from "../shared/wx-text.js";
+import { renderCard, renderAck, choicesOf, mintCode, wxMarkdown, WX_REQ as REQ, type Choices } from "../shared/wx-text.js";
 import { getPending } from "./pending.js";
-import type { Weixin, WxInbound } from "./weixin.js";
+import type { Weixin } from "./weixin.js";
 
 const CARD_TTL_MS = 24 * 3600_000;
 
@@ -145,95 +149,6 @@ export const installWeixinPort = (client: WSClient, wx: Weixin, log: Logger): We
   };
   client.hasPendingReplyAck = (frame) => (isWx(chatOfFrame(frame)) ? false : orig.hasPendingReplyAck(frame));
   client.downloadFile = async (url, aesKey) => (url.startsWith("wxcdn:") ? wx.download(url) : orig.downloadFile(url, aesKey));
-
-  // ── 入站 ──
-  const frameOf = (m: WxInbound, extra: Record<string, unknown>): WsFrame => ({
-    cmd: "aibot_msg_callback",
-    headers: { req_id: reqId(m.chatId) },
-    body: {
-      msgid: m.msgId,
-      aibotid: "weixin",
-      chatid: m.chatId,
-      chattype: "group",
-      from: { userid: m.chatId },
-      create_time: Math.floor(m.at / 1000),
-      ...(m.quote ? { quote: { msgtype: "text", text: { content: m.quote } } } : {}),
-      ...extra,
-    },
-  });
-  const emit = (name: string, f: WsFrame): void => {
-    try {
-      const e = client.emit.bind(client) as unknown as LooseEmit;
-      e("message", f);
-      e(name, f);
-    } catch (e) {
-      log.error({ name, err: (e as Error).message }, "weixin port: inbound listener threw");
-    }
-  };
-
-  // 人回的是菜单数字 → 合成点击; 返回 true = 已消费, 不再当普通消息派给 wizard。
-  // 拿不准是在答哪张卡 (短码对不上、多张待答又没带短码) 就不吞: 照常交给 wizard ——
-  // 「k7q 1」「top 3」也可能就是一句话。
-  const answerCard = (m: WxInbound): boolean => {
-    if (m.images.length || m.files.length) return false;
-    const r = parseMenuReply(m.text);
-    const open = live(m.chatId);
-    if (!r || open.length === 0) return false;
-    const target = r.code ? open.find((x) => x.code === r.code) : open.length === 1 ? open[0] : undefined;
-    if (!target) {
-      if (!r.code) wx.send(m.chatId, `有 ${open.length} 张待答卡 (${open.map((x) => x.code).join(" / ")}), 要作答请带短码, 如 "${open[0]!.code} 1" —— 刚才那句已照常转给 wizard`);
-      return false;
-    }
-    const click = clickOf(target.choices, r.picks);
-    if (!click) {
-      wx.send(m.chatId, `${target.code}: 选项不对, 请回菜单里的编号${target.choices.kind === "vote" && target.choices.multi ? " (可多个, 空格隔开)" : ""}`);
-      return true;
-    }
-    // 投票卡提交后企微不改卡 —— 这里先摘; 按钮卡等 updateTemplateCard 回执时摘。
-    if (target.choices.kind === "vote") cards.set(m.chatId, open.filter((x) => x !== target));
-    const tce = { card_type: target.cardType, event_key: click.eventKey, task_id: target.taskId, ...(click.selected ? { selected_items: click.selected } : {}) };
-    const f: WsFrame = {
-      cmd: "aibot_event_callback",
-      headers: { req_id: reqId(m.chatId) },
-      body: {
-        msgid: m.msgId, aibotid: "weixin", chatid: m.chatId, chattype: "group", from: { userid: m.chatId },
-        create_time: Math.floor(m.at / 1000), msgtype: "event",
-        event: { eventtype: "template_card_event", ...tce, template_card_event: tce },
-      },
-    };
-    log.info({ chatId: m.chatId, code: target.code, eventKey: click.eventKey }, "weixin menu reply → card event");
-    try {
-      const e = client.emit.bind(client) as unknown as LooseEmit;
-      e("event", f);
-      e("event.template_card_event", f);
-    } catch (e) {
-      log.error({ err: (e as Error).message }, "weixin port: card listener threw");
-    }
-    return true;
-  };
-
-  wx.onInbound((m) => {
-    if (answerCard(m)) return;
-    const [file] = m.files;
-    if (file) {
-      emit(`message.${file.kind}`, frameOf(m, { msgtype: file.kind, [file.kind]: { url: file.ref } }));
-      // 文件之外同一条里还有字 / 图: 照常再走一遍 (微信一条消息通常只有一项, 这是兜底)。
-      if (!m.text && !m.images.length) return;
-    }
-    if (m.images.length && !m.text && m.images.length === 1) {
-      emit("message.image", frameOf(m, { msgtype: "image", image: { url: m.images[0] } }));
-      return;
-    }
-    if (m.images.length) {
-      const items = [
-        ...(m.text ? [{ msgtype: "text", text: { content: m.text } }] : []),
-        ...m.images.map((u) => ({ msgtype: "image", image: { url: u } })),
-      ];
-      emit("message.mixed", frameOf(m, { msgtype: "mixed", mixed: { msg_item: items } }));
-      return;
-    }
-    if (m.text) emit("message.text", frameOf(m, { msgtype: "text", text: { content: m.text } }));
-  });
 
   return { openCards: (chatId) => live(chatId) };
 };
