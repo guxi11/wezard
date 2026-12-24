@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import type { Logger } from "pino";
 import { augmentedPath } from "../shared/exec-path.js";
+import { envBoth } from "../shared/home.js";
 
 const SENTINEL = "<<WEZARD_GATE>>";
 
@@ -26,7 +27,7 @@ const SKIP = (error?: string): GateVerdict => ({ go: false, vars: {}, logs: [], 
 // 混在前面也不会破坏解析。
 const runner = (fileUrl: string): string => `
 import { exec } from "node:child_process";
-const ctx = JSON.parse(process.env.WEZARD_GATE_CTX ?? "{}");
+const ctx = JSON.parse(process.env.AGENTTEAM_GATE_CTX ?? process.env.WEZARD_GATE_CTX ?? "{}");
 const logs = [];
 const sh = (cmd, opts = {}) => new Promise((res, rej) => exec(cmd, {
   cwd: opts.cwd || ctx.task?.cwd || undefined,
@@ -88,7 +89,7 @@ export const runGate = async ({ file, task, state, timeoutSec, log }: GateInput)
       env: {
         ...process.env,
         PATH: augmentedPath(process.env.PATH),
-        WEZARD_GATE_CTX: JSON.stringify({ nowMs: Date.now(), task, state }),
+        ...envBoth("WEZARD_GATE_CTX", JSON.stringify({ nowMs: Date.now(), task, state })),
       },
       cwd: task.cwd || undefined,
       stdio: ["ignore", "pipe", "pipe"],

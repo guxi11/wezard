@@ -10,6 +10,7 @@ import { expandHome } from "./paths.js";
 import { resolveCliBackend, type CliBackendName } from "./cli-backends.js";
 import { EFFORTS } from "./effort.js";
 import { knob } from "./config-meta.js";
+import { envOf, homeRef } from "./home.js";
 
 // 守护进程每次用时都现读 `cfg.x` 的项 —— 逐个核实过, 没核实的一律留默认 reload。
 const hot = <T extends z.ZodTypeAny>(s: T): T => knob(s, { apply: "hot" });
@@ -40,8 +41,8 @@ const Daemon = z.object({
     ),
     { gate: "card" },
   ),
-  stateDir: z.string().default("~/.wezard/state").describe("守护进程状态目录"),
-  logFile: z.string().default("~/.wezard/daemon.log").describe("守护进程日志文件"),
+  stateDir: z.string().default(() => homeRef("state")).describe("守护进程状态目录"),
+  logFile: z.string().default(() => homeRef("daemon.log")).describe("守护进程日志文件"),
   logMaxMb: z.number().int().min(0).default(50).describe("日志文件超过多少 MB 就轮转 (daemon.log → daemon.log.1 …); 0 = 不轮转。启动时生效"),
   logKeep: z.number().int().min(0).max(20).default(2).describe("轮转后留几份旧日志 (daemon.log.1 最新); 0 = 轮转时直接丢掉旧的"),
   logLevel: z.enum(LOG_LEVELS).default("info").describe("日志级别"),
@@ -76,20 +77,20 @@ const Mirror = z.object({
   // 旧值 40 太窄, 长 bash / 长 file_path 直接被截掉; 抬到 120 兼顾可读与单行。
   toolUseInlineMaxChars: z.number().int().positive().default(120).describe("工具调用气泡里 compact 一行的最大字符数"),
   // Files persist — claude reads them by absolute path.
-  inboxDir: z.string().default("~/.wezard/inbox").describe("企微发来的图片 / 文件落盘目录"),
+  inboxDir: z.string().default(() => homeRef("inbox")).describe("企微发来的图片 / 文件落盘目录"),
   // Restored on daemon boot + lazily on first inbound after reload — so reloading
   // the daemon doesn't re-spawn a fresh claude for an already-bound chat.
-  attachmentsFile: z.string().default("~/.wezard/mirror-attachments.json").describe("镜像绑定 (聊天 → 会话/jsonl/tmux) 的持久化文件"),
+  attachmentsFile: z.string().default(() => homeRef("mirror-attachments.json")).describe("镜像绑定 (聊天 → 会话/jsonl/tmux) 的持久化文件"),
   // 运行时状态 (会话生生死死), 所以落在 state 目录而不是 config.jsonc —— 与 chats 的
   // 名字表相反: 那是人手写的长期配置。
-  wizardsFile: z.string().default("~/.wezard/wizards.json").describe("wizard 名册 (名字/职责/记忆/家谱) 文件"),
+  wizardsFile: z.string().default(() => homeRef("wizards.json")).describe("wizard 名册 (名字/职责/记忆/家谱) 文件"),
   // 与 wizard 身份、receiver 消息账分开存储。
-  plansFile: z.string().default("~/.wezard/plans.jsonl").describe("wizard DAG 计划账本文件"),
+  plansFile: z.string().default(() => homeRef("plans.jsonl")).describe("wizard DAG 计划账本文件"),
   // 同理扛 reload: 落在「杀了旧 pane、还没贴回简报」之间, 纯内存的话新会话就空着
   // 醒来, 简报跟着旧进程没了。
-  handoffsFile: z.string().default("~/.wezard/handoffs.json").describe("在飞交接 (handoff) 的登记文件"),
+  handoffsFile: z.string().default(() => homeRef("handoffs.json")).describe("在飞交接 (handoff) 的登记文件"),
   // 同理扛 reload: 纯内存的话 reload 之后每个 pane 头一条注入又把整段说明挂一遍。
-  noticeSeenFile: z.string().default("~/.wezard/notice-seen.json").describe("每个 wizard 近几次注入尾巴上挂过哪些提示 (去重用)"),
+  noticeSeenFile: z.string().default(() => homeRef("notice-seen.json")).describe("每个 wizard 近几次注入尾巴上挂过哪些提示 (去重用)"),
   // 不是能力上限, 是"忘了收"的刹车: 分身能递归生分身, 而每个都是一个 tmux pane +
   // 一份上下文, 一次跑飞的编排足以把 fd 吃光 (见 launchd plist 的 NumberOfFiles)。
   cloneMax: hot(z.number().int().positive().default(8).describe("一个 wizard 名下同时活着的分身上限")),
@@ -180,7 +181,7 @@ const Wrc = z.object({
   externalImports: knob(z.object({
     allow: z.array(z.string()).default([]).describe("允许自动确认外部 CLAUDE.md 导入的根目录 (realpath 前缀); 空 = 从不自动确认, 每个新会话仍弹确认框"),
   }).default({}).describe("外部 CLAUDE.md 导入白名单 (只对白名单内的导入自动允许)"), { gate: "card" }),
-  cwd: z.string().default("~/.wezard/workspace").describe("新会话的默认工作区"),
+  cwd: z.string().default(() => homeRef("workspace")).describe("新会话的默认工作区"),
   // 默认摘掉 wizard 用不上、每个会话首轮白占 ~18k token 的工具 (Artifact 11.3k · Workflow/SendFeedback/ScheduleWakeup 5.6k · claude.ai Docs/Drive 1.0k)。
   // 显式写了 extraArgs 的 config 整份覆盖它, 不合并 —— 要留某个工具就把整串抄过去删掉那一项。
   extraArgs: knob(z.array(z.string()).default(["--disallowedTools=Artifact,Workflow,SendFeedback,ScheduleWakeup"]).describe("启动 CLI 时追加的参数"), { gate: "card", apply: "hot" }),
@@ -353,10 +354,10 @@ const Svr = z.object({
   host: knob(z.string().default("0.0.0.0").describe("svr 监听地址"), { gate: "card" }),
   port: knob(z.number().int().min(1).max(65535).default(17891).describe("svr 监听端口"), { gate: "card" }),
   portSpan: knob(z.number().int().min(0).max(1000).default(20).describe("svr 端口被占时从 port 起逐个 +1 再试的次数 (0 = 只试 port); 实际口写进 <svr.stateDir>/run/ports.json; 全被占以退出码 78 退出 (单元不再重拉)"), { gate: "card" }),
-  stateDir: z.string().default("~/.wezard/svr").describe("svr 状态目录"),
+  stateDir: z.string().default(() => homeRef("svr")).describe("svr 状态目录"),
   roomsDir: knob(z.string().default("").describe("svr 只读的 room 账本目录 (同机部署); 空 = 同一份配置的 daemon.stateDir 下的 rooms; 环境变量 WEZARD_ROOMS_DIR / --rooms 优先"), { gate: "card" }),
   statsDir: knob(z.string().default("").describe("svr 只读的统计目录 (同机部署); 空 = 同一份配置的 daemon.stateDir 下的 stats; 环境变量 WEZARD_STATS_DIR / --stats 优先"), { gate: "card" }),
-  tokenFile: knob(z.string().default("~/.wezard/svr-token").describe("svr 口令文件"), { gate: "hidden" }),
+  tokenFile: knob(z.string().default(() => homeRef("svr-token")).describe("svr 口令文件"), { gate: "hidden" }),
   token: knob(z.string().default("").describe("svr 口令"), { gate: "hidden" }),
   logLevel: z.enum(LOG_LEVELS).default("info").describe("svr 日志级别"),
 });
@@ -380,7 +381,7 @@ const Weixin = z.object({
   typing: hot(z.boolean().default(true).describe("回复生成中在微信里显示「对方正在输入」")),
   baseUrl: z.string().default("https://ilinkai.weixin.qq.com").describe("iLink API 地址 (登录后以服务端给的为准)"),
   cdnBaseUrl: hot(z.string().default("https://novac2c.cdn.weixin.qq.com/c2c").describe("iLink 媒体 CDN 地址")),
-  stateFile: z.string().default("~/.wezard/weixin.json").describe("已绑定账号与收发游标 (含凭据, 0600)"),
+  stateFile: z.string().default(() => homeRef("weixin.json")).describe("已绑定账号与收发游标 (含凭据, 0600)"),
 });
 
 // 按难度分档: 显式 model / effort 压过档位; CLI 统一由 wrc.defaultCli 决定。
@@ -529,11 +530,11 @@ export const tiersForBackend = (cfg: Pick<Config, "models" | "wrc">, backend: Cl
   ?? cfg.models.backends.claude.tiers;
 
 // ── Loader ──────────────────────────────────────────────────────────
-const DEFAULT_CONFIG_PATHS = [
-  "~/.wezard/config.jsonc",
-  "~/.wezard/config.json",
-];
-export const SECRETS_PATH = "~/.wezard/secrets.json";
+// home 每次现算 (daemon 在 loadConfig 之前才迁移目录), 所以这里是函数不是常量。
+const defaultConfigPaths = (): string[] => [homeRef("config.jsonc"), homeRef("config.json")];
+export const secretsPath = (): string => homeRef("secrets.json");
+/** daemon/external.ts 按常量比对路径, 进程内值不变即可 (迁移前后都是同一个真目录的两条写法)。 */
+export const SECRETS_PATH = secretsPath();
 
 const readJsoncIfExists = (p: string): unknown | undefined => {
   const abs = expandHome(p);
@@ -555,11 +556,12 @@ const deepMerge = <T extends Record<string, unknown>>(a: T, b: Partial<T>): T =>
   return out as T;
 };
 
-/** Resolve config path: explicit > $WEZARD_CONFIG > defaults. */
+/** Resolve config path: explicit > $AGENTTEAM_CONFIG / $WEZARD_CONFIG > defaults. */
 const resolveConfigPath = (explicit?: string): string | undefined => {
   if (explicit) return explicit;
-  if (process.env.WEZARD_CONFIG) return process.env.WEZARD_CONFIG;
-  for (const p of DEFAULT_CONFIG_PATHS) {
+  const fromEnv = envOf("WEZARD_CONFIG");
+  if (fromEnv) return fromEnv;
+  for (const p of defaultConfigPaths()) {
     if (existsSync(expandHome(p))) return p;
   }
   return undefined;
@@ -594,7 +596,7 @@ export const loadConfig = (explicitPath?: string): LoadResult => {
   const sourcePath = resolveConfigPath(explicitPath);
   if (!sourcePath) {
     throw new Error(
-      `wezard config not found. Create ~/.wezard/config.jsonc (see config.example.jsonc) or set $WEZARD_CONFIG.`,
+      `wezard config not found. Create ${homeRef("config.jsonc")} (see config.example.jsonc) or set $AGENTTEAM_CONFIG.`,
     );
   }
   const base = (readJsoncIfExists(sourcePath) ?? {}) as Record<string, unknown>;
@@ -609,7 +611,7 @@ export const approvalModeMigrationOf = (sourcePath: string): { mode?: "all" | "d
 
 /** secrets.json 的原样内容 —— config_get / config_set 据此把来自它的路径一律藏起来。 */
 export const readSecrets = (): Record<string, unknown> =>
-  (readJsoncIfExists(SECRETS_PATH) ?? {}) as Record<string, unknown>;
+  (readJsoncIfExists(secretsPath()) ?? {}) as Record<string, unknown>;
 
 const parseWithSecrets = (base: Record<string, unknown>) => {
   let merged = deepMerge(base, readSecrets());

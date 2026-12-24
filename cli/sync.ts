@@ -10,6 +10,7 @@ import { loadConfig } from "../shared/config.js";
 import { daemonSocketPath } from "../shared/daemon-addr.js";
 import { expandHome } from "../shared/paths.js";
 import { codexHookCommand } from "../shared/codex-hooks.js";
+import { homeRef } from "../shared/home.js";
 import { syncCodexHooks } from "./codex-sync.js";
 
 // ── Plugin root resolution ────────────────────────────────────────────
@@ -17,7 +18,7 @@ import { syncCodexHooks } from "./codex-sync.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = pathResolve(here, "..", "..");
 
-const LOCK_FILE = expandHome("~/.wezard/sync.lock.json");
+const LOCK_FILE = expandHome(homeRef("sync.lock.json"));
 const MARKER = "wezard";
 const isOurs = (v: unknown): boolean => v === MARKER;
 

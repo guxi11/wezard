@@ -11,8 +11,8 @@ Restart=always
 RestartSec=5
 # 78 = EX_CONFIG: 首选口 .. 首选口+svr.portSpan 全被占, 再拉也起不来 —— 别 5s 一次崩溃循环。
 RestartPreventExitStatus=78
-StandardOutput=append:__HOME__/.wezard/svr.stdout.log
-StandardError=append:__HOME__/.wezard/svr.stderr.log
+StandardOutput=append:__AT_HOME__/svr.stdout.log
+StandardError=append:__AT_HOME__/svr.stderr.log
 Environment=NODE_ENV=production
 
 [Install]

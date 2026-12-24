@@ -35,6 +35,7 @@ import { roomsDirOf } from "../shared/room.js";
 import { createStatsReader, statsDirOf } from "../shared/stats-store.js";
 import { canonicalDir } from "../shared/instance-id.js";
 import { DEFAULT_PORT_SPAN, EXIT_CONFIG, listenWithFallback, portsFileOf, writePorts } from "../shared/ports.js";
+import { envOf } from "../shared/home.js";
 
 interface Args {
   host: string;
@@ -73,8 +74,8 @@ const buildDefaults = (): Args => {
       portSpan: s.portSpan ?? fallback.portSpan,
       stateDir: s.stateDir || fallback.stateDir,
       // 账本目录跟着同一份配置里 daemon 的 stateDir 走 (以前写死 ~/.wezard/state/rooms, daemon 换了 stateDir 就读空)。
-      roomsDir: process.env.WEZARD_ROOMS_DIR || s.roomsDir || roomsDirOf(config.daemon.stateDir),
-      statsDir: process.env.WEZARD_STATS_DIR || s.statsDir || statsDirOf(config.daemon.stateDir),
+      roomsDir: envOf("WEZARD_ROOMS_DIR") || s.roomsDir || roomsDirOf(config.daemon.stateDir),
+      statsDir: envOf("WEZARD_STATS_DIR") || s.statsDir || statsDirOf(config.daemon.stateDir),
       tokenFile: s.tokenFile || fallback.tokenFile,
       token: s.token || undefined,
       logLevel: (s.logLevel as pino.Level) || fallback.logLevel,

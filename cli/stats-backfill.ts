@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url";
 import { CLI_BACKEND_DEFAULTS, type CliBackend } from "../shared/cli-backends.js";
 import { parseJournal } from "../daemon/rooms.js";
 import { loadConfig } from "../shared/config.js";
+import { homeRef } from "../shared/home.js";
 import { expandHome } from "../shared/paths.js";
 import { DAY_MS, createCallTracker, rowTime, type CallRow, type StatRow, type TurnRow, type TxLine } from "../shared/stats.js";
 import { applyOp, emptyRoom, roomsDirOf, type RoomOp } from "../shared/room.js";
@@ -21,7 +22,7 @@ import { coverage, dayOf, statsDirOf } from "../shared/stats-store.js";
 interface Opts { days: number; stateDir: string; dry: boolean; wizardsFile: string; roomsDir: string }
 
 const parseArgs = (argv: readonly string[]): Opts => {
-  const o: Opts = { days: 0, stateDir: "", dry: false, wizardsFile: "~/.wezard/wizards.json", roomsDir: "" };
+  const o: Opts = { days: 0, stateDir: "", dry: false, wizardsFile: homeRef("wizards.json"), roomsDir: "" };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--days") o.days = Number(argv[++i]);
     else if (argv[i] === "--state") o.stateDir = argv[++i]!;
@@ -29,7 +30,7 @@ const parseArgs = (argv: readonly string[]): Opts => {
     else if (argv[i] === "--dry-run") o.dry = true;
   }
   if (!o.stateDir) {
-    try { const c = loadConfig().config; o.stateDir = c.daemon.stateDir; o.wizardsFile = c.wrc.mirror.wizardsFile; } catch { o.stateDir = "~/.wezard/state"; }
+    try { const c = loadConfig().config; o.stateDir = c.daemon.stateDir; o.wizardsFile = c.wrc.mirror.wizardsFile; } catch { o.stateDir = homeRef("state"); }
   }
   return o;
 };

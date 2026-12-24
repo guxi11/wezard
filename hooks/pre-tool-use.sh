@@ -6,21 +6,28 @@ set -uo pipefail
 
 # 控制面是 daemon 的 unix socket (0600, 目录 0700 —— 别的 uid 连不上, 也冒充不了它);
 # 不再有 loopback TCP 可抢。socket 路径与 shared/daemon-addr.ts 同一规则:
-# WEZARD_DAEMON_SOCK → ${WEZARD_STATE_DIR:-~/.wezard/state}/run/daemon.sock。
+# AGENTTEAM_DAEMON_SOCK / WEZARD_DAEMON_SOCK → ${…STATE_DIR:-<home>/state}/run/daemon.sock。
 # 旧 pane 的启动行里还带着 WEZARD_DAEMON_URL —— 故意不再读它: 脚本每次从盘上现读,
 # 升级后旧 pane 的审批也直接走 socket。
 # --noproxy '*' 保留: 与 --unix-socket 并用时 curl 本就不走代理, 这里只是不依赖那条细则。
 NOPROXY=(--noproxy '*')
-STATE_DIR="${WEZARD_STATE_DIR:-$HOME/.wezard/state}"
-SOCK="${WEZARD_DAEMON_SOCK:-$STATE_DIR/run/daemon.sock}"
+# home 目录: $AGENTTEAM_HOME → $WEZARD_HOME → ~/.agentteam (还没迁的老机器回落 ~/.wezard);
+# 规则同 shared/home.ts。环境变量同理: AGENTTEAM_* 优先, WEZARD_* 回落 (旧 pane 启动行里只有后者)。
+AT_HOME="${AGENTTEAM_HOME:-${WEZARD_HOME:-}}"
+if [[ -z "$AT_HOME" ]]; then
+  AT_HOME="${HOME:-}/.agentteam"
+  [[ -e "$AT_HOME" || -L "$AT_HOME" || ! -d "${HOME:-}/.wezard" ]] || AT_HOME="${HOME:-}/.wezard"
+fi
+STATE_DIR="${AGENTTEAM_STATE_DIR:-${WEZARD_STATE_DIR:-$AT_HOME/state}}"
+SOCK="${AGENTTEAM_DAEMON_SOCK:-${WEZARD_DAEMON_SOCK:-$STATE_DIR/run/daemon.sock}}"
 UDS=(--unix-socket "$SOCK")
 DAEMON_URL="http://wezard/approve"
 # 必须严格大于 daemon 的 approval.longPollSec (默认 43200) 且小于 hooks.json
 # 的 timeout, 否则卡在 WeCom 里挂 >30min 后 curl 先死, 用户的点击写进死 socket。
-HOOK_TIMEOUT="${WEZARD_HOOK_TIMEOUT:-43210}"
+HOOK_TIMEOUT="${AGENTTEAM_HOOK_TIMEOUT:-${WEZARD_HOOK_TIMEOUT:-43210}}"
 # daemon 重启 (wezard reload / launchd 拉起) 时等它回来的最长秒数。等回来后带着
 # 上一轮的 req_id 续接同一张卡, 而不是 fallback 把权限框弹回本地 CLI。
-RESUME_WAIT="${WEZARD_RESUME_WAIT:-60}"
+RESUME_WAIT="${AGENTTEAM_RESUME_WAIT:-${WEZARD_RESUME_WAIT:-60}}"
 HEALTH_URL="http://wezard/healthz"
 
 emit() {
@@ -58,7 +65,7 @@ PAYLOAD=$(cat) || ask "stdin read failed"
 # 文件不存在 = wecom (默认)。放在 jq 检查之前: 读它只需要一个 cat。真正的退出在
 # 模式解析之后 (见下面「现在退出」), 这样权限模式档案不会停在切换前那一档。
 MODE_FILE="$STATE_DIR/approval-mode"
-MODE="${WEZARD_HOOK_MODE:-$(cat "$MODE_FILE" 2>/dev/null || true)}"
+MODE="${AGENTTEAM_HOOK_MODE:-${WEZARD_HOOK_MODE:-$(cat "$MODE_FILE" 2>/dev/null || true)}}"
 
 # ── 归属闸门: 只接管 wezard 自己创建的会话 ───────────────────────────────
 # 现在 hook 是**按会话注入**的 (spawn 时 --settings / --plugin-dir), 正常不会跑到
@@ -71,7 +78,7 @@ MODE="${WEZARD_HOOK_MODE:-$(cat "$MODE_FILE" 2>/dev/null || true)}"
 # 兜底: 升级前已经在跑的 pane 改不了自己的 env, daemon 启动时会给它打一个
 # pane option; 这里只多一次本地 tmux 查询, 仍然不碰 jq / daemon。
 is_managed_session() {
-  [[ "${WEZARD_MANAGED:-}" == "1" ]] && return 0
+  [[ "${AGENTTEAM_MANAGED:-${WEZARD_MANAGED:-}}" == "1" ]] && return 0
   [[ -n "${TMUX_PANE:-}" ]] || return 1
   command -v tmux >/dev/null 2>&1 || return 1
   [[ "$(tmux show-options -pqv -t "$TMUX_PANE" @wezard_managed 2>/dev/null || true)" == "1" ]]
@@ -200,7 +207,7 @@ fi
 # acceptEdits / default / plan 不在此列, 维持 daemon 流程。AskUserQuestion 始终
 # 走卡 (远端用户的主动决策), 故任何 mode 都不在此短路。
 # WEZARD_HONOR_AUTO_MODE=0 关掉本段对齐行为。
-if [[ "$TOOL_NAME" != "AskUserQuestion" ]] && [[ "${WEZARD_HONOR_AUTO_MODE:-1}" != "0" ]]; then
+if [[ "$TOOL_NAME" != "AskUserQuestion" ]] && [[ "${AGENTTEAM_HONOR_AUTO_MODE:-${WEZARD_HONOR_AUTO_MODE:-1}}" != "0" ]]; then
   if is_bypass_mode "$EFFECTIVE_MODE"; then
     emit "allow" "bypass-mode passthrough ($EFFECTIVE_MODE)"
   fi
@@ -209,7 +216,7 @@ fi
 # daemon 二次裁决用 (approval.ts 的 permission-mode 分支): 传解析后的模式而不是
 # 原始字面量。killswitch 打开时不传 —— 那正是「别替我跳过」的意思。
 MODE_FOR_DAEMON=""
-[[ "${WEZARD_HONOR_AUTO_MODE:-1}" != "0" ]] && MODE_FOR_DAEMON="$EFFECTIVE_MODE"
+[[ "${AGENTTEAM_HONOR_AUTO_MODE:-${WEZARD_HONOR_AUTO_MODE:-1}}" != "0" ]] && MODE_FOR_DAEMON="$EFFECTIVE_MODE"
 
 # ExitPlanMode 只是把 plan mode 的产出交给用户确认, 本地 CLI 会再弹一次原生
 # 确认框, 走 IM 审批纯属多此一举, 直接放行。
@@ -341,10 +348,14 @@ wait_for_daemon() {
 # 而且让人误以为审批还在)」。
 svc_registered() {
   case "$(uname -s)" in
-    Darwin) launchctl print "gui/$(id -u)/com.wezard.daemon" >/dev/null 2>&1 ;;
+    Darwin) launchctl print "gui/$(id -u)/com.agentteam.daemon" >/dev/null 2>&1 \
+              || launchctl print "gui/$(id -u)/com.wezard.daemon" >/dev/null 2>&1 ;;
     Linux)
-      [[ "$(systemctl --user show -p LoadState --value wezard.service 2>/dev/null || true)" == "loaded" ]] && return 0
-      local pf="$HOME/.wezard/daemon.pid" pid
+      local u
+      for u in agentteam.service wezard.service; do
+        [[ "$(systemctl --user show -p LoadState --value "$u" 2>/dev/null || true)" == "loaded" ]] && return 0
+      done
+      local pf="$AT_HOME/daemon.pid" pid
       [[ -f "$pf" ]] && pid=$(cat "$pf" 2>/dev/null) && [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
       ;;
     *) return 1 ;;

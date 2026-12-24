@@ -4,8 +4,9 @@
 // daemon 开机生成 (已有就沿用), 别的进程只读不建。
 import { readFileSync } from "node:fs";
 import { expandHome } from "./paths.js";
+import { homeRef } from "./home.js";
 
-export const DAEMON_TOKEN_FILE = "~/.wezard/daemon-token";
+export const DAEMON_TOKEN_FILE = homeRef("daemon-token");
 export const DAEMON_TOKEN_HEADER = "x-wezard-token";
 
 /** 读出口令; 文件不在 / 读不了 = ""。 */

@@ -7,6 +7,7 @@ import { loadConfig, type Config } from "../shared/config.js";
 import { clientSocketPath } from "../shared/daemon-addr.js";
 import { daemonRequest } from "../shared/daemon-client.js";
 import { DAEMON_TOKEN_HEADER, readDaemonToken } from "../shared/daemon-token.js";
+import { envOf, homeRef } from "../shared/home.js";
 import {
   extRegistryFileOf, externalTokenOf, mergePrincipals, parseExtRegistry, EXT_WAIT_MAX,
   type ExtPrincipal,
@@ -22,7 +23,7 @@ const cfg: Config | undefined = ((): Config | undefined => {
   try { return loadConfig().config; } catch { return undefined; }
 })();
 const SOCK = clientSocketPath(cfg);
-const STATE_DIR = cfg?.daemon.stateDir ?? (process.env.WEZARD_STATE_DIR?.trim() || "~/.wezard/state");
+const STATE_DIR = cfg?.daemon.stateDir ?? (envOf("WEZARD_STATE_DIR")?.trim() || homeRef("state"));
 
 function die(reason: string, code = 1): never {
   process.stderr.write(reason.endsWith("\n") ? reason : reason + "\n");
@@ -63,7 +64,7 @@ const merged = (): ExtPrincipal[] => mergePrincipals(cfg?.external.principals ??
 const enabledNow = (): ExtPrincipal[] => merged().filter((x) => x.enabled);
 
 /** 名字来源: --as / $WEZARD_EXT_NAME 是「明确指定」(可自动发登记卡), 其余是从名单推的。 */
-const explicitNameOf = (p: Parsed): string => flagStr(p, "as") || process.env.WEZARD_EXT_NAME?.trim() || "";
+const explicitNameOf = (p: Parsed): string => flagStr(p, "as") || envOf("WEZARD_EXT_NAME")?.trim() || "";
 
 /** --as → env → 生效名单里唯一启用的调用方。 */
 const resolveName = (p: Parsed): string => {
@@ -140,7 +141,7 @@ const main = async (): Promise<void> => {
       "  cancel <req>                                                  撤回还没交代的请求",
       "  rotate <名字>                                                 重写口令 (旧口令立即失效)",
       "  status                                                        每个调用方的启用态 / 今日用量 / 未结 / 接待 wizard (要 daemon 口令)",
-      "  --as <名字> / $WEZARD_EXT_NAME                                指定调用方 (缺省 = 唯一启用的那个)",
+      "  --as <名字> / $WEZARD_EXT_NAME                              指定调用方 (缺省 = 唯一启用的那个)",
       "",
     ].join("\n"));
     return;

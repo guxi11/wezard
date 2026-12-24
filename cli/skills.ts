@@ -6,6 +6,7 @@
 import { join } from "node:path";
 import { loadConfig } from "../shared/config.js";
 import { expandHome } from "../shared/paths.js";
+import { homeRef } from "../shared/home.js";
 import {
   bundleRoot, bundledSkillNames, clearSkillHold, materializeSkill, packageVersion, pinSkill, readStamps,
   removeSkill, scanSkillDir, skillDirOf,
@@ -21,7 +22,7 @@ const c = {
 };
 
 const stateDir = (): string => {
-  try { return expandHome(loadConfig().config.daemon.stateDir); } catch { return expandHome("~/.wezard/state"); }
+  try { return expandHome(loadConfig().config.daemon.stateDir); } catch { return expandHome(homeRef("state")); }
 };
 
 const stampLine = (stamp: SkillStamp | undefined): string =>

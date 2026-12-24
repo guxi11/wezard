@@ -7,10 +7,35 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 NODE="$(command -v node)"
 HOME_DIR="$HOME"
 
+# 状态目录 (规则同 shared/home.ts): $AGENTTEAM_HOME → $WEZARD_HOME → ~/.agentteam。
+# 先迁移再装: 只有 ~/.wezard 是真目录、~/.agentteam 不存在时 mv 过去并留 ~/.wezard 软链; 其余不动, 绝不删数据。
+if [[ -n "${AGENTTEAM_HOME:-${WEZARD_HOME:-}}" ]]; then
+  AT_HOME="${AGENTTEAM_HOME:-$WEZARD_HOME}"; AT_HOME="${AT_HOME/#\~/$HOME_DIR}"
+else
+  AT_HOME="$HOME_DIR/.agentteam"
+  if [[ -d "$HOME_DIR/.wezard" && ! -L "$HOME_DIR/.wezard" && ! -e "$AT_HOME" && ! -L "$AT_HOME" ]]; then
+    if mv "$HOME_DIR/.wezard" "$AT_HOME" 2>/dev/null; then
+      if ln -s "$AT_HOME" "$HOME_DIR/.wezard" 2>/dev/null; then
+        echo "[install] state dir migrated: ~/.wezard → ~/.agentteam (~/.wezard kept as a symlink)"
+      else
+        mv "$AT_HOME" "$HOME_DIR/.wezard" 2>/dev/null
+        echo "[install] WARNING: could not symlink ~/.wezard — rolled back, keeping ~/.wezard" >&2
+      fi
+    else
+      echo "[install] WARNING: could not move ~/.wezard to ~/.agentteam — keeping ~/.wezard" >&2
+    fi
+  fi
+  # 迁移没成时 (或没有任何状态目录) 仍指向实际在用的那份; 全新机器落在 ~/.agentteam。
+  [[ -e "$AT_HOME" || ! -d "$HOME_DIR/.wezard" ]] || AT_HOME="$HOME_DIR/.wezard"
+fi
+
+# 模板文件名沿用旧名 (package.json 的 files 清单按它列); 里面的 Label / 路径已是新名。
 COMPONENT="${1:-daemon}"
 case "$COMPONENT" in
-  daemon) LABEL="com.wezard.daemon"; UNIT="wezard.service";     ENTRY="dist/daemon/index.js" ;;
-  svr)    LABEL="com.wezard.svr";    UNIT="wezard-svr.service"; ENTRY="dist/svr/index.js" ;;
+  daemon) LABEL="com.agentteam.daemon"; UNIT="agentteam.service";     ENTRY="dist/daemon/index.js"
+          OLD_LABEL="com.wezard.daemon"; OLD_UNIT="wezard.service";     TPL_PLIST="com.wezard.daemon.plist.template"; TPL_UNIT="wezard.service.template" ;;
+  svr)    LABEL="com.agentteam.svr";    UNIT="agentteam-svr.service"; ENTRY="dist/svr/index.js"
+          OLD_LABEL="com.wezard.svr";    OLD_UNIT="wezard-svr.service"; TPL_PLIST="com.wezard.svr.plist.template";    TPL_UNIT="wezard-svr.service.template" ;;
   *) echo "usage: install.sh [daemon|svr]"; exit 2 ;;
 esac
 
@@ -51,7 +76,7 @@ if [[ ! -f "$REPO/$ENTRY" ]]; then
   (cd "$REPO" && npm install --silent && npx tsc -p tsconfig.json)
 fi
 
-mkdir -p "$HOME_DIR/.wezard"
+mkdir -p "$AT_HOME"
 
 OS="$(uname -s)"
 case "$OS" in
@@ -59,13 +84,21 @@ case "$OS" in
     LA_DIR="$HOME_DIR/Library/LaunchAgents"
     PLIST_DST="$LA_DIR/${LABEL}.plist"
     mkdir -p "$LA_DIR"
+    DOMAIN="gui/$(id -u)"
+    # 旧名 (com.wezard.*) 的 job 还在: 先停用并删掉它的 plist, 免得新旧两份抢同一个控制 socket。
+    OLD_PLIST="$LA_DIR/${OLD_LABEL}.plist"
+    if [[ -f "$OLD_PLIST" ]]; then
+      launchctl bootout "$DOMAIN/$OLD_LABEL" 2>/dev/null || launchctl unload "$OLD_PLIST" 2>/dev/null || true
+      rm -f "$OLD_PLIST"
+      echo "[install] removed legacy launchd job $OLD_LABEL"
+    fi
     sed \
       -e "s|__NODE__|$NODE|g" \
       -e "s|__REPO__|$REPO|g" \
+      -e "s|__AT_HOME__|$AT_HOME|g" \
       -e "s|__HOME__|$HOME_DIR|g" \
-      "$REPO/launchd/${LABEL}.plist.template" > "$PLIST_DST"
+      "$REPO/launchd/${TPL_PLIST}" > "$PLIST_DST"
 
-    DOMAIN="gui/$(id -u)"
     # Modern bootstrap/bootout API. Falls back to legacy load -w. load -w stderr
     # is unreliable on recent macOS (sporadic "Failed to connect to bus: No
     # medium found" / "Load failed: 5: I/O error" while the plist is in fact
@@ -93,11 +126,20 @@ case "$OS" in
     UNIT_DIR="$HOME_DIR/.config/systemd/user"
     mkdir -p "$UNIT_DIR"
     UNIT_DST="$UNIT_DIR/$UNIT"
+    # 旧名 (wezard*.service) 的 unit 还在: 停用并删掉, 免得新旧两份抢同一个控制 socket。
+    # (调用方通常已 graceful_stop; KillMode=process, 这里只停 node 进程, 不碰 tmux 里的 pane。)
+    OLD_UNIT_DST="$UNIT_DIR/$OLD_UNIT"
+    if [[ -f "$OLD_UNIT_DST" ]]; then
+      systemctl --user disable --now "$OLD_UNIT" 2>/dev/null || true
+      rm -f "$OLD_UNIT_DST"
+      echo "[install] removed legacy systemd unit $OLD_UNIT"
+    fi
     sed \
       -e "s|__NODE__|$NODE|g" \
       -e "s|__REPO__|$REPO|g" \
+      -e "s|__AT_HOME__|$AT_HOME|g" \
       -e "s|__HOME__|$HOME_DIR|g" \
-      "$REPO/systemd/${UNIT}.template" > "$UNIT_DST"
+      "$REPO/systemd/${TPL_UNIT}" > "$UNIT_DST"
     systemctl --user daemon-reload
     systemctl --user enable --now "$UNIT"
     echo "[install] systemd unit enabled: $UNIT_DST"
@@ -129,4 +171,4 @@ if [[ "$COMPONENT" == "daemon" ]]; then
   else echo "[install] WARNING: daemon not answering on its control socket yet — 'wezard status' / 'wezard logs'" >&2; fi
 fi
 
-echo "[install] $COMPONENT done. Logs at $HOME_DIR/.wezard/"
+echo "[install] $COMPONENT done. Logs at $AT_HOME/"

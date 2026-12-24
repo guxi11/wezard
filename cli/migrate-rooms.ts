@@ -16,6 +16,7 @@ import type { ChatLine } from "../shared/chat-record.js";
 import { loadConfig } from "../shared/config.js";
 import { unsettledRoutes } from "../shared/legacy-routes.js";
 import { expandHome } from "../shared/paths.js";
+import { homeDir } from "../shared/home.js";
 import { roomsDirOf, type RoomOp } from "../shared/room.js";
 import {
   migrateRooms, renderReport,
@@ -107,7 +108,7 @@ const configSteward = (): ((chat: string) => string | undefined) => {
 };
 
 export interface MigrateOptions {
-  /** wezard 的 home (缺省 ~/.wezard): 旧源 (wizards.json / routes.jsonl / state/…) 的根。 */
+  /** wezard 的 home (缺省 ~/.agentteam): 旧源 (wizards.json / routes.jsonl / state/…) 的根。 */
   home: string;
   /** 账本基目录: 迁移写 <stateDir>/rooms。缺省 = loadConfig().daemon.stateDir —— daemon 读哪儿迁移就写哪儿,
    *  两边是同一个 roomsDirOf 推导 (tests/room-ledger-dir.test.ts 钉住)。测试注入指向自己的临时目录。 */
@@ -172,7 +173,7 @@ export const main = (argv: readonly string[] = process.argv.slice(2)): void => {
   // 只认 --dry-run / --home <dir>; 其余参数 (含 --help) 一律拒, 免得误敲一个参数就真写账本。
   const bad = argv.filter((a, i) => a !== "--dry-run" && a !== "--home" && argv[i - 1] !== "--home");
   if (bad.length) throw new Error("不认识的参数 " + bad.join(" ") + " —— 用法: migrate-rooms [--dry-run] [--home <dir>] (不带 --dry-run 会真写配置 stateDir 下的 rooms)");
-  const home = expandHome(flagValue(argv, "--home") ?? "~/.wezard");
+  const home = expandHome(flagValue(argv, "--home") ?? homeDir());
   const dryRun = argv.includes("--dry-run");
   const out = runMigrate({ home, dryRun });
   console.log(renderReport(out.plan.report));

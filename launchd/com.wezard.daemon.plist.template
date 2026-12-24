@@ -5,7 +5,7 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.wezard.daemon</string>
+    <string>com.agentteam.daemon</string>
 
     <key>ProgramArguments</key>
     <array>
@@ -48,8 +48,8 @@
     </dict>
 
     <key>StandardOutPath</key>
-    <string>__HOME__/.wezard/daemon.stdout.log</string>
+    <string>__AT_HOME__/daemon.stdout.log</string>
     <key>StandardErrorPath</key>
-    <string>__HOME__/.wezard/daemon.stderr.log</string>
+    <string>__AT_HOME__/daemon.stderr.log</string>
 </dict>
 </plist>

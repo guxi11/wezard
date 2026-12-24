@@ -7,6 +7,7 @@ import { loadOrCreateSvrToken } from "../shared/svr-token.js";
 import { DAEMON_TOKEN_FILE, DAEMON_TOKEN_HEADER } from "../shared/daemon-token.js";
 import { homedir } from "node:os";
 import { TIERS, tiersForBackend, loadConfig, type TierName } from "../shared/config.js";
+import { migrateHome } from "../shared/home.js";
 import { makeLogger } from "../shared/log.js";
 import { memAvailableMb, memShortfall } from "../shared/mem-guard.js";
 import { clipLine, sleep } from "../shared/std.js";
@@ -203,6 +204,8 @@ const fatalExit = (msg: string, extra?: Record<string, unknown>): never => {
 };
 
 const main = async (): Promise<void> => {
+  // 最早处、读配置之前: ~/.wezard → ~/.agentteam 原子迁移 (留软链; 失败不动数据, 只打一行)。
+  { const m = migrateHome(); if (m.status !== "noop") console.warn("[wezard] state dir migration:", JSON.stringify(m)); }
   const { config: cfg, sourcePath } = loadConfig();
   // 契约 §7: 旧 chatPolicy 出站门键已废 —— 忽略不拒启动, 但 boot 时 warn 一次。
   // (键名拆开写, 免得代码里再留下这几个词的存量引用。)

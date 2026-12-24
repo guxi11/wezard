@@ -26,7 +26,7 @@ try {
   assert.equal(entry.command, "node");
   assert.equal(args.length, 1);
   assert.ok(args[0]!.endsWith("/mcp/relay.js"), `入口应指向 mcp/relay.js, 实际: ${args[0]}`);
-  assert.deepEqual(entry.env, { WEZARD_DAEMON_SOCK: SOCK }, "带 socket 路径");
+  assert.deepEqual(entry.env, { AGENTTEAM_DAEMON_SOCK: SOCK, WEZARD_DAEMON_SOCK: SOCK }, "带 socket 路径 (新旧两套前缀)");
   assert.equal(entry.type, undefined, "不再有 type:http");
   assert.ok(!/token/i.test(raw), "产物里没有口令");
   // dist 没构建时入口文件不存在, 但路径必须落在 dist/mcp 下 (load-bearing)

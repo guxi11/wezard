@@ -48,7 +48,7 @@ export const EXT_LABEL_PREFIX = "外部·";
 
 // ── 路径 (唯一推导, 别处不许本地拼) ─────────────────────────────────────
 
-/** 口令目录 = <wezard home>/external, home = stateDir 的父目录 (缺省 ~/.wezard/state → ~/.wezard)。 */
+/** 口令目录 = <wezard home>/external, home = stateDir 的父目录 (缺省 ~/.agentteam/state → ~/.agentteam)。 */
 export const externalHomeOf = (stateDir: string): string => join(dirname(expandHome(stateDir)), "external");
 export const externalTokenOf = (stateDir: string, name: string): string => join(externalHomeOf(stateDir), name + ".token");
 /** 请求索引 = <stateDir>/external/requests.jsonl (只追加)。 */
