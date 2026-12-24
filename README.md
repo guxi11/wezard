@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="images/banner.svg" alt="wezard — 在企业微信里指挥一群 AI 编程 wizard" width="880" />
+<img src="images/banner.svg" alt="agentteam — 在企业微信里指挥一群 AI 编程 wizard" width="880" />
 
 <p>
-  <a href="https://www.npmjs.com/package/wezard"><img src="https://img.shields.io/npm/v/wezard?style=flat-square&color=07C160&label=npm" alt="npm version" /></a>
-  <a href="https://www.npmjs.com/package/wezard"><img src="https://img.shields.io/npm/dm/wezard?style=flat-square&color=07C160&label=downloads" alt="npm downloads" /></a>
+  <a href="https://www.npmjs.com/package/agentcorps"><img src="https://img.shields.io/npm/v/agentcorps?style=flat-square&color=07C160&label=npm" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/agentcorps"><img src="https://img.shields.io/npm/dm/agentcorps?style=flat-square&color=07C160&label=downloads" alt="npm downloads" /></a>
   <a href="https://github.com/guxi11/wezard/stargazers"><img src="https://img.shields.io/github/stars/guxi11/wezard?style=flat-square&color=E8825C" alt="GitHub stars" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/npm/l/wezard?style=flat-square&color=E8825C" alt="license" /></a>
-  <img src="https://img.shields.io/node/v/wezard?style=flat-square&color=339933" alt="node version" />
+  <a href="LICENSE"><img src="https://img.shields.io/npm/l/agentcorps?style=flat-square&color=E8825C" alt="license" /></a>
+  <img src="https://img.shields.io/node/v/agentcorps?style=flat-square&color=339933" alt="node version" />
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-555?style=flat-square" alt="platform" />
 </p>
 
 </div>
 
-**wezard 把你本机的 AI 编程 Agent（Claude Code / claude-internal / tclaude / CodeBuddy / Codex）接进企业微信：地铁上发一句话，电脑上的 Agent 就开始干；它们不止一个，彼此看得见、叫得动，还能自己分工。**
+**agentteam 把你本机的 AI 编程 Agent（Claude Code / claude-internal / tclaude / CodeBuddy / Codex）接进企业微信：地铁上发一句话，电脑上的 Agent 就开始干；它们不止一个，彼此看得见、叫得动，还能自己分工。**
 
 - **遥控**：企微里说的话原样落进本机 CLI 的输入框，回到电脑前 `tmux attach` 接着干，对话一字不少。
 - **把关**：危险操作（强推 / `DROP` / 数据卷删除 / 敏感路径）推一张审批卡等你点；想要每次调用都问，一个配置项切到 `all`。
@@ -62,7 +62,7 @@
 
 ```bash
 npm install -g agentcorps
-wezard init
+agentteam init
 ```
 
 按提示填 `botId` / `secret`、选要用的 CLI（可多选，第一个决定新会话默认用谁）、选是否开启远程审批，其余自动完成：写配置、装常驻 daemon（macOS launchd / Linux `systemd --user`）、同步内置 skill。
@@ -84,17 +84,17 @@ wezard init
 3. **审批**：缺省只有危险操作会弹卡（见[远程审批](#远程审批)）；想每次调用都点一下，对 AI 说「每次调用都要我确认」。点卡片里的链接看完整 input / result / git diff。
 4. **查命令**：发 `/help` 拉出命令表——`/new` 开新会话、`/clear` 清上下文、`/sessions` 切换、`.name` 叫任意 wizard、`/usage` `/cost` 查额度。
 
-升级用 `wezard update`（一条命令装新版本、重指 daemon、清理旧注册）。卸载见[常见问题](#常见问题)。
+升级用 `agentteam update`（一条命令装新版本、重指 daemon、清理旧注册）。卸载见[常见问题](#常见问题)。
 
 ---
 
 ## 核心概念：wizard · room · duty
 
-三个词就能读懂 wezard 的其余部分。
+三个词就能读懂 agentteam 的其余部分。
 
 **wizard** —— 一个绑定了聊天的常驻 Agent 会话：有自己的终端、工作区、职责和长期记忆，有一个**全局唯一**的名字，写作 `.name`——不管它住在哪个群，在任何群里都叫得到。第一次叫出来时它拿到一份「宪章」（我是谁、还有谁、能用哪些工具、怎么在群里说话），换会话、清上下文后自动重发。
 
-**room** —— wezard 里唯一的沟通通道，一份只追加的账本。企微的群、单聊、频道与帖子是**绑定了传输的 room**，说进去的话会真的发到企微；两个 wizard 之间的对话是不进企微的 **dm**；三个以上临时凑的是 **adhoc**。人和 wizard 说的每一句都按同一个口子写进账本，完成、出处、发言权都是行上的显式字段。**一轮的终句不会自己进群**——wizard 想让谁看见，就得用工具（`chat_say` / `chat_reply` / `notify`）说进某个 room。
+**room** —— agentteam 里唯一的沟通通道，一份只追加的账本。企微的群、单聊、频道与帖子是**绑定了传输的 room**，说进去的话会真的发到企微；两个 wizard 之间的对话是不进企微的 **dm**；三个以上临时凑的是 **adhoc**。人和 wizard 说的每一句都按同一个口子写进账本，完成、出处、发言权都是行上的显式字段。**一轮的终句不会自己进群**——wizard 想让谁看见，就得用工具（`chat_say` / `chat_reply` / `notify`）说进某个 room。
 
 **duty** —— 「这件事你得交代」。`chat_ask` 给某个 wizard 开一条 duty，对方只能用 `chat_reply` 交代：`done` / `passed` / `canceled` 才关账，`need`（反问）/ `progress`（中间进展）不关。人也能被开 duty——wizard 反问你之后，你的下一句话关账并叫醒它。完成只认这个 status，不靠猜。
 
@@ -126,7 +126,7 @@ flowchart LR
 
 - **IM → CLI**：消息由守护进程 `tmux paste-buffer` 进 CLI 的输入框——这是唯一能让远程消息出现在你本机窗口里的通路。图片随消息一起贴进去；尾巴上那段 `<system-reminder>` 是守护进程顺手捎给 wizard 的群况（谁在、忙不忙），不占一轮对话。
 - **CLI → IM**：wizard 在群里说话只通过 room 工具；你一发消息，群里先挂一个「处理中」气泡，第一条回复把它覆盖。每一轮的工具调用与思考过程记进 [rolepage](#rolepage)，不刷群。审批卡、投票卡和 `[mirror]` 通知由守护进程直接推。
-- **随时接管**：`tmux attach -t wezard` 回到那个 pane 接着干。所有 wizard 住在同一个 tmux session 的不同窗口里。
+- **随时接管**：`tmux ls` 找到会话、`tmux attach -t <会话名>` 回到那个 pane 接着干（会话名 = `wrc.tmuxPrefix` + `-<短 id>`）。所有 wizard 住在同一个 tmux session 的不同窗口里。
 - **重启即续**：电脑重启 / tmux 关了 / daemon 崩了都不掉档：下一条消息自动 `--resume` 把会话拉起来，欠着的话与交代按游标接着投。
 
 ---
@@ -145,8 +145,8 @@ flowchart LR
 
 - **卡上的按钮**：`✅` 放行一次、`⏱10h自动过` 一段时间内自动放行、`✅总是` 把这次调用记成 `allowRules`、`❌` 拒绝。危险名单命中的卡只有 `❌` / `✅ 确认执行`，每次单独确认，不吃窗口和缓存。
 - **提问与计划**：Agent 提的选择题变成投票卡；做完计划推计划卡（`✅同意` / `✏️继续改`）。
-- **特殊对待**：外部接待 wizard 的非 wezard 调用、Codex 的沙箱权限请求一律单次发卡，`skip_all` 也压不过；`.claude/**` 的改动会触发 CLI 自己的原生确认框（hook 管不到），wezard 会在放行后替你按掉，不让 pane 静默卡死。
-- **随时切换**：IM 里 `/use cli` 把审批交还本地 CLI 弹框，`/use wecom` 交回；本机 `wezard use [cli|wecom]` 同效。对 AI 说「只审危险操作」「跳过所有审批」会改 `approval.mode`（放权项，需你点确认卡）。
+- **特殊对待**：外部接待 wizard 的非 agentteam 调用、Codex 的沙箱权限请求一律单次发卡，`skip_all` 也压不过；`.claude/**` 的改动会触发 CLI 自己的原生确认框（hook 管不到），agentteam 会在放行后替你按掉，不让 pane 静默卡死。
+- **随时切换**：IM 里 `/use cli` 把审批交还本地 CLI 弹框，`/use wecom` 交回；本机 `agentteam use [cli|wecom]` 同效。对 AI 说「只审危险操作」「跳过所有审批」会改 `approval.mode`（放权项，需你点确认卡）。
 
 完整判定链、规则语法、每个 `approval.*` 键见 [审批配置](审批配置.md)。
 
@@ -215,7 +215,7 @@ flowchart LR
 | 还有哪些事没了结 | 管家用 `pending_items` 列出派出去仍未交代的 duty |
 | 切到 /path/to/proj | 换工作区，重开会话 |
 
-**三层记忆**：自己的、本群共享的、本工作区共享的。「这个群习惯先出方案再动手」「这个仓库 reload 要先 build」写一次，之后每个新 wizard 开局就知道（文件在 `~/.wezard/memory/`，你也可以直接改）。共享的两层是**提议**：守护进程每 30 分钟看一眼，有提议才起一个整理者去重、改写、合并（已经写在仓库 `CLAUDE.md` 里的不再收），所以不会被几十个 wizard 越写越长；合并后在场的 wizard 下一条消息会收到一行「记忆已更新」。
+**三层记忆**：自己的、本群共享的、本工作区共享的。「这个群习惯先出方案再动手」「这个仓库 reload 要先 build」写一次，之后每个新 wizard 开局就知道（文件在 `~/.agentteam/memory/`，你也可以直接改）。共享的两层是**提议**：守护进程每 30 分钟看一眼，有提议才起一个整理者去重、改写、合并（已经写在仓库 `CLAUDE.md` 里的不再收），所以不会被几十个 wizard 越写越长；合并后在场的 wizard 下一条消息会收到一行「记忆已更新」。
 
 **上下文过了 200k 自己交接**：手上这摊告一段落，它就把工作压成一份简报、原地换一个全新会话接着干，名字和职责都不变。交接那几秒里进来的话都记在 room 账本里，新会话起来后按游标接着投，一句不丢。
 
@@ -311,7 +311,7 @@ wizard 的名字由它自己起（对它说「以后你就叫 sanitizer」）；
 
 认得的说法：`每天 8:00`、`每个工作日晚上9:30`、`每周三下午3点`、`每隔两小时`、`每 30 分钟`、`20 分钟后`、`明早 9 点`、`白天每小时`。每个 wizard 排的任务列在它 rolepage 的「日程」里。
 
-**任务就是一个文件**：`~/.wezard/tasks/<id>.task.mjs`，导出 `when`（何时）/ `gate`（放枪前的检查，可以跑命令，返回 `false` 这一轮就不放，既不花一个 pane 也不出气泡）/ `prompt` / `target`、`fresh` / `quiet`。wizard 直接编辑它，存盘即生效；gate 在带超时的子进程里跑，卡死不会拖住别的日程。原理见[技术说明](技术说明.md#定时任务)。
+**任务就是一个文件**：`~/.agentteam/tasks/<id>.task.mjs`，导出 `when`（何时）/ `gate`（放枪前的检查，可以跑命令，返回 `false` 这一轮就不放，既不花一个 pane 也不出气泡）/ `prompt` / `target`、`fresh` / `quiet`。wizard 直接编辑它，存盘即生效；gate 在带超时的子进程里跑，卡死不会拖住别的日程。原理见[技术说明](技术说明.md#定时任务)。
 
 **跨群通知**：让 wizard 把一段话贴进另一个群给人看，比如一个长活在 `build` 群跑完，把「🔴 回归挂了 3 例」送到 `ops` 群（`notify`）。
 
@@ -328,7 +328,7 @@ wizard 的名字由它自己起（对它说「以后你就叫 sanitizer」）；
 | hard 档换成 opus·max | 先预演给你看改前改后的 diff，再落盘，注释原样保留 |
 | 只审危险操作 | 改 `approval.mode`——这类**放权**改动由守护进程推一张确认卡，你点了才写 |
 
-- 改动经 zod 整份校验才落盘；热生效的项写完即生效，其余提示 `wezard reload`。
+- 改动经 zod 整份校验才落盘；热生效的项写完即生效，其余提示 `agentteam reload`。
 - **放权项**（`approval.*`、`wrc.allowFrom`、CLI 后端与启动参数、监听地址、`weixin.enabled`、`external` 等）一律推卡确认，`skip_all` 也压不过；`bot.*` 与 secrets 里的字段读写都不行。
 - 改动若影响到 wizard 的宪章（比如管家绑定、手闸次数），受影响的 wizard 会在下一条消息里收到「交接一下才按新规矩办」的提醒。
 
@@ -336,14 +336,14 @@ wizard 的名字由它自己起（对它说「以后你就叫 sanitizer」）；
 
 ## 图片与文件
 
-- **收**：在企业微信里发给机器人的图片随消息贴进 CLI 输入框；文件、视频解密后落进 `wrc.mirror.inboxDir`（默认 `~/.wezard/inbox`，超 7 天自动清理），以一行 `[文件: <路径> (<大小>)]` 交给 Agent；语音只有企业微信给的转写文字。企业微信只在**单聊**里推送图片 / 文件 / 视频 / 语音，群里 @ 机器人带图走图文混排。
+- **收**：在企业微信里发给机器人的图片随消息贴进 CLI 输入框；文件、视频解密后落进 `wrc.mirror.inboxDir`（默认 `~/.agentteam/inbox`，超 7 天自动清理），以一行 `[文件: <路径> (<大小>)]` 交给 Agent；语音只有企业微信给的转写文字。企业微信只在**单聊**里推送图片 / 文件 / 视频 / 语音，群里 @ 机器人带图走图文混排。
 - **发**：对 Agent 说「把截图发给我」，它调 `send_file({path, kind?, to?, caption?})`，默认发到本轮所在的聊天。企业微信侧上限：图片 png / jpg / gif ≤10MB、视频 mp4 ≤10MB、语音 amr ≤2MB、其余文件 ≤20MB；超限直接报错并给出改法。
 
 ---
 
 ## 企业微信文档
 
-对 Agent 说「把周报整理成一篇企业微信文档」，它会新建在线文档、写入内容，把链接贴回会话；也能读文档链接、操作智能表格，文档归属到你本人。首次使用需在企业微信「工作台 - 智能机器人 - 可使用权限」里勾选「文档」「智能表格」。由官方 `wecom-unified` skill 提供，随包安装、按会话注入；`wezard skills list|install|remove|pin|unpin|update` 管它的落地状态。
+对 Agent 说「把周报整理成一篇企业微信文档」，它会新建在线文档、写入内容，把链接贴回会话；也能读文档链接、操作智能表格，文档归属到你本人。首次使用需在企业微信「工作台 - 智能机器人 - 可使用权限」里勾选「文档」「智能表格」。由官方 `wecom-unified` skill 提供，随包安装、按会话注入；`agentteam skills list|install|remove|pin|unpin|update` 管它的落地状态。
 
 ---
 
@@ -353,8 +353,8 @@ wizard 的名字由它自己起（对它说「以后你就叫 sanitizer」）；
 
 经腾讯的微信 ClawBot（iLink）把个人微信接进来：**每个扫码绑定的微信用户成为一个聊天**，与企业微信群同构——有自己的默认 wizard，`.name` 点名、叫出新 wizard 都照常。
 
-1. 开启：`weixin.enabled` 是放权项，对 Agent 说「开微信通道」，点确认卡后 `wezard reload`。
-2. 绑定：审批人在任意聊天发 `/wx bind [聊天名]`（或终端 `wezard wx bind`，会先推一张确认卡），二维码回到发起的聊天，用**要绑定的那个微信**扫码并确认；微信上显示配对码时发 `/wx code <码>`。
+1. 开启：`weixin.enabled` 是放权项，对 Agent 说「开微信通道」，点确认卡后 `agentteam reload`。
+2. 绑定：审批人在任意聊天发 `/wx bind [聊天名]`（或终端 `agentteam wx bind`，会先推一张确认卡），二维码回到发起的聊天，用**要绑定的那个微信**扫码并确认；微信上显示配对码时发 `/wx code <码>`。
 3. 绑定成功后先在微信里给「微信 ClawBot」说一句话——对方开口之前机器人不能发消息。
 
 须知：
@@ -370,16 +370,16 @@ wizard 的名字由它自己起（对它说「以后你就叫 sanitizer」）；
 
 **你得到**：本机之外的 agent 也能向你的某个 wizard 提问、取回答案，但碰不到你的机器。
 
-外部 agent 只用本机 CLI `wezard ext` 经 daemon 的 unix socket 说话：
+外部 agent 只用本机 CLI `agentteam ext` 经 daemon 的 unix socket 说话：
 
 ```bash
-wezard ext --as foo ask --wait 60 "帮我看下这个报错…"   # 首次连接: 自动登记 + 发一条请求, 不需要人点卡; --re <id> 续问
-wezard ext enroll --as foo                   # 只登记不发请求 (幂等, 平时用不到)
-wezard ext wait <req> · inbox · ack <req…> · cancel <req>
-wezard ext status · rotate <名字>              # 诊断 / 换口令 (需要 daemon 口令)
+agentteam ext --as foo ask --wait 60 "帮我看下这个报错…"   # 首次连接: 自动登记 + 发一条请求, 不需要人点卡; --re <id> 续问
+agentteam ext enroll --as foo                   # 只登记不发请求 (幂等, 平时用不到)
+agentteam ext wait <req> · inbox · ack <req…> · cancel <req>
+agentteam ext status · rotate <名字>              # 诊断 / 换口令 (需要 daemon 口令)
 ```
 
-`wezard start` 之后外部 agent 就能连：首次连接（带 `--as <名字>`）CLI 自动登记——凭本机的 daemon 口令，不推卡、不需要人点。登记时 daemon 自建一个专属的**接待 wizard**（`ext-<名>`），外部请求只在它名下开 duty，再由它自己 `delegate`；每个调用方的请求落进它自己的一间 room，接待 wizard 和这间 room 在 rolepage 上可见。接待 wizard 被收紧：除 wezard 自家工具外的每个调用都单次发审批卡；改配置、绑 room、排日程、停别的 wizard 等一律拒绝；交还给外部的答案会抹掉口令、密钥形态的字符串；每个调用方有每分钟 / 每天 / 同时未结的额度（缺省 10 / 50 / 5）。配置在 `external.*`（缺省开；在 `principals` 里手写某个调用方 `enabled: false` 即停用它）。设计与安全模型见[技术说明](技术说明.md#外部-agent-接入wezard-ext)。
+`agentteam start` 之后外部 agent 就能连：首次连接（带 `--as <名字>`）CLI 自动登记——凭本机的 daemon 口令，不推卡、不需要人点。登记时 daemon 自建一个专属的**接待 wizard**（`ext-<名>`），外部请求只在它名下开 duty，再由它自己 `delegate`；每个调用方的请求落进它自己的一间 room，接待 wizard 和这间 room 在 rolepage 上可见。接待 wizard 被收紧：除 agentteam 自家工具外的每个调用都单次发审批卡；改配置、绑 room、排日程、停别的 wizard 等一律拒绝；交还给外部的答案会抹掉口令、密钥形态的字符串；每个调用方有每分钟 / 每天 / 同时未结的额度（缺省 10 / 50 / 5）。配置在 `external.*`（缺省开；在 `principals` 里手写某个调用方 `enabled: false` 即停用它）。设计与安全模型见[技术说明](技术说明.md#外部-agent-接入agentteam-ext)。
 
 ---
 
@@ -387,7 +387,7 @@ wezard ext status · rotate <名字>              # 诊断 / 换口令 (需要 d
 
 支持 `claude` / `claude-internal` / `tclaude` / `codebuddy` / `codex`。daemon 可同时读取不同后端的现有会话；新 pane 的 CLI 统一由 `wrc.defaultCli` 决定（缺省 `claude`），`/new [model] [第一句]` 可选择模型并开始新会话。各后端读自己的 `models.backends.<backend>.tiers`；原生 clone 按父会话实际后端处理 fork。
 
-**Codex**：安装 Codex CLI，先在终端完成 `codex login` 和工作目录信任确认，再设置 `~/.wezard/config.jsonc`：
+**Codex**：安装 Codex CLI，先在终端完成 `codex login` 和工作目录信任确认，再设置 `~/.agentteam/config.jsonc`：
 
 ```jsonc
 {
@@ -398,25 +398,25 @@ wezard ext status · rotate <名字>              # 诊断 / 换口令 (需要 d
 }
 ```
 
-执行 `wezard reload` 后，`/new` 起的就是 Codex。会话从 `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` 发现（支持 `CODEX_HOME`）；新会话由 Codex 自带的临时 `app-server` 创建 / 恢复 / 克隆，不发初始化消息、不产生模型请求，随后立即开 tmux pane 跑 `codex resume <id>`。镜像支持用户消息、助手回复、工具调用与结果、公开的思考摘要。wezard 启动的 Codex 会话自动带上 wezard MCP 与宪章（`developer_instructions`），不写全局 TOML；Codex 的缺省档位模型留空交给 CLI，effort 是 low / medium / medium / high / xhigh。
+执行 `agentteam reload` 后，`/new` 起的就是 Codex。会话从 `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` 发现（支持 `CODEX_HOME`）；新会话由 Codex 自带的临时 `app-server` 创建 / 恢复 / 克隆，不发初始化消息、不产生模型请求，随后立即开 tmux pane 跑 `codex resume <id>`。镜像支持用户消息、助手回复、工具调用与结果、公开的思考摘要。agentteam 启动的 Codex 会话自动带上 agentteam MCP 与宪章（`developer_instructions`），不写全局 TOML；Codex 的缺省档位模型留空交给 CLI，effort 是 low / medium / medium / high / xhigh。
 
-**Codex 审批**：`PreToolUse` 走 wezard 的审批策略，`PermissionRequest`（沙箱 / 网络权限请求）转成单独的确认卡，不沿用普通工具的窗口或跳过开关，`denyRules` 仍生效。daemon / 机器人断线或超时后，普通工具请求被拒绝，沙箱权限请求回到 Codex 自己的本地审批界面；Codex 的交互提问仍需在终端处理。
+**Codex 审批**：`PreToolUse` 走 agentteam 的审批策略，`PermissionRequest`（沙箱 / 网络权限请求）转成单独的确认卡，不沿用普通工具的窗口或跳过开关，`denyRules` 仍生效。daemon / 机器人断线或超时后，普通工具请求被拒绝，沙箱权限请求回到 Codex 自己的本地审批界面；Codex 的交互提问仍需在终端处理。
 
-手工启动 Codex 时，在配置里加同步目标并执行 `wezard sync`：
+手工启动 Codex 时，在配置里加同步目标并执行 `agentteam sync`：
 
 ```jsonc
 "sync": { "targets": [ { "kind": "codex", "settingsPath": "~/.codex/hooks.json", "scope": "user" } ] }
 ```
 
-（用 `CODEX_HOME` 时改成该目录的 `hooks.json`。）`sync` 只写 wezard 自己的那几条 hook 与 `config.toml` 里的精确信任哈希，保留第三方 hook；`wezard unsync` 移除。运行中的模型 / 推理强度切换请用 Codex 终端的 `/model`。CLI 参数参考 [OpenAI 官方文档](https://developers.openai.com/codex/cli/reference)，审批协议参考 [Codex hooks](https://learn.chatgpt.com/docs/hooks)。
+（用 `CODEX_HOME` 时改成该目录的 `hooks.json`。）`sync` 只写 agentteam 自己的那几条 hook 与 `config.toml` 里的精确信任哈希，保留第三方 hook；`agentteam unsync` 移除。运行中的模型 / 推理强度切换请用 Codex 终端的 `/model`。CLI 参数参考 [OpenAI 官方文档](https://developers.openai.com/codex/cli/reference)，审批协议参考 [Codex hooks](https://learn.chatgpt.com/docs/hooks)。
 
 ---
 
 ## 运行与部署
 
-- **三个进程**：常驻 **daemon**（唯一持有企微 WebSocket；macOS launchd / Linux `systemd --user`）、**hook**（`pre-tool-use.sh`，每次工具调用阻塞式长轮询）、每个 pane 一个小的 **MCP relay**（只用 node 内建模块，几 MB）。hook 与 MCP 都是**按会话注入**的，全机的 CLI settings 里不留 wezard 任何东西；`wezard sync` 只负责清理老版本写下的注册（codex 目标例外）。
+- **三个进程**：常驻 **daemon**（唯一持有企微 WebSocket；macOS launchd / Linux `systemd --user`）、**hook**（`pre-tool-use.sh`，每次工具调用阻塞式长轮询）、每个 pane 一个小的 **MCP relay**（只用 node 内建模块，几 MB）。hook 与 MCP 都是**按会话注入**的，全机的 CLI settings 里不留 agentteam 任何东西；`agentteam sync` 只负责清理老版本写下的注册（codex 目标例外）。
 - **控制面是 unix socket**（缺省 `<stateDir>/run/daemon.sock`，目录 0700、socket 0600）：别的用户连不上，daemon 重启的空隙里也没有可被抢占的端口。**浏览器视图口**（`daemon.host` / `daemon.port`，缺省 `127.0.0.1:17890`）只读、只挂 rolepage 与详情页；被占就从 `port` 起逐个 +1，实际端口写进 `<stateDir>/run/ports.json`，链接以它为准；`daemon.port: 0` 关掉视图口。详见[技术说明](技术说明.md#控制面unix-socket-与浏览器视图口)。
-- **独立 svr（可选）**：`wezard svr` 起一个只读的详情 / rolepage 服务，部署在大家都够得着的机器上，daemon 用 `daemon.detailRemoteBase` 把记录推过去。同一台机器上的多个 daemon 可以共用一个 svr，票据只看自己那个 daemon 的记录。
+- **独立 svr（可选）**：`agentteam svr` 起一个只读的详情 / rolepage 服务，部署在大家都够得着的机器上，daemon 用 `daemon.detailRemoteBase` 把记录推过去。同一台机器上的多个 daemon 可以共用一个 svr，票据只看自己那个 daemon 的记录。
 - **小内存机的护栏**：空闲超过 `wrc.mirror.idleReapMin`（60 分钟）的 pane 自动收起（保留绑定，下一条消息 `--resume`）；活 pane 超过 `wrc.mirror.maxPanes`（20）从最久没动的收；Linux 上新建 wizard 前看一眼可用内存（`wrc.memoryGuard`），不够就明说，不把整机推进抖动。**失控重生的熔断**（`wrc.spawnGuard`）：CLI 起不来 / 一起来就退时，同一个 wizard 在 `windowMin`（10 分钟）内重生满 `maxRespawns`（4）次就暂停，群里提示一次，窗口滑出后自动恢复（`/new` 重新计数）；旧 pane 只剩 shell 壳时随重生收掉；tmux 全机 pane 到 `hardMaxPanes`（120）不再新建；都设 `0` 即不设防。详见[技术说明](技术说明.md#pane-护栏小内存机与失控的重生循环)。**备用池**（`wrc.sparePool`）提前冷启动好空白 CLI，新会话直接领用，省掉 2~3 秒的冷启动。
 - **fd 与重启**：launchd plist 必须带 `SoftResourceLimits.NumberOfFiles`（模板已设 65536）；Linux 上 `loginctl enable-linger <用户>` 保证 ssh 断开后 daemon 不被停掉（`scripts/install.sh` 会检查）。
 
@@ -446,36 +446,36 @@ wezard ext status · rotate <名字>              # 诊断 / 换口令 (需要 d
 **本机 shell**：
 
 ```bash
-wezard init                # 交互式初始化
-wezard status              # daemon + WS 健康、控制面 socket
-wezard reconnect           # 重建企微连接，保留运行中的会话与审批
-wezard logs -f             # 实时日志
-wezard reload              # 重启 daemon（改了配置后用）；start / stop / restart 同理
-wezard send <chat> <text>  # 主动推消息
-wezard pending             # 未处理的审批
-wezard use [cli|wecom]     # 审批交给本地 CLI / 交回企微（无参 = 看当前）
-wezard wx [list|bind|unbind]   # 微信 ClawBot：终端扫码绑定 / 查看 / 解绑
-wezard ext <enroll|ask|wait|inbox|ack|cancel|status|rotate>   # 外部 agent 接入
-wezard skills [list|install|remove|pin|unpin|update]           # 内置 skill 的落地状态
-wezard audit               # 当前会话 token / 成本明细（含 subagent）
-wezard svr                 # 起独立的详情 / rolepage 服务
-wezard config-path         # 当前使用的配置文件
-wezard sync / unsync       # 清掉老版本写进全机的 hook / MCP / env（现在都按会话注入）；codex 目标会写 / 移除它的 hook
-wezard update              # 升级：npm 装新版 + 重指 daemon + 清理旧注册
-wezard uninstall [--purge] # 完整卸载（先于 npm uninstall）；--purge 连 ~/.wezard 一起删
-wezard version
+agentteam init                # 交互式初始化
+agentteam status              # daemon + WS 健康、控制面 socket
+agentteam reconnect           # 重建企微连接，保留运行中的会话与审批
+agentteam logs -f             # 实时日志
+agentteam reload              # 重启 daemon（改了配置后用）；start / stop / restart 同理
+agentteam send <chat> <text>  # 主动推消息
+agentteam pending             # 未处理的审批
+agentteam use [cli|wecom]     # 审批交给本地 CLI / 交回企微（无参 = 看当前）
+agentteam wx [list|bind|unbind]   # 微信 ClawBot：终端扫码绑定 / 查看 / 解绑
+agentteam ext <enroll|ask|wait|inbox|ack|cancel|status|rotate>   # 外部 agent 接入
+agentteam skills [list|install|remove|pin|unpin|update]           # 内置 skill 的落地状态
+agentteam audit               # 当前会话 token / 成本明细（含 subagent）
+agentteam svr                 # 起独立的详情 / rolepage 服务
+agentteam config-path         # 当前使用的配置文件
+agentteam sync / unsync       # 清掉老版本写进全机的 hook / MCP / env（现在都按会话注入）；codex 目标会写 / 移除它的 hook
+agentteam update              # 升级：npm 装新版 + 重指 daemon + 清理旧注册
+agentteam uninstall [--purge] # 完整卸载（先于 npm uninstall）；--purge 连 ~/.agentteam 一起删
+agentteam version
 ```
 
-> ⬆️ **升级**：`wezard update`。升级前就在跑的会话要 respawn 才会带上按会话注入的 hook 与 MCP——空闲的会被 daemon 自动回收，下一句话 `--resume` 重起。
+> ⬆️ **升级**：`agentteam update`。升级前就在跑的会话要 respawn 才会带上按会话注入的 hook 与 MCP——空闲的会被 daemon 自动回收，下一句话 `--resume` 重起。
 >
-> ⚠️ **卸载顺序**：先 `wezard uninstall` 再 `npm uninstall -g agentcorps`。否则 launchd / systemd 会一直尝试拉起已删除的二进制。`~/.wezard/` 下的 config / secrets 默认不会被清，二次安装可无缝复用。
+> ⚠️ **卸载顺序**：先 `agentteam uninstall` 再 `npm uninstall -g agentcorps`。否则 launchd / systemd 会一直尝试拉起已删除的二进制。`~/.agentteam/` 下的 config / secrets 默认不会被清，二次安装可无缝复用。
 
 ---
 
 ## 常见问题
 
 **Q: hook 不触发？**
-审批 hook 与 wezard MCP 都是按会话注入的：看那个 CLI 进程的启动行有没有 `--settings …/session-hooks.json` / `--mcp-config …/session-mcp-sock.json`（`ps -o command= -p <pid>`）。没有（或还是 `session-mcp.json` / `session-mcp-http.json`）就是升级前起的老 pane，空闲时 daemon 会自动回收、下一句话 `--resume` 重起；全机 settings 里本来就不该有 wezard。
+审批 hook 与 agentteam MCP 都是按会话注入的：看那个 CLI 进程的启动行有没有 `--settings …/session-hooks.json` / `--mcp-config …/session-mcp-sock.json`（`ps -o command= -p <pid>`）。没有（或还是 `session-mcp.json` / `session-mcp-http.json`）就是升级前起的老 pane，空闲时 daemon 会自动回收、下一句话 `--resume` 重起；全机 settings 里本来就不该有 agentteam。
 
 **Q: 卡片点了没反应？**
 企业微信卡片就地刷新只有 5 秒窗口，超时不刷新是正常的，决策本身仍然生效。
@@ -484,10 +484,10 @@ wezard version
 缺省 `approval.mode` 是 `danger`，只有危险操作才发卡。要每次都问：对 AI 说「每次调用都要我确认」，或把 `approval.mode` 设为 `all`。
 
 **Q: daemon 起不来 / 连不上？**
-`wezard logs -f` 看；常见是 `botId` / `secret` 写错卡在 WebSocket 鉴权。`wezard status` 显示 `down` 但进程还在，多半是控制面 socket 没起来，同样看日志。
+`agentteam logs -f` 看；常见是 `botId` / `secret` 写错卡在 WebSocket 鉴权。`agentteam status` 显示 `down` 但进程还在，多半是控制面 socket 没起来，同样看日志。
 
 **Q: daemon 反复崩溃重启？**
-`~/.wezard/daemon.stderr.log` 里出现 `spawn EBADF` 就是 fd 软上限被几百个会话吃光了。别去改 `~/Library/LaunchAgents` 下那份 plist——`install.sh` 会从模板重新生成它，改 `launchd/com.wezard.daemon.plist.template`。
+`~/.agentteam/daemon.stderr.log` 里出现 `spawn EBADF` 就是 fd 软上限被几百个会话吃光了。别去改 `~/Library/LaunchAgents` 下那份 plist——`install.sh` 会从模板重新生成它，改 `launchd/com.agentteam.daemon.plist.template`。
 
 **Q: Linux 上 ssh 一断 daemon 就停了？**
 没开 linger：`loginctl enable-linger <用户>`。
@@ -499,7 +499,7 @@ wezard version
 连接认证成功不代表收件人有效。检查 `defaultChat` 或本轮镜像频道的用户 / 群 ID，并在对应机器人会话里发条消息确认可用；不要用放行配置绕过发送失败。
 
 **Q: 多机部署？**
-`config.jsonc` 可以纳入 dotfiles；`secrets.json` 每台机器独立填。第二台机器跑 `wezard init` 会跳过覆盖提示，但仍要重新走 claim 步骤拿本机 IM principal。
+`config.jsonc` 可以纳入 dotfiles；`secrets.json` 每台机器独立填。第二台机器跑 `agentteam init` 会跳过覆盖提示，但仍要重新走 claim 步骤拿本机 IM principal。
 
 ---
 
