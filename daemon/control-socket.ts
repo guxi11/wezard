@@ -51,7 +51,7 @@ export interface BoundSocket {
 
 const refuse = (path: string, p: SocketProbe): ControlSocketError =>
   new ControlSocketError(
-    p === "live" ? `another wezard daemon is listening on ${path} (pid unknown); 等它退出后本进程才能接手`
+    p === "live" ? `another agentteam daemon is listening on ${path} (pid unknown); 等它退出后本进程才能接手`
     : p === "not-socket" ? `${path} 已存在但不是 socket, 拒绝删除; 请人工处理或改 daemon.socket`
     : `无法确定 ${path} 是否有 daemon 在听, 不覆盖; 请人工检查`,
   );

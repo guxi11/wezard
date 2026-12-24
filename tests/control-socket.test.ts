@@ -92,7 +92,7 @@ const rejects = async (p: Promise<unknown>, re: RegExp, msg: string): Promise<vo
   await new Promise<void>((r) => holder.listen(sock, r));
   const ino = lstatSync(sock).ino;
   assert.equal(await probeSocket(sock), "live");
-  await rejects(bindControlSocket(createNetServer(), sock), /another wezard daemon is listening/, "活 socket 拒绝启动");
+  await rejects(bindControlSocket(createNetServer(), sock), /another agentteam daemon is listening/, "活 socket 拒绝启动");
   assert.equal(lstatSync(sock).ino, ino, "文件原样保留");
   await new Promise<void>((resolve, reject) => {
     const c = connect(sock); c.once("connect", () => { c.destroy(); resolve(); }); c.once("error", reject);
@@ -231,7 +231,7 @@ const mkCfg = (name: string, port: number, extra: Record<string, unknown> = {}) 
   await a.ready;
   const ino = lstatSync(a.socketPath).ino;
   const b = startHttp({ cfg: mkCfg("dup", 0), ws, log: mkLog(), sourcePath: "/x" });
-  await assert.rejects(b.ready, /another wezard daemon is listening/);
+  await assert.rejects(b.ready, /another agentteam daemon is listening/);
   assert.equal(lstatSync(a.socketPath).ino, ino, "第一个的 socket 没被动");
   assert.equal((await daemonRequest("GET", "/healthz", { socketPath: a.socketPath })).status, 200);
   await b.close(); // 绑定失败的实例 close 不能删别人的 socket

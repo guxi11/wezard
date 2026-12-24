@@ -185,7 +185,7 @@ const isDetailRecord = (v: unknown): v is DetailRecord => {
 
 const main = async (): Promise<void> => {
   const args = parseArgs(process.argv.slice(2));
-  const log = pino({ level: args.logLevel, name: "wezard-svr" });
+  const log = pino({ level: args.logLevel, name: "agentteam-svr" });
   const stateDir = expandHome(args.stateDir);
   mkdirSync(stateDir, { recursive: true });
   const token = loadOrCreateSvrToken(args.tokenFile, args.token);

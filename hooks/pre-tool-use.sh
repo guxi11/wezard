@@ -235,15 +235,16 @@ fi
 # (还没 defaultChat, 卡片无处可推 → 鸡生蛋), 直接放行。
 # 命名两条路径:
 #   1. 按会话注入的 --mcp-config: mcp__agentteam__<tool>; 旧 pane (respawn 前) 与老 sync 写的: mcp__wezard__<tool>
-#   2. .claude-plugin/plugin.json (老版本):  mcp__plugin_wezard_wezard__<tool>
-# 用 *agentteam__* / *wezard__* 同时覆盖这几种前缀 (shared/brand-ids.ts 同口径)。
+# 只认确切的 server 段 (前缀 mcp__agentteam__ / mcp__wezard__, 与 shared/brand-ids.ts isOurMcpTool 同口径):
+# 不做子串匹配, `mcp__fooagentteam__rm` 不算 (子串匹配会把别人的 server 自动放行)。
+# 老插件 server 名 mcp__plugin_wezard_wezard__* 不再豁免 —— 插件早已不声明 mcpServers。
 # 例外: 改全机设置的「写」不在白名单 —— set_model scope:"default" (改 CLI 全局设置)。
 # 它落回下面的正常审批; 首次绑定不受影响: 绑定走 IM 魔法短语 (claim.ts), 不经这个工具,
 # 而绑定前没有审批人时 daemon 回 ask, 由本地 CLI 的原生确认框兜住, 不会卡死。
 # config_set 放行: 它按路径分级, 放权项 (allowFrom / approval.* …) 由守护进程自己推确认卡,
 # 那张卡不经 hook, danger.skipAll 也压不过; 在这里再拦一道就是一次改动两张卡。
-if [[ "$TOOL_NAME" == mcp__*agentteam__* || "$TOOL_NAME" == mcp__*wezard__* ]]; then
-  case "${TOOL_NAME##*__}" in
+if [[ "$TOOL_NAME" == mcp__agentteam__* || "$TOOL_NAME" == mcp__wezard__* ]]; then
+  case "${TOOL_NAME#mcp__*__}" in
     # 任意深度找: DeferExecuteTool 剥包装失败时真实入参可能还套着一层, 只看顶层就失败开放。
     set_model)  WRITES=$(printf '%s' "$TOOL_INPUT" | jq -r '[.. | objects | .scope?] | index("default") != null') ;;
     *)          WRITES=false ;;
@@ -270,9 +271,9 @@ if [[ "$TOOL_NAME" == "Bash" ]]; then
   # wezard CLI 同理: /wezard:audit /wezard:update 这些 slash command 的 ! bash 都打到本 daemon,
   # 自己审自己没意义, 也避免首次绑定时无处推卡。只认「整条命令就是一次 wezard 子命令」:
   # 曾经命令里任意位置出现 wezard 一词就放行, `curl …/config/set; true wezard` 由此免审。
-  if [[ "$CMD" =~ ^[[:space:]]*([^[:space:]]*/)?wezard(\.sh)?([[:space:]]|$) ]] \
+  if [[ "$CMD" =~ ^[[:space:]]*([^[:space:]]*/)?(agentteam|wezard)(\.sh)?([[:space:]]|$) ]] \
      && [[ ! "$CMD" =~ [\;\|\&\>\<\`\$\(] ]]; then
-    emit "allow" "wezard self-call bypass"
+    emit "allow" "agentteam self-call bypass"
   fi
 fi
 

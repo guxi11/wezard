@@ -254,7 +254,7 @@ const sessionMcpFor = (cfg: Config, log: Logger): SessionMcpSpec | undefined => 
       socketPath: daemonSocketPath(cfg), transport: cfg.daemon.mcpTransport,
     });
   } catch (e) {
-    log.warn({ err: (e as Error).message }, "spawn-tmux: session MCP injection failed — pane starts without wezard tools");
+    log.warn({ err: (e as Error).message }, "spawn-tmux: session MCP injection failed — pane starts without agentteam tools");
     return undefined;
   }
 };
@@ -265,7 +265,7 @@ const sessionMcpFor = (cfg: Config, log: Logger): SessionMcpSpec | undefined => 
 const sessionSkillsFor = (cfg: Config, log: Logger): SessionSkillSpec | undefined => {
   try { return prepareSessionSkills(expandHome(cfg.daemon.stateDir)); }
   catch (e) {
-    log.warn({ err: (e as Error).message }, "spawn-tmux: session skill injection failed — pane starts without wezard skills");
+    log.warn({ err: (e as Error).message }, "spawn-tmux: session skill injection failed — pane starts without agentteam skills");
     return undefined;
   }
 };

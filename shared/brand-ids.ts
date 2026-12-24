@@ -32,6 +32,16 @@ const REPL_NAME_RE = new RegExp(`^mcp_(?:${SERVER_ALT})\\.[A-Za-z0-9_]`);
  *  只认确切的 server 名: `mcp__agentteam2__x` / `mcp_wezard_extra.y` 不沾光。 */
 export const isOurMcpTool = (name: string): boolean => CLAUDE_PREFIX_RE.test(name) || REPL_NAME_RE.test(name);
 
+/** 把 `mcp__wezard` / `mcp__wezard__x` 的 server 段归一成新名 (其余原样): 用户写的 allow / deny / ask 规则与实际
+ *  工具名各自过一遍再比, 旧规则匹配得到新 pane 的工具, 新规则也匹配得到旧 pane 的 —— deny 不会悄悄失效。
+ *  只认确切的 server 段: `mcp__wezard2__x` / `mcp__fooagentteam__x` 不动。 */
+export const canonServer = (name: string): string =>
+  name.replace(new RegExp(`^mcp__${LEGACY_MCP_SERVER}(?=__|$)`), `mcp__${MCP_SERVER}`);
+
+/** 一个调用名 (顶层工具名, 或 REPL 脚本里的 `tools.mcp__s__x` / `mcp_s.x` / `mcp.s.x`) 是不是我们 server 的工具。
+ *  按确切前缀判, 不做子串匹配 (`mcp__fooagentteam__rm` 不算)。 */
+export const isOurToolRef = (name: string): boolean => canonicalToolName(name.replace(/^tools\./, "")) !== undefined;
+
 /** 去掉 `mcp__<s>__` 前缀 (两种 server 名都认); 不带前缀原样返回。 */
 export const stripMcpPrefix = (name: string): string => name.replace(CLAUDE_PREFIX_RE, "");
 

@@ -27,7 +27,7 @@ export const NEVER_RULE_ALLOW = new Set(["AskUserQuestion", "ExitPlanMode", "Ent
 // REPL 只是传输层, 档位跟着内层操作走。下钻只认 toolName === "REPL" + code 字符串:
 // 放行方向的过宽匹配是不安全的 (别的工具恰好有 code 入参会被误放行), 不像
 // danger 侧的宽匹配 (多一张卡) 是安全方向。
-import { isOurMcpTool } from "./brand-ids.js";
+import { canonServer, isOurMcpTool } from "./brand-ids.js";
 import { replBashCallCount, replBashCommands, replToolNames } from "./repl-script.js";
 
 // agentteam (旧名 wezard) 自家 MCP server 的内置豁免。wizard 经 mcp agentteam 发的都是对守护进程的回环
@@ -51,16 +51,16 @@ const replCodeOf = (toolInput: unknown): unknown =>
  *  (mcp_lisct.add_elements), 规则侧是 Claude 式 mcp__<server>__<tool> —— 两种形态都认。 */
 const replRuleNames = (name: string): string[] =>
   /^mcp_[A-Za-z0-9_]+\./.test(name)
-    ? [name, name.replace(/^mcp_([A-Za-z0-9_]+)\./, "mcp__$1__")]
-    : [name];
+    ? [name, canonServer(name.replace(/^mcp_([A-Za-z0-9_]+)\./, "mcp__$1__"))]
+    : [canonServer(name)];
 
 /** 一个内层工具名是否被裸名规则覆盖 (Bash 除外 —— 它由命令字面量逐段判)。 */
 const replNameHit = (parsed: ParsedRule[], name: string): string | undefined => {
   for (const r of parsed) {
     if (r.spec !== undefined) continue;
     for (const cand of replRuleNames(name)) {
-      if (r.tool === cand) return r.tool;
-      if (r.tool.startsWith("mcp__") && cand.startsWith(`${r.tool}__`)) return r.tool;
+      if (canonServer(r.tool) === cand) return r.tool;
+      if (r.tool.startsWith("mcp__") && cand.startsWith(`${canonServer(r.tool)}__`)) return r.tool;
     }
   }
   return undefined;
@@ -373,11 +373,13 @@ export const evaluateAllow = (
     // code 解不出 → 落到下面的名字判定 (REPL 未列 → tool_not_listed, 同现状)
   }
 
+  // 规则与工具名的 server 段各自归一后再比 (旧规则 mcp__wezard__x 匹配新 pane 的 mcp__agentteam__x, 反之亦然)。
+  const tn = canonServer(toolName);
   for (const r of parsed) {
     if (r.spec !== undefined) continue; // 非 Bash 工具不支持 specifier
-    if (r.tool === toolName) return { allowed: true, hits: [r.tool] };
+    if (canonServer(r.tool) === tn) return { allowed: true, hits: [r.tool] };
     // MCP server 级规则: "mcp__server" 覆盖 "mcp__server__*"
-    if (r.tool.startsWith("mcp__") && toolName.startsWith(`${r.tool}__`)) {
+    if (r.tool.startsWith("mcp__") && tn.startsWith(`${canonServer(r.tool)}__`)) {
       return { allowed: true, hits: [r.tool] };
     }
   }
@@ -444,10 +446,11 @@ export const ruleMatchesAny = (
     }
   }
 
+  const tn = canonServer(toolName);
   for (const r of parsed) {
     if (r.spec !== undefined) continue;
-    if (r.tool === toolName) return r.tool;
-    if (r.tool.startsWith("mcp__") && toolName.startsWith(`${r.tool}__`)) return r.tool;
+    if (canonServer(r.tool) === tn) return r.tool;
+    if (r.tool.startsWith("mcp__") && tn.startsWith(`${canonServer(r.tool)}__`)) return r.tool;
   }
   return undefined;
 };
@@ -532,7 +535,7 @@ export const alwaysAllowRulesFor = (
       const cands = replRuleNames(name);
       const canonical = cands[cands.length - 1] ?? name;
       if (existingParsed.some((r) => r.spec === undefined
-        && (r.tool === canonical || (r.tool.startsWith("mcp__") && canonical.startsWith(`${r.tool}__`)))
+        && (canonServer(r.tool) === canonical || (r.tool.startsWith("mcp__") && canonical.startsWith(`${canonServer(r.tool)}__`)))
       )) continue;
       rules.push(canonical);
     }

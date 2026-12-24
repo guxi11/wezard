@@ -21,7 +21,7 @@ if (existsSync(wizFile)) {
   const raw = JSON.parse(readFileSync(wizFile, "utf8")) as Record<string, { uid?: string; target: string; bornAt?: number; name?: string }>;
   for (const rec of Object.values(raw)) { try { names.set(uidOf(rec), rec.name ?? rec.target); } catch { /* 坏条目跳过 */ } }
 }
-const nameOf = (w: Who): string => (w.kind === "wizard" ? "." + (names.get(w.id) ?? w.id) : w.kind === "daemon" ? "wezard" : w.id);
+const nameOf = (w: Who): string => (w.kind === "wizard" ? "." + (names.get(w.id) ?? w.id) : w.kind === "daemon" ? "agentteam" : w.id);
 
 const store = openRoomStore(roomsDir);
 const closedDone = (msg: string): boolean => {
