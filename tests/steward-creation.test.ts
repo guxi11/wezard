@@ -31,6 +31,7 @@ const env = {
   baseOfKey: (s: string) => s.split("#")[0], resolveCliBackend: () => ({ name: "codex" }),
   backendForPath: () => ({ name: "codex" }), newStewardSpec, windowLabel, randomUUID: () => "fresh",
   inFlightSids: new Set(), log: { child: () => ({}) }, charterFor: () => "",
+  respawnBreaker: { reset: () => undefined }, // newSessionOnce 的 /new 会 reset 熔断计数; 本测不关心它
   spawnTmuxClaude: async (args: typeof captured[number]) => {
     captured.push(args);
     return { ok: false, reason: "process boundary" };

@@ -3,12 +3,14 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepareCodexSession } from "../shared/codex-hooks.js";
+import { skipWithoutCodex } from "./support/codex-bin.js";
 
 // Real Codex CLI, isolated state, no credentials or model turns.
 const home = mkdtempSync(join(tmpdir(), "wezard-codex-session-"));
 const previous = process.env.CODEX_HOME;
 process.env.CODEX_HOME = home;
 const bin = process.env.WEZARD_TEST_CODEX_BIN ?? "codex";
+skipWithoutCodex("codex-session", bin, () => rmSync(home, { recursive: true, force: true }));
 try {
   const first = await prepareCodexSession(bin, process.cwd(), "empty", [], {});
   const second = await prepareCodexSession(bin, process.cwd(), "other", [], {});

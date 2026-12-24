@@ -245,7 +245,7 @@ try {
   assert.equal(errs.length, 0, "页面没有脚本错误: " + errs.join(" / "));
   // 默认 2d: 3 天前的老 room 不在范围里 (ROOMS 有 3 间, 画 2 间)。
   // 两人 room (DM) 不画节点: alice—bob 之间直接一条可点的线, 点它 = 打开那个 room。
-  // room 图标: 多人群聊 👥 / 人与 wizard 的单聊 💬 / 频道 #️⃣ / 帖子 📌 / 只有 wizard 的 room 🧙 (图节点 + 图例); 类型文字只在 tooltip。
+  // room 图标: 多人群聊 👥 / 人与 wizard 的单聊 💬 / 频道 #️⃣ / 帖子 📄 / 只有 wizard 的 room 🧙 (图节点 + 图例); 类型文字只在 tooltip。
   const icons = await page.evaluate(() => ({
     nodes: [...document.querySelectorAll(".rv-room text")].map((t) => t.textContent.trim().split(" ")[0]),
     tip: ((document.querySelector(".rv-room title") || {}).textContent || ""),
@@ -253,7 +253,7 @@ try {
   }));
   assert.deepEqual(icons.nodes, ["👥"], "群 G (多人群聊) 的节点图标 = 👥: " + JSON.stringify(icons));
   assert.match(icons.tip, /群聊 · 企微群/, "类型文字留在 tooltip: " + icons.tip);
-  assert.deepEqual(icons.legend.filter((e) => e !== "👤"), ["👥", "💬", "📌", "#️⃣", "🧙"], "图例 room 图标 (群聊 / 单聊 / 帖子 / 存档频道 room / wizard room); 频道本身是虚线框 (.lg.frm), 不是图标: " + JSON.stringify(icons.legend));
+  assert.deepEqual(icons.legend.filter((e) => e !== "👤"), ["👥", "💬", "📄", "#️⃣", "🧙"], "图例 room 图标 (群聊 / 单聊 / 帖子 / 存档频道 room / wizard room); 频道本身是虚线框 (.lg.frm), 不是图标: " + JSON.stringify(icons.legend));
   assert.equal(await page.evaluate(() => document.querySelectorAll(".rv-legend .lg.frm").length), 1, "图例有一个「频道」框样例");
   assert.equal(counts.rooms, 1, "room 节点数 = 2d 内有动静的 ≥3 人 room 数 (两人 room 改成连线)");
   assert.deepEqual(counts.directLinks, [DM], "两人 room 画成成员之间的线");
@@ -389,6 +389,7 @@ try {
   // 从群 link 深链打开: role= 带着目标 —— 打开的就是它, 不是第一个 room。
   await page.goto(base + "/role?id=t-ticket&role=" + encodeURIComponent("chat:wrG#guide"), { waitUntil: "load" });
   await page.waitForFunction(() => (document.querySelector("#rb-who .nm") || {}).textContent?.trim() === "alice", null, { timeout: 5000 });
+  await page.waitForSelector(".rv-msg", { timeout: 5000 }); // 名片先于消息渲染 (消息走 /api/wizard 异步), 不等就读到 0 行
   const deep = await page.evaluate(() => ({ name: ((document.querySelector("#rb-who .nm") || {}).textContent || "").trim(), rows: document.querySelectorAll(".rv-msg").length }));
   assert.equal(deep.name, "alice", "深链选中的就是 role=");
   assert.ok(deep.rows > 0, "深链打开有消息");
@@ -965,8 +966,10 @@ try {
     const CH = "chat:CiCMchan", P = "chat:opkPost1", MU = "w" + "9".padStart(12, "0");
     globalThis.__extraRooms = [
       roomFact(CH, "channel", [{ who: who("wizard", MU), name: "mon", via: "invite", since: 1, ord: 1, host: false, role: "monitor" }], undefined),
-      { ...roomFact(P, "topic-post", [{ who: who("wizard", A), name: "alice", via: "founder", since: 1, ord: 1, host: true }], who("wizard", A)), channel: { id: "CiCMchan", name: "研发频道" }, rootPost: "p1" },
+      { ...roomFact(P, "topic-post", [{ who: who("wizard", A), name: "alice", via: "founder", since: 1, ord: 1, host: true }, { who: who("wizard", MU), name: "mon", via: "invite", since: 1, ord: 2, host: false, role: "monitor" }], who("wizard", A)), channel: { id: "CiCMchan", name: "研发频道" }, rootPost: "p1" },
     ];
+    // 频道框标题的名字只认 W.channels 或频道自己 room 的人起 title (room.channel.name 可能掺了 cwd 自动名, 前端不再用它) —— 所以频道名要从 channels 供。
+    globalThis.__channels = [{ id: "CiCMchan", name: "研发频道" }];
     globalThis.__extraNodes = [{ target: "chat:CiCMchan#monitor", kind: "wizard", uid: MU, name: "mon", label: "mon", base: CH, tag: "monitor", chat: "", busy: false, alive: true, lastTs: T0 + 5000, rels: [] }];
     const pg = await browser.newPage({ viewport: { width: 1100, height: 800 } });
     await pg.addInitScript(() => { localStorage.setItem("wezard.role.side", "graph"); });
@@ -981,6 +984,7 @@ try {
       archs: document.querySelectorAll(".rv-room.arch").length,
       monNodes: document.querySelectorAll(".rv-person.mon").length,
       monEdges: document.querySelectorAll(".rv-edge.mon").length,
+      monChips: [...document.querySelectorAll(".rv-ftl .fm")].map((t) => t.textContent),
       monHat: document.querySelectorAll(".rv-person.mon .rv-hosthat").length,
       containers: document.querySelectorAll(".rv-room .rv-room").length,
       icons: Object.fromEntries([...document.querySelectorAll(".rv-room")].map((n) => [n.getAttribute("data-room"), n.querySelector("text").textContent.trim().split(" ")[0]])),
@@ -991,18 +995,21 @@ try {
     assert.deepEqual(ch.frames, ["CiCMchan"], "帖子 room 带 channel → 画出它的频道框: " + JSON.stringify(ch.frames));
     assert.ok(/研发频道/.test(ch.frameTitles[0]) && /未绑 host/.test(ch.frameTitles[0]), "框标题 = 频道名 + 未绑 host: " + JSON.stringify(ch.frameTitles));
     assert.equal(ch.archs, 1, "kind=channel 的旧频道 room 是存档样式 (.arch)");
-    assert.equal(ch.monNodes, 1, "monitor 画成单独样式的节点");
-    assert.equal(ch.monEdges, 1, "monitor 与所在 room 之间是虚线");
+    // af57f65: monitor 不再上关系图 (没有节点、没有连线), 只在频道框标题里以 👁 chip 露面 (可点)。
+    assert.equal(ch.monNodes, 0, "monitor 不是图上节点");
+    assert.equal(ch.monEdges, 0, "monitor 与 room 之间没有连线");
+    assert.equal(ch.monChips.length, 1, "频道框标题里有一枚 monitor 的 👁 chip: " + JSON.stringify(ch.monChips));
+    assert.match(ch.monChips[0], /👁 mon/, "chip 写 monitor 的名字");
     assert.equal(ch.monHat, 0, "monitor 不戴 host 礼帽");
     assert.equal(ch.containers, 0, "room 节点之间不嵌套 (框是图层, 不是 room 节点)");
-    assert.deepEqual([ch.icons[CH], ch.icons[P]], ["#️⃣", "📌"], "频道 #️⃣ / 帖子 📌, 与群聊 👥 分开: " + JSON.stringify(ch.icons));
+    assert.deepEqual([ch.icons[CH], ch.icons[P]], ["#️⃣", "📄"], "频道 #️⃣ / 帖子 📄, 与群聊 👥 分开: " + JSON.stringify(ch.icons));
     // 列表头像也换成频道 / 帖子图标 (有成员时不再画成员拼块)。
     await pg.click('[data-side="list"]');
     await pg.waitForSelector(".rv-list .ci", { timeout: 5000 });
     const avatars = await pg.evaluate(() => Object.fromEntries([...document.querySelectorAll(".rv-list .ci")].map((b) => [b.getAttribute("data-room"), (b.querySelector(".av") || {}).textContent])));
-    assert.deepEqual([avatars[CH], avatars[P]], ["#️⃣", "📌"], "列表头像: 频道 #️⃣ / 帖子 📌: " + JSON.stringify(avatars));
+    assert.deepEqual([avatars[CH], avatars[P]], ["#️⃣", "📄"], "列表头像: 频道 #️⃣ / 帖子 📄: " + JSON.stringify(avatars));
     await pg.close();
-    globalThis.__extraRooms = []; globalThis.__extraNodes = [];
+    globalThis.__extraRooms = []; globalThis.__extraNodes = []; globalThis.__channels = [];
   }
 
   // ── 频道框 (docs/evolve/channel-topic-rooms.md P2): 一个频道一个虚线框, 框住名下全部 room (topic room / 旧帖子 room / 存档频道 room), 窗口内没有 room 的频道不出框; 桌面与 390 宽都不溢出 ──
