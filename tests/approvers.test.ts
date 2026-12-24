@@ -270,7 +270,7 @@ const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
 // 在「授信 / 跳过」分支里、置 busy 与任何改卡 / 授信动作之前; 「review」(只读) 的分支在闸之前直接返回。
 {
   const src = readFileSync(new URL("../daemon/mirror-bridge.ts", import.meta.url), "utf8");
-  assert.match(src, /import \{ makeClickGuard \} from "\.\/card-port\.js";/, "复用 card-port 的 makeClickGuard, 不另写一个");
+  assert.match(src, /import \{ (?:cardPortOfRegistry, )?makeClickGuard \} from "\.\/card-port\.js";/, "复用 card-port 的 makeClickGuard, 不另写一个");
   assert.equal((src.match(/makeClickGuard\(/g) ?? []).length, 1, "mirror-bridge 里只有一处造闸");
   const fn = src.slice(src.indexOf("const onHookReviewAction"));
   const iReview = fn.indexOf('if (action === "review")');

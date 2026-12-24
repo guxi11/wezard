@@ -26,6 +26,9 @@ export interface OutboundMiddleware {
 const isDrop = (v: BeforeVerdict): v is { drop: string } => typeof (v as { drop?: unknown }).drop === "string";
 const asList = (v: OutMsg | readonly OutMsg[]): readonly OutMsg[] => (Array.isArray(v) ? v : [v as OutMsg]);
 
+/** 只起 / 排除哪几个传输 (缺省 = 全部): 分两段起 —— 企微要早订阅 (WS 事件没人听就丢), 微信 / 飞书 / Slack 等路由与 room 块都就绪后再开收。 */
+export interface StartSel { only?: readonly TransportId[]; except?: readonly TransportId[] }
+
 export interface TransportRegistry {
   register(t: Transport): void;
   /** 这个 room 归哪个传输; 找不到 = undefined。 */
@@ -38,8 +41,9 @@ export interface TransportRegistry {
   send(room: string, m: OutMsg): Promise<SendResult>;
   sendCard(room: string, c: Card, asker?: string): Promise<SendResult>;
   /** 启动全部传输, 入站汇进 sink; 单个传输起不来只记成 lifecycle fatal, 不拖垮别的。 */
-  start(sink: InboundSink): Promise<void>;
-  stop(): Promise<void>;
+  start(sink: InboundSink, sel?: StartSel): Promise<void>;
+  /** 各传输并行停, 每个最多等 timeoutMs (缺省 1500): 某个传输的断连卡住 (Slack disconnect 等) 不拖住关机。 */
+  stop(timeoutMs?: number): Promise<void>;
   status(): Record<string, TransportStatus>;
 }
 
@@ -126,13 +130,20 @@ export const createTransportRegistry = (): TransportRegistry => {
     },
     send,
     sendCard,
-    start: async (sink) => {
-      await Promise.all(transports.map(async (t) => {
+    start: async (sink, sel = {}) => {
+      const picked = transports.filter((t) => (!sel.only || sel.only.includes(t.id)) && !sel.except?.includes(t.id));
+      await Promise.all(picked.map(async (t) => {
         try { await t.start(merged(sink)); }
         catch (e) { sink.lifecycle({ transport: t.id, state: "fatal", reason: (e as Error).message }); }
       }));
     },
-    stop: async () => { await Promise.all(transports.map((t) => t.stop().catch(() => undefined))); },
+    stop: async (timeoutMs = 1500) => {
+      await Promise.all(transports.map(async (t) => {
+        let timer: NodeJS.Timeout | undefined;
+        try { await Promise.race([t.stop().catch(() => undefined), new Promise<void>((r) => { timer = setTimeout(r, timeoutMs); })]); }
+        finally { clearTimeout(timer); }
+      }));
+    },
     status: () => Object.fromEntries(transports.map((t) => [t.id, t.status()])),
   };
 };

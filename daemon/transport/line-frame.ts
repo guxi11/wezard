@@ -10,38 +10,44 @@ import type { WsFrame } from "@wecom/aibot-node-sdk";
 import type { HumanLine } from "../../shared/transport.js";
 import { WX_REQ } from "../../shared/wx-text.js";
 
+// 提及事实 (适配器给的 HumanLine.mentionsBot / mentionsOthers) 随帧带进 inbound: 适配器已把正文里的 @bot 剥掉, 文本里没有 @token 可推,
+// inbound 对带这个字段的帧直接信它, 不再用 detectBotName / 群启发式猜 (见 inbound.ts mentionFactsOf)。
+export interface MentionFacts { bot: boolean; others: readonly string[] }
+
 const bodyBase = (l: HumanLine, room: string): Record<string, unknown> => ({
-  msgid: l.msgId,
   aibotid: l.transport,
   chatid: room.replace(/^chat:/, ""),
-  chattype: l.isDm && !/^(feishu|slack):/.test(room) ? "single" : "group",
+  // 私聊就是单聊 (不当群): 命名空间 room 的 chatPrincipal 不看 chattype, 但 isGroup / mention 启发式看。
+  chattype: l.isDm ? "single" : "group",
   from: { userid: l.sender.id },
   create_time: Math.floor(l.at / 1000),
+  wz_mention: { bot: l.mentionsBot, others: l.mentionsOthers } satisfies MentionFacts,
   ...(l.replyTo?.text ? { quote: { msgtype: "text", text: { content: l.replyTo.text } } } : {}),
 });
 
 // 微信帧的 req_id 沿用 `wx:<chatId>:…` —— 还拿帧去 client.replyStream 的旧路径 (非 brief 的 typewriter 流等) 靠它被 weixin-port 的出站分流认成微信帧。
-const reqIdOf = (l: HumanLine, room: string): string =>
-  l.transport === "weixin" ? `${WX_REQ}${room.replace(/^chat:/, "")}:${l.msgId}` : `${l.transport}:${l.msgId}`;
+const reqIdOf = (l: HumanLine, room: string, msgid: string): string =>
+  l.transport === "weixin" ? `${WX_REQ}${room.replace(/^chat:/, "")}:${msgid}` : `${l.transport}:${msgid}`;
 
-const frameOf = (l: HumanLine, room: string, extra: Record<string, unknown>): WsFrame =>
-  ({ cmd: "aibot_msg_callback", headers: { req_id: reqIdOf(l, room) }, body: { ...bodyBase(l, room), ...extra } }) as unknown as WsFrame;
+/** 一条人话拆出的第 i 帧: 第 0 帧沿用原 msgid (引用 / 去重照旧), 之后的加 `#i` —— 账本按 ext (= msgid) 去重, 同 id 的几帧会只留一条。 */
+const frameOf = (l: HumanLine, room: string, i: number, extra: Record<string, unknown>): WsFrame => {
+  const msgid = i === 0 ? l.msgId : `${l.msgId}#${i}`;
+  return { cmd: "aibot_msg_callback", headers: { req_id: reqIdOf(l, room, msgid) }, body: { msgid, ...bodyBase(l, room), ...extra } } as unknown as WsFrame;
+};
 
 /** 一条人话 → 要依次处理的帧: 先文件 (一条一帧), 再图片 + 文字 (单图无字 = image, 有图 = mixed, 只有字 = text)。 */
 export const framesOfLine = (l: HumanLine, room: string): WsFrame[] => {
   const images = l.files.filter((f) => f.kind === "image");
   const others = l.files.filter((f) => f.kind !== "image");
-  const fileFrames = others.map((f) => {
-    const t = f.kind === "video" ? "video" : "file";
-    return frameOf(l, room, { msgtype: t, [t]: { url: f.ref } });
-  });
-  const rest: WsFrame[] =
-    images.length === 1 && !l.text ? [frameOf(l, room, { msgtype: "image", image: { url: images[0]!.ref } })]
-    : images.length ? [frameOf(l, room, { msgtype: "mixed", mixed: { msg_item: [
-        ...(l.text ? [{ msgtype: "text", text: { content: l.text } }] : []),
-        ...images.map((i) => ({ msgtype: "image", image: { url: i.ref } })),
-      ] } })]
-    : l.text ? [frameOf(l, room, { msgtype: "text", text: { content: l.text } })]
-    : [];
-  return [...fileFrames, ...rest];
+  const parts: Array<Record<string, unknown>> = [
+    ...others.map((f) => { const t = f.kind === "video" ? "video" : "file"; return { msgtype: t, [t]: { url: f.ref } }; }),
+    ...(images.length === 1 && !l.text ? [{ msgtype: "image", image: { url: images[0]!.ref } }]
+      : images.length ? [{ msgtype: "mixed", mixed: { msg_item: [
+          ...(l.text ? [{ msgtype: "text", text: { content: l.text } }] : []),
+          ...images.map((i) => ({ msgtype: "image", image: { url: i.ref } })),
+        ] } }]
+      : l.text ? [{ msgtype: "text", text: { content: l.text } }]
+      : []),
+  ];
+  return parts.map((extra, i) => frameOf(l, room, i, extra));
 };

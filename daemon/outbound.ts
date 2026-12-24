@@ -12,6 +12,9 @@ import { parseTopicRoomId, topicRoomId } from "../shared/topic-room.js";
 import type { MsgRow } from "../shared/room.js";
 import type { OutboundMiddleware, TransportRegistry } from "./transports.js";
 import { hasVisibleBody, recordLastResponse, untilUp } from "./last-response.js";
+import { basename } from "node:path";
+import { statSync } from "node:fs";
+import { kindOf, planMedia, type MediaSpec, type Planned, type SendMedia } from "./media.js";
 import { withBubbleFooter } from "./message-format.js";
 
 // Strip principal prefix (`user:` / `chat:`) AND `#tag` suffix so callers
@@ -229,3 +232,32 @@ export const registryRoomOf = (plan: OutboundPlan, source: string): string | und
   plan.via === "post" ? topicRoomId(plan.channel, plan.post)
   : plan.via === "group" ? source
   : undefined;
+
+// ── 出站媒体: 飞书 / Slack 随 registry.send 的 files 走 ────────────────────
+/** 媒体的唯一入口 (SendMedia) 的分流: 企微 / 微信照旧 (`inner`, 各带自己的上限与校验), 其余传输 (飞书 / Slack) 把文件随 registry.send 的 files 交给适配器 —— 它们没有企微式的
+ *  uploadMedia → sendMediaMessage 两步; 文本为空时 chat-gate 放文件过 (md 置空)。校验只做通用的 (绝对路径 / 存在 / 普通文件), 各平台的大小上限是适配器 / 平台自己的事。 */
+export const routeRegistryMedia = (
+  reg: Pick<TransportRegistry, "of" | "send">,
+  inner: { send: SendMedia; plan: (target: string, spec: MediaSpec) => Planned },
+): { send: SendMedia; plan: (target: string, spec: MediaSpec) => Planned } => {
+  const foreign = (target: string): boolean => { const id = reg.of(baseOfKey(target))?.id; return !!id && id !== "wecom" && id !== "weixin"; };
+  const plan = (spec: MediaSpec): Planned => {
+    if (!spec.path.startsWith("/")) return { ok: false, reason: `path 要写绝对路径: ${spec.path}` };
+    try {
+      const st = statSync(spec.path);
+      if (!st.isFile()) return { ok: false, reason: `不是普通文件: ${spec.path}` };
+      const name = spec.name?.trim() || basename(spec.path);
+      return { ok: true, kind: spec.kind ?? kindOf(name), name, bytes: Number(st.size) };
+    } catch { return { ok: false, reason: `文件不存在: ${spec.path}` }; }
+  };
+  return {
+    plan: (t, s) => (foreign(t) ? plan(s) : inner.plan(t, s)),
+    send: async (t, s) => {
+      if (!foreign(t)) return inner.send(t, s);
+      const p = plan(s);
+      if (!p.ok) return p;
+      const r = await reg.send(baseOfKey(t), { md: "", files: [{ path: s.path, kind: p.kind, name: p.name }] });
+      return r.ok ? { ok: true, kind: p.kind, name: p.name, bytes: p.bytes } : { ok: false, reason: r.reason ?? "send failed" };
+    },
+  };
+};
