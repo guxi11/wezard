@@ -5,7 +5,8 @@ import { createHandoffs, FAILED_STALE_MS, handoffAdmission, SELF_GRACE_MS, SELF_
 // 2026-11-13 人拍板: 收尾窗口不要了 —— 默认不等, 调用即 Esc; settle 只取证明静置的最小量。
 // (聊天命名那半边已删: 2026-11-16 聊天名整体下线, 见 tests/onboarding.test.ts)
 assert.equal(SELF_GRACE_MS, 0, "self handoff 默认无收尾窗口 (要短窗的部署配 selfWait.graceMs>0)");
-assert.equal(SELF_SETTLE_MS, 10_000, "Esc 后只等能证明静置的最小量; 量不出来走排队兜底");
+// settle 窗 2026-11-27 由 10s 放到 60s: Esc 后 CLI 先跑 Stop hook (spinner 判忙), 10s 窗会在 hook 收尾前耗尽 (见 daemon/handoff.ts 注释)。
+assert.equal(SELF_SETTLE_MS, 60_000, "Esc 后等静置的窗口盖住 Stop hook 的尾巴; 仍静不下来走排队兜底");
 // keep: 被摘掉的终句不进失败补投 (uncut), 其余照旧
 {
   const store = new Map<string, Pending>();

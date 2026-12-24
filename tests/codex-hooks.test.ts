@@ -5,10 +5,12 @@ import { join } from "node:path";
 import { parse } from "jsonc-parser";
 import { inspectCodexHooks, codexHookLaunchArgs, codexHookCommand, isWezardCodexHook, shellQuote } from "../shared/codex-hooks.js";
 import { syncCodexHooks } from "../cli/codex-sync.js";
+import { skipWithoutCodex } from "./support/codex-bin.js";
 
 const root = mkdtempSync(join(tmpdir(), "wezard-codex-hooks-"));
 const path = join(root, "hooks.json");
 const bin = process.env.WEZARD_TEST_CODEX_BIN ?? "codex";
+skipWithoutCodex("codex-hooks", bin, () => rmSync(root, { recursive: true, force: true }));
 const cwd = process.cwd();
 const command = codexHookCommand(join(root, "wezard.jsonc"), join(root, "run", "daemon.sock"), join(cwd, "dist/cli/codex-hook.js"));
 // 命令带 socket 路径而不是 TCP 地址; 所有权识别同时认现行与旧 (TCP 时代) 的形态, sync 才清得掉老条目。

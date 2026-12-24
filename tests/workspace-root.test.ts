@@ -50,7 +50,10 @@ try {
   const ghost = join(tmp, "nope", "a", "b");
   assert.equal(workspaceRootOf(ghost), ghost);
   assert.equal(workspaceRootOf(""), "");
-  assert.equal(workspaceRootOf("relative/dir"), "relative/dir");
+  // 相对路径按 cwd 解析: 在 linked worktree 里跑时 cwd 会折回主仓, 断言就成了环境相关 —— 切到非 git 的 tmp 里测「原样返回」。
+  const here = process.cwd();
+  process.chdir(tmp);
+  try { assert.equal(workspaceRootOf("relative/dir"), "relative/dir"); } finally { process.chdir(here); }
   assert.equal(workspaceRootOf(join(repo, ".claude", "worktrees", "gone", "x")), join(repo, "x"), "约定位置但目录已被删: 仍按路径折回 (只是 key)");
   // 嵌套: worktree 里再套一层普通 git 仓 (.git 是目录) —— 它自己是个仓, 不折
   const nested = join(conv, "vendor", "lib");

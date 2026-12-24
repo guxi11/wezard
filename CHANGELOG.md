@@ -39,6 +39,10 @@
   - **服务名**: launchd / systemd 模板与 `install.sh` / `uninstall.sh` / `wezard.sh` / `hooks/pre-tool-use.sh` 改新名; `install.sh` 发现旧 unit / plist 就先停用并删掉再装新的 (免得新旧两份抢同一个 socket), `uninstall` 两套名字都清, 升级后尚未重装时 `wezard.sh` 与 hook 继续认旧名。模板**文件名**暂沿用旧名 (`package.json` 的 `files` 清单按它列, 随 R1 一起改)。
   - 测试: `tests/home-migrate.test.ts` (只有旧目录 → 迁移 + 软链 / 两者都在 → 不动 / 已是软链 → 不动 / 显式 home 不迁 / 环境变量优先级与写侧两套 / 软链祖先路径上的 socket / shell 侧同语义)。
 
+### Fixed
+- **agentteam p2-integrate B: 微信投票卡被 approvers 闸拒后短码不再丢; 基线红测试清零** — `daemon/transport/weixin/transport.ts` `answerCard` 不再在 `sink.action` 之前就摘投票卡 (点击被 `approval.approvers` 闸拒时卡保持原样、没有 `updateCard`, 摘早了人再回编号会被当普通消息转给 wizard); 现在只由 `updateCard` (take) 摘, 已登记待决的卡仍随待决表了结、未登记的仍靠 24h TTL。契约 `tests/support/transport-contract.ts` 放宽「createThread 成功必有 root」(企微回包没有 post_id 时 `ok:true` + `reason` 是合法的); `shared/transport.ts` 文件头「`/card` 接线时改收 Card」改为「`/card` 保留企微专有」。
+  - 测试 (全是过期断言 / 沙箱漏注入 / 缺二进制, 无源码改动): `steward-creation` (vm 沙箱补注入 `respawnBreaker`) · `handoff-chatname` (`SELF_SETTLE_MS` 已按 Stop hook 实测由 10s 放到 60s) · `steward-model` (slot 分身没给 model 现落 light 档, 见 `withLightFallback`) · `wake-to` (judge 现把 re 的收件人写进行上的 `to`, 老行才走 `reTo`) · `codex-hooks` / `codex-session` (本机没有 `codex` 二进制时跳过并说明, `tests/support/codex-bin.ts`) · `room-graph.dom.mjs` (帖子图标 📌→📄; 频道名改由 `channels` 供; monitor 不再上图, 改断言框标题 👁 chip; 深链用例补等消息渲染) · `workspace-root` (相对路径断言不再依赖 cwd 是否在 linked worktree)。
+
 ## [3.0.22] - 2026-12-24
 
 ### Added

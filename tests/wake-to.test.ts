@@ -23,7 +23,12 @@ assert.deepEqual(wakeToOf(human), [{ kind: "wizard", id: A.id }], "人的直接�
 assert.equal(wakeToOf(named), undefined, "有显式 to 的不带 wakeTo");
 assert.equal(wakeToOf(reply), undefined, "wizard 自己的行不套 wake (to / reTo 另有语义)");
 assert.equal(wakeToOf(reHuman), undefined, "人 re 了别人的行: 已有 reTo, 不再补 wakeTo");
-assert.ok(((wire(asMsg(reHuman)) as { reTo?: Who[] }).reTo ?? []).length === 1, "前提: 上一条确有 reTo");
+// judge 现在会把 re 的收件人写进行上的 to (显式事实), 此时 to 优先于 reTo, 两者都不再补 wakeTo;
+// 老行 (只有 re 没有 to) 才走 reTo —— 两条路径都要守住「已有收件人就不补 wakeTo」。
+assert.deepEqual(reHuman.to, [A], "前提: 人 re 了 wizard 的行, judge 把对方写进 to");
+const legacyRe = { ...reHuman, to: undefined } as MsgRow;
+assert.equal(((wireWith(legacyRe)(asMsg(legacyRe)) as { reTo?: Who[] }).reTo ?? []).length, 1, "前提: 老行只有 re → 有 reTo");
+assert.equal(wakeToOf(legacyRe, wireWith(legacyRe)), undefined, "老行 reTo 非空也不补 wakeTo");
 // 历史上 host 会变: 收件人只认行上记的 wake, 不按现在的 host 推
 const old = { ...human, wake: [B.id] } as MsgRow;
 assert.deepEqual(wakeToOf(old, wireWith(old)), [{ kind: "wizard", id: B.id }], "按行上的 wake, 不是现在的 host (A)");

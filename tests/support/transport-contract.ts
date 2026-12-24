@@ -204,7 +204,9 @@ export const runTransportContract = async (name: string, make: () => ContractRig
     if (caps.createThread) {
       const th = await t.createThread!("oc_1", { md: "新帖" });
       assert.equal(typeof th.ok, "boolean");
-      if (th.ok) assert.equal(typeof th.root, "string", "开帖成功要回根帖 id");
+      // 拿不到 root 时 ok:true + reason 合法 (企微回包可能不带 post_id: 帖子已发出, 只是没法回挂); 有 root 就必须是 string。
+      if (th.ok && th.root === undefined) assert.equal(typeof th.reason, "string", "开帖成功但没有 root, 要在 reason 里说明");
+      if (th.ok && th.root !== undefined) assert.equal(typeof th.root, "string", "root 是根帖 id");
     }
     if (caps.history) assert.equal(typeof (await t.history!("oc_1", { limit: 5 })), "string");
     ok("createThread / history");
