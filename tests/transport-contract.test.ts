@@ -37,7 +37,7 @@ const IDS = ["chat:wrABC", "chat:wrABC~bot", "chat:wx_o9cq80", "user:alice", "to
 for (const id of IDS) {
   assert.equal(isBoundId(id), isBoundRoom(id), `isBoundId ≡ isBoundRoom: ${id}`);
   assert.equal(KIND_SPECS[kindOf(id)].bound, isBoundRoom(id), `kind.bound ≡ isBoundRoom: ${id}`);
-  if (/^(feishu|slack):/.test(id)) continue; // 命名空间 id 是新的: 旧 roomMark / KIND_BY_PREFIX 不认识 (cut-room 节点要让它们读 kind 表)
+  // 命名空间 id (feishu: / slack:) 也一并核对: roomMark / KIND_BY_PREFIX 已改读 kind 表 (P2-cut-room)
   assert.equal(KIND_SPECS[kindOf(id)].mark, roomMark(id), `kind.mark ≡ roomMark: ${id}`);
   // 旧表 (room-view KIND_BY_PREFIX) 推出的旧 kind 值喂回 kindOf, 结果必须与只看 id 一致
   const legacy = roomKindOf(emptyRoom(id));

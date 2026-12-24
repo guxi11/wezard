@@ -30,6 +30,8 @@ import { truncate } from "../shared/std.js";
 import { addressedElsewhere } from "../shared/mention-filter.js";
 import { endsWithBotFooter } from "../shared/message-footer.js";
 import { hookModePath, readHookMode, writeHookMode } from "../shared/hook-mode.js";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { HumanLine } from "../shared/transport.js";
 
 /** 判定"引用内容是否已在目标会话上下文里"时回看的轮数 —— 引用的通常是最近几轮
  *  里的某条气泡,再往前用户多半是真想把老内容重新拎出来说事。 */
@@ -615,7 +617,19 @@ export interface InboundOpts {
   channelRoom?: (base: string) => string | undefined;
   /** 原生帧等 topic_at_bot 配对的上限 (ms); 缺省 2000, 测试注入短值。 */
   channelPairWaitMs?: number;
+  /** true = 人话由 registry 的入站 sink 喂进来 (返回的 port.message), 不再自己订 `client.on("message.<type>")`:
+   *  企微帧经适配器 humanLineOf 归一成 HumanLine 之后才到这里。缺省 false = 订 client 事件 (老接线 / 一批只喂假 client 的测试)。 */
+  viaSink?: boolean;
 }
+
+/** 入站口: registry 的 sink.message 把适配器归一好的人话交给它。 */
+export interface InboundPort {
+  message(line: HumanLine): void;
+}
+
+/** 正在处理的这条人话 (异步链上取): sourceRoute 等落 room 的决定要用它 (适配器的遗留钩子吃的是整条 line, 不是 base 字符串)。 */
+const currentLine = new AsyncLocalStorage<HumanLine>();
+export const inboundLine = (): HumanLine | undefined => currentLine.getStore();
 
 export type GuideInbound = NonNullable<InboundOpts["guideInbound"]>;
 
@@ -627,7 +641,7 @@ export const installInboundRouter = (
   sourcePath: string,
   guardCharter: CharterGuard,
   opts: InboundOpts = {},
-): void => {
+): InboundPort => {
   const inboxDir = expandHome(cfg.wrc.mirror.inboxDir);
   // 已知的机器人名只随配置变; 下面所有入站路径共用这一个剥离器。
   const botNames = [...BUILTIN_BOT_NAMES, ...cfg.wrc.botNames.filter(Boolean)];
@@ -1312,7 +1326,7 @@ export const installInboundRouter = (
     void replySystem(frame, msg, "[wezard] 收到一条暂不支持的消息 (类型 " + msg.msgtype + "), 没有转给任何 wizard — 请改发文字。");
   });
 
-  client.on("message.text", async (frame: WsFrame<TextMessage>) => {
+  const onText = async (frame: WsFrame<TextMessage>): Promise<void> => {
     const msg = frame.body;
     if (!msg) return;
     const raw = msg.text?.content ?? "";
@@ -1332,9 +1346,9 @@ export const installInboundRouter = (
     const { stop } = await gate(frame, msg, text, who, tag);
     if (stop) return;
     await send(frame, msg, who, text, [], spoken, atBot(botNames, msg, raw));
-  });
+  };
 
-  client.on("message.image", async (frame: WsFrame<ImageMessage>) => {
+  const onImage = async (frame: WsFrame<ImageMessage>): Promise<void> => {
     const msg = frame.body;
     if (!msg) return;
     log.info({ msgid: msg.msgid, hasQuote: !!msg.quote }, "rx image");
@@ -1354,9 +1368,9 @@ export const installInboundRouter = (
     // Code's documented image paste flow → image content block, no Read tool
     // turn). Spawn-mode falls back to `@<path>` automatically.
     await send(frame, msg, who, text, [path], "", atBot(botNames, msg, ""));
-  });
+  };
 
-  client.on("message.mixed", async (frame: WsFrame<MixedMessage>) => {
+  const onMixed = async (frame: WsFrame<MixedMessage>): Promise<void> => {
     const msg = frame.body;
     if (!msg) return;
     log.info({ msgid: msg.msgid, items: msg.mixed?.msg_item?.length, hasQuote: !!msg.quote }, "rx mixed");
@@ -1403,7 +1417,7 @@ export const installInboundRouter = (
     // quote only when it isn't already in the target's context.
     const composed = composeInbound(msg, texts.join("\n"), quoteInContext, stripAt, resolve);
     await send(frame, msg, who, composed.text, images, composed.spoken, atBot(botNames, msg, rawText));
-  });
+  };
 
   // 文件 / 视频 (企微只在单聊里推): 落进 inbox, 以一行 `[文件: 路径 (大小)]` 注入 —— 不走剪贴板,
   // agent 按需用 Read / Bash 去读。路由与 image 同理: 没有正文, 只有引用能带 `.name`。
@@ -1421,11 +1435,11 @@ export const installInboundRouter = (
       const line = got ? attachmentLine(kind, got.path, got.bytes) : `[对方发来一个${kind === "file" ? "文件" : "视频"}, 下载失败 —— 请让发送者重发]`;
       await send(frame, msg, who, [text, line].filter(Boolean).join("\n"), [], "", atBot(botNames, msg, ""));
     };
-  client.on("message.file", onAttachment("file", (m) => (m as FileMessage).file));
-  client.on("message.video", onAttachment("video", (m) => (m as VideoMessage).video));
+  const onFile = onAttachment("file", (m) => (m as FileMessage).file);
+  const onVideo = onAttachment("video", (m) => (m as VideoMessage).video);
 
   // 语音: 企微只给转写文本, 拿不到音频 —— 当文字走, 标明是转写 (可能有错字)。
-  client.on("message.voice", async (frame: WsFrame<VoiceMessage>) => {
+  const onVoice = async (frame: WsFrame<VoiceMessage>): Promise<void> => {
     const msg = frame.body;
     if (!msg) return;
     const heard = (msg.voice?.content ?? "").trim();
@@ -1434,7 +1448,22 @@ export const installInboundRouter = (
     const { stop } = await gate(frame, msg, text, who, tag);
     if (stop) return;
     await send(frame, msg, who, text ? `[语音转写] ${text}` : "[对方发来一段语音, 没有转写文本]", [], "", atBot(botNames, msg, heard));
-  });
+  };
 
   // template_card_event is handled in approval module; no listener here.
+
+  // 按 msgtype 分发 (与 SDK 的 `message.<type>` 事件同一张表)。
+  const byType: Readonly<Record<string, (frame: WsFrame<never>) => Promise<void>>> = {
+    text: onText as never, image: onImage as never, mixed: onMixed as never, file: onFile as never, video: onVideo as never, voice: onVoice as never,
+  };
+  if (!opts.viaSink) for (const [t, h] of Object.entries(byType)) client.on(`message.${t}` as never, h as never);
+  return {
+    message: (line) => {
+      // 适配器给的 raw 就是企微原帧: 下游 (gate / 回执 / bridge.dispatch 的占位气泡) 在 cut-bridge 之前仍要它, 这里只做分发。
+      const frame = line.raw as WsFrame<BaseMessage> | undefined;
+      const h = byType[frame?.body?.msgtype ?? ""];
+      if (!frame || !h) { log.warn({ msgid: line.msgId, transport: line.transport }, "inbound: 人话没有可分发的原帧, 丢弃"); return; }
+      void currentLine.run(line, () => h(frame as never)).catch((e: unknown) => log.error({ msgid: line.msgId, err: (e as Error).message }, "inbound handler failed"));
+    },
+  };
 };

@@ -2,7 +2,8 @@
 // aibot 会话 —— 帖子评论区看不到答复, 而且那条 stream 回复会带上入站帧的整帖引用, 企微画不出来,
 // 正文尾部落一行「[不支持的内容]」。这里断言覆盖判据按 planOutbound 的目标源判定。
 import assert from "node:assert/strict";
-import { mayCoverPlaceholder, planOutbound, topicOutboundSource, type MsgRow, type OutboundDeps } from "../shared/room.js";
+import type { MsgRow } from "../shared/room.js";
+import { mayCoverPlaceholder, planOutbound, topicOutboundSource, type OutboundDeps } from "../daemon/outbound.js";
 
 const TOPIC = "topic:T1/P1";      // 新口径: 一个帖子一个 room, 企微侧 = 评论根帖
 const POST_ROOM = "chat:opkP";    // 存量帖子 room (channel-posts 有配对)
