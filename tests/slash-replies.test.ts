@@ -30,11 +30,13 @@ const clearReply = closure(mirror,
   const cfg = { wrc: { mirror: {} } };
   // P7-S2: pushProjectInfo 里多了严格群出站门 (strictBase(baseOfKey(target))) —— 抽出来的
   // 闭包不再自含, 这两个 helper 由测试注入 (与 stripPrincipalPrefix 同一待遇)。
-  const push = new Function("cfg", "byTarget", "sendStandalone", "stripPrincipalPrefix", "client", "withTagHeader", "log", "baseOfKey", "strictBase",
+  // 无附着时 pushProjectInfo 经 sendMd (传输入口, cut-bridge) 发出: 这里注入一个记录用的 sendMd + 同口径的 roomOfPrincipal。
+  const push = new Function("cfg", "byTarget", "sendStandalone", "stripPrincipalPrefix", "sendMd", "roomOfPrincipal", "withTagHeader", "log", "baseOfKey", "strictBase",
     transpile(`${newReply}\nreturn pushProjectInfo;`))(
       cfg, new Map([["user:tester", attached]]), (_a: unknown, text: string) => sent.push(text),
       (key: string) => key.replace(/^user:/, ""),
-      { sendMessage: async (_id: string, body: any) => sent.push(body.markdown.content) },
+      async (_room: string, md: string) => { sent.push(md); return { ok: true }; },
+      (key: string) => key.split("#")[0]!,
       (_key: string, text: string) => text, pino({ level: "silent" }),
       (key: string) => key.split("#")[0]!, () => false,
     );

@@ -16,6 +16,7 @@ import type { HumanLine, InboundSink } from "../shared/transport.js";
 import { createWecomTransport, type WecomDeps } from "../daemon/transport/wecom/index.js";
 import { learnChannel, learnChannelPost } from "../daemon/channel-posts.js";
 import { atBot } from "../daemon/inbound.js";
+import { TOOL_DETAIL_PREFIX, hookReviewCard, hookReviewProgressCard, toolDetailCard } from "../daemon/mirror-bridge.js";
 import { FakeWecomClient } from "./support/fake-wecom-client.js";
 import { runTransportContract, type ContractRig } from "./support/transport-contract.js";
 
@@ -172,6 +173,11 @@ await runTransportContract("wecom", makeRig);
   const h0 = { transport: "wecom" as const, data: { frame: inFrame } };
   const h1 = await t.placeholder!.open(h0);
   assert.ok(h1); assert.deepEqual(client.streams.at(-1), { frame: inFrame, streamId: "M1", content: "…", finish: false });
+  // open 的首帧文本 + 非终态 update (mirror-bridge 的 brief 气泡: ack 带详情链接头、途中刷进度)
+  const h1b = await t.placeholder!.open(h0, "🧙 链接 …");
+  assert.ok(h1b); assert.deepEqual(client.streams.at(-1), { frame: inFrame, streamId: "M1", content: "🧙 链接 …", finish: false });
+  assert.equal(await t.placeholder!.update!(h1b!, "进度"), true);
+  assert.deepEqual(client.streams.at(-1), { frame: inFrame, streamId: "M1", content: "进度", finish: false });
   assert.equal(await t.placeholder!.cover(h1!, "答案"), true);
   assert.deepEqual(client.streams.at(-1), { frame: inFrame, streamId: "M1", content: "答案", finish: true });
   await t.placeholder!.close(h1!);
@@ -179,6 +185,7 @@ await runTransportContract("wecom", makeRig);
   clock += 351_000;
   const n = client.streams.length;
   assert.equal(await t.placeholder!.cover(h1!, "迟到"), false, "超窗 = false, 调用方退回普通发送");
+  assert.equal(await t.placeholder!.update!(h1!, "迟到的进度"), false, "超窗 update 同样 false");
   await t.placeholder!.close(h1!);
   assert.equal(client.streams.length, n, "超窗不再碰流");
   client.failStream = true;
@@ -578,26 +585,22 @@ await runTransportContract("wecom", makeRig);
   same({ id, title: "无详情", buttons: [{ key: `ASK|${id}|a`, label: "好", tone: "primary" }] }, tpl, "/ask 卡 (无 detail)", { buttonMax: 10 });
   drainForReload();
 
-  // ⑨ mirror-bridge 的两类卡: builder 是 MirrorBridge 闭包里的私有函数 (没法 import, 本节点也不许动 mirror-bridge.ts) →
-  //    金标准用源码里的字面形状 (下面 drift 守卫钉住源码没变), cut-bridge 节点把 builder 抽出来后应把这里换成真调用。
-  const mb = readFileSync(new URL("../daemon/mirror-bridge.ts", import.meta.url), "utf8");
-  for (const frag of [
-    'main_title: { title: `${titlePrefix}本轮工具调用` }', 'sub_title_text: `共 ${s.tools.length} 次调用，点击查看详情`', 'button_list: [{ text: "查看详情", style: 1, key: `${TOOL_DETAIL_PREFIX}${s.turnId}` }]', 'const TOOL_DETAIL_PREFIX = "TOOL_DETAIL|";',
-    'card_type: "vote_interaction",\n    source: { desc: "Codex hook 信任审查" },', 'main_title: { title: `${hooks.length} 个 Codex hooks 需要审查` }',
-    'checkbox: { question_key: "action", mode: 0, option_list: [\n      { id: "review", text: "查看 hooks" },\n      { id: "trust", text: "精确授信并继续" },\n      { id: "skip", text: "不授信并继续" },\n    ] },',
-    'submit_button: { text: status, key: `codex-hook-review:${id}:submit` }',
-    'main_title: { title: status }, task_id: id,\n    checkbox: { question_key: "status", mode: 0, option_list: [{ id: "pending", text: "请稍候" }] },', 'submit_button: { text: "处理中…", key: `codex-hook-review:${id}:pending` }',
-  ]) assert.ok(mb.includes(frag), `mirror-bridge.ts 源码里的卡形状变了, 更新金标准: ${frag.slice(0, 60)}`);
-  same({ id: "t1", title: "本轮工具调用", subtitle: "共 3 次调用，点击查看详情", buttons: [{ key: "TOOL_DETAIL|t1", label: "查看详情", tone: "primary" }] },
-    { card_type: "button_interaction", main_title: { title: "本轮工具调用" }, sub_title_text: "共 3 次调用，点击查看详情", task_id: "t1", button_list: [{ text: "查看详情", style: 1, key: "TOOL_DETAIL|t1" }] }, "工具详情卡 (无 source)");
-  const review = (hooks: number, status: string): Card => ({ id: "h1", from: { label: "Codex hook 信任审查" }, title: `${hooks} 个 Codex hooks 需要审查`,
-    choice: { name: "action", multi: false, submit: { key: "codex-hook-review:h1:submit", label: status }, options: [{ id: "review", label: "查看 hooks" }, { id: "trust", label: "精确授信并继续" }, { id: "skip", label: "不授信并继续" }] } });
-  same(review(2, "选择操作"), { card_type: "vote_interaction", source: { desc: "Codex hook 信任审查" }, main_title: { title: "2 个 Codex hooks 需要审查" }, task_id: "h1",
+  // ⑨ mirror-bridge 的两类卡: builder 已从 MirrorBridge 闭包抽成导出的纯函数 (cut-bridge), 这里对**真 builder** 的产物逐字段比对 ——
+  //    金标准是迁出前闭包里 builder 的字面输出 (企微 template_card 形态), 不再靠源码字面守卫。
+  //    mirror-bridge 自建的企微传输 (无 registry 时) 用 MIRROR_CARD_LIMITS 放宽到不截断: 这几张卡今天都不截, 这里也钉住「放宽后与旧字面逐字一致」。
+  const wide = { titleMax: Infinity, subtitleMax: Infinity, buttonMax: Infinity } as const;
+  same(toolDetailCard("t1", 3, ""), { card_type: "button_interaction", main_title: { title: "本轮工具调用" }, sub_title_text: "共 3 次调用，点击查看详情", task_id: "t1", button_list: [{ text: "查看详情", style: 1, key: "TOOL_DETAIL|t1" }] }, "工具详情卡 (无徽标)", wide);
+  same(toolDetailCard("t2", 12, " 🧙 .AliceWhiteTheLongNamed "), { card_type: "button_interaction", main_title: { title: "🧙 .AliceWhiteTheLongNamed · 本轮工具调用" }, sub_title_text: "共 12 次调用，点击查看详情", task_id: "t2", button_list: [{ text: "查看详情", style: 1, key: "TOOL_DETAIL|t2" }] }, "工具详情卡 (长徽标不截: 旧 builder 不截断)", wide);
+  assert.equal(TOOL_DETAIL_PREFIX, "TOOL_DETAIL|");
+  same(hookReviewCard("h1", 2), { card_type: "vote_interaction", source: { desc: "Codex hook 信任审查" }, main_title: { title: "2 个 Codex hooks 需要审查" }, task_id: "h1",
     checkbox: { question_key: "action", mode: 0, option_list: [{ id: "review", text: "查看 hooks" }, { id: "trust", text: "精确授信并继续" }, { id: "skip", text: "不授信并继续" }] },
-    submit_button: { text: "选择操作", key: "codex-hook-review:h1:submit" } }, "Codex hook 审查卡 (from 无 tone → 不写 desc_color; submit.label = 状态文案)");
-  same({ id: "h1", from: { label: "Codex hook 信任审查" }, title: "正在处理 Codex hooks", choice: { name: "status", multi: false, submit: { key: "codex-hook-review:h1:pending", label: "处理中…" }, options: [{ id: "pending", label: "请稍候" }] } },
-    { card_type: "vote_interaction", source: { desc: "Codex hook 信任审查" }, main_title: { title: "正在处理 Codex hooks" }, task_id: "h1",
-      checkbox: { question_key: "status", mode: 0, option_list: [{ id: "pending", text: "请稍候" }] }, submit_button: { text: "处理中…", key: "codex-hook-review:h1:pending" } }, "Codex hook 处理中卡");
+    submit_button: { text: "选择操作", key: "codex-hook-review:h1:submit" } }, "Codex hook 审查卡 (from 无 tone → 不写 desc_color; submit.label = 状态文案)", wide);
+  same(hookReviewCard("h1", 5, "等待确认"), { card_type: "vote_interaction", source: { desc: "Codex hook 信任审查" }, main_title: { title: "5 个 Codex hooks 需要审查" }, task_id: "h1",
+    checkbox: { question_key: "action", mode: 0, option_list: [{ id: "review", text: "查看 hooks" }, { id: "trust", text: "精确授信并继续" }, { id: "skip", text: "不授信并继续" }] },
+    submit_button: { text: "等待确认", key: "codex-hook-review:h1:submit" } }, "Codex hook 审查卡 (自定义状态文案)", wide);
+  same(hookReviewProgressCard("h1", "正在处理 Codex hooks"), { card_type: "vote_interaction", source: { desc: "Codex hook 信任审查" }, main_title: { title: "正在处理 Codex hooks" }, task_id: "h1",
+    checkbox: { question_key: "status", mode: 0, option_list: [{ id: "pending", text: "请稍候" }] }, submit_button: { text: "处理中…", key: "codex-hook-review:h1:pending" } }, "Codex hook 处理中卡", wide);
+  const review = (hooks: number, status: string): Card => hookReviewCard("h1", hooks, status);
   assert.equal(cardPrelude(review(2, "x")), undefined, "没有 body / hint 的卡没有前置 markdown");
 
   // ⑩ /card 把调用方给的**原始 TemplateCard** 直接转发 —— 无损进不了中立 Card: cut-cards 决定保留为企微专有逃生口 (ask.ts makeCardHandler 原样不动); 这里只钉「中立 Card 的渲染不改写已是企微形态的值」:

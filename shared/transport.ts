@@ -55,6 +55,8 @@
 //  6. updateCard 的目标分 CardAction (点击带来的句柄, 企微 5s 窗口内) 与 CardRef (任意时刻, 靠 msgId; 企微超窗 → false)。
 //  7. lifecycle 不单设 onReconnected: 「down → up」就是重连, 收尾 (企微 sweepStaleStreams) 由订阅方在 up 时做。
 //  8. OutFile 与 shared/room.ts FileRef 同形 ({path, kind, name}) —— 账本行里的 files 可直接当 OutFile 发。
+// 10. Placeholder.open 加可选首帧文本 md、新增可选 update (非终态刷新) —— P2-cut-bridge 补: mirror-bridge 的 brief 占位气泡今天 ack 就写「详情链接头 …」(finish=false)、
+//     途中反复刷 CoT 进度 (finish=false)、收口 finish=true; 契约原先只有「…」/ 收口两端, 照着改会丢掉链接入口与进度。两处都向后兼容 (旧实现 open(h) 仍满足类型, update 缺省 = 不刷新)。
 //  9. 中立 md → 方言转换归适配器 (caps.markdown 只是声明), 契约不规定「中立 md」的语法; 卡片降级文本 cardToMarkdown 用最朴素的 md 子集 (粗体 / 引用 / 链接 / 列表)。
 
 export { cardToMarkdown, cardMenuOf, cardAck, menuReplyToAction } from "./card.js";
@@ -264,8 +266,12 @@ export interface TransportStatus { up: boolean; detail?: Record<string, unknown>
 export type DownloadResult = { ok: true; path: string } | { ok: false; reason: string };
 
 export interface Placeholder {
-  /** 以入站句柄开一个占位气泡; 返回新句柄 (之后 cover / close 用), 开不了 = undefined。 */
-  open(h: ReplyHandle): Promise<ReplyHandle | undefined>;
+  /** 以入站句柄开一个占位气泡; 返回新句柄 (之后 update / cover / close 用), 开不了 = undefined。
+   *  md = 首帧文本 (缺省 "…"): mirror-bridge 的 brief 气泡一开始就要带详情链接头, 不能只是一个「…」。 */
+  open(h: ReplyHandle, md?: string): Promise<ReplyHandle | undefined>;
+  /** 非终态刷新气泡 (finish=false): 进度行 / CoT。可选 —— 没有这个能力的传输 (微信 typing、只能一次性收口的) 缺省, 调用方静默跳过。
+   *  返回是否写成; 过窗口 / 句柄失效 = false, 不抛。 */
+  update?(h: ReplyHandle, md: string): Promise<boolean>;
   /** 用答复覆盖占位 (收口)。 */
   cover(h: ReplyHandle, md: string): Promise<boolean>;
   /** 窗口到点 / reload 后收尾。 */
