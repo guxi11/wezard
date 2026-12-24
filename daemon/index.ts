@@ -51,14 +51,14 @@ import { makeApprovalActionHandler, makeApproveHandler, releaseForSkipAll, reque
 import { initDetailPersistence, makeDetailHandler, chatHandlers, configureRemoteForward, chatUrlFor, chatUrlsFor, detailRoots, publicBaseOf, setViewPort, linksDead, setRoomReader, setWorldFactsProvider, recordCharter, backfillCharter, lastChannelOf, setChannelRef } from "./detail.js";
 import { EMPTY_FACTS, type WorldFacts, type WorldFactWizard } from "../shared/world.js";
 import { clearAutoWindow, initAutoWindowPersistence, setAutoWindow } from "./session-cache.js";
-import { chatOutboundMiddleware, fileRouteOf, makeMessageHandler, mayCoverPlaceholder, planOutbound, registryRoomOf, topicOutboundSource } from "./outbound.js";
+import { chatOutboundMiddleware, routeRegistryMedia, fileRouteOf, makeMessageHandler, mayCoverPlaceholder, planOutbound, registryRoomOf, topicOutboundSource } from "./outbound.js";
 import { createTransportRegistry } from "./transports.js";
 import { createWecomTransport, type TopicRoomFacts } from "./transport/wecom/index.js";
 import { createWeixinTransport } from "./transport/weixin/transport.js";
 import { createFeishuTransport } from "./transport/feishu/index.js";
 import { createSlackTransport } from "./transport/slack/index.js";
 import { cardPortOfRegistry } from "./card-port.js";
-import type { CardAction, ReplyHandle } from "../shared/transport.js";
+import { openSilentPlaceholder, type CardAction, type InboundSink, type ReplyHandle } from "../shared/transport.js";
 import { resolveInboundRoom } from "./inbound-room.js";
 import { makeCardHandler, makeAskHandler, makeAskActionHandler } from "./ask.js";
 import { drainForReload, getPending, listPending } from "./pending.js";
@@ -393,8 +393,9 @@ const main = async (): Promise<void> => {
   /** 入站句柄属于企微 (或没带句柄 = 老调用方, 按企微帧处理)。room 账本的「流式占位气泡」(frame 记表 + 第一条 re 它的 reply 覆盖) 是企微 stream 窗口的玩法,
    *  别的传输没有这套 —— 它们的人话不挂气泡行, 答复照常发; 只在传输有「正在输入」之类的占位能力时亮一下。 */
   const isWecomHandle = (h?: ReplyHandle): boolean => !h || h.transport === "wecom";
+  /** 只对「open 不落消息」的传输 (caps.placeholder.silent: 微信的正在输入) 亮; 会落一条真消息的 (飞书卡 / Slack ⏳) 没人持句柄收口, 一律不开。 */
   const typingOn = (h?: ReplyHandle): void => {
-    if (h && !isWecomHandle(h)) void registry.byId(h.transport)?.placeholder?.open(h).catch(() => undefined);
+    if (h && !isWecomHandle(h)) void openSilentPlaceholder(registry.byId(h.transport), h);
   };
   registry.use(chatOutboundMiddleware({
     policy: (chatid) => responseFormatPolicy(cfg, { chatid }, (target) => chatUrlFor(cfg.daemon, target)),
@@ -521,7 +522,8 @@ const main = async (): Promise<void> => {
       const reason = v ? v.reason : "room 接线还没就绪 (启动竞态), 稍后再发一句";
       log.warn({ mod: "room", room, reason }, "room: 人话落行被拒");
       const refusal = withTagHeader(a.principal, "[wezard] 这句没能进账本: " + reason);
-      if (!isWecomHandle(a.handle)) void registry.send(room, { md: refusal }).catch(() => undefined);
+      // 提示回到人话的来源 room: 落账的 room 可能是没有传输的 (me-room 等), 那就退到发话的聊天 (a.channel)。
+      if (!isWecomHandle(a.handle)) void registry.send(registry.of(room) ? room : (a.channel && registry.of(a.channel) ? a.channel : room), { md: refusal }).catch(() => undefined);
       else if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, refusal, true).catch(() => undefined);
       return;
     }
@@ -565,11 +567,14 @@ const main = async (): Promise<void> => {
     void askAction(a).catch((e: unknown) => log.warn({ mod: "ask", err: errText(e) }, "ask action handler failed"));
     void bridge.onCardAction(a).catch((e: unknown) => log.warn({ mod: "mirror", err: errText(e), key: a.key }, "mirror card action failed"));
   };
-  await registry.start({
+  const inboundSink: InboundSink = {
     message: (l) => inboundPort.message(l),
     action: onCardAction,
     lifecycle: (e) => log.info({ mod: "transport", transport: e.transport, state: e.state, ...(e.reason ? { reason: e.reason } : {}) }, "transport lifecycle"),
-  });
+  };
+  // 两段起: 企微现在就订阅 (WS 事件没人听就丢, 不能晚); 微信 / 飞书 / Slack 等全部路由 + room 块都就绪后再开收 (见 `await ws.ready` 前那一处),
+  // 且都不 await —— 飞书 botInfo + 长连接、Slack authTest + socket 要等网络, 不该挡住后面路由的注册。
+  await registry.start(inboundSink, { only: ["wecom"] });
   // Route approval cards to the WeCom chat bound to the requesting session.
   // — the chat this session's pane is attached to. Falls back to
   // cfg.approval.approvers / cfg.defaultChat when nothing is bound.
@@ -617,7 +622,7 @@ const main = async (): Promise<void> => {
     () => cfg.external?.principals ?? [];
   http.register(
     "POST /approve",
-    makeApproveHandler({ cfg, log: log.child({ mod: "approval" }), client: ws.client, cards: cardPort, sourcePath, getMirrorTarget, flushBeforeCard, nativeModal,
+    makeApproveHandler({ cfg, log: log.child({ mod: "approval" }), cards: cardPort, sourcePath, getMirrorTarget, flushBeforeCard, nativeModal,
       externalPrincipals: () => externalPrincipalsNow() }),
   );
   http.register("POST /message", makeMessageHandler(ws.client, log.child({ mod: "outbound" }), registry));
@@ -892,7 +897,7 @@ const main = async (): Promise<void> => {
     const chatIdOf = (t: string): string => baseOfKey(t).replace(/^(user|chat|group):/, "");
     // 出站媒体只经这一个口子 (通道无关, 见 media.ts); 别的通道接进来时在这里按 principal 分流。
     // 绑定过的微信群聊走微信 (上限不同, 校验也跟着各通道走 —— planFor)。
-    const media = routeSendMedia(wx, weixinSendMedia(wx), aibotSendMedia(ws.client, log.child({ mod: "media" })));
+    const media = routeRegistryMedia(registry, routeSendMedia(wx, weixinSendMedia(wx), aibotSendMedia(ws.client, log.child({ mod: "media" }))));
     const sendMedia: SendMedia = media.send;
     /** 一段 markdown 发进 `base` 这个聊天, 返回送出与否。registry 认得出地址的 (企微群 / 单聊 / 帖子) 走 of(room).send ——
      *  footer / 空消息 gate / 记账 / 等连接都在它的 chat-gate 中间件里; 认不出的 (微信 chat:wx_…, 没有适配器) 退回 client (微信分流补丁在它里面)。 */
@@ -5632,13 +5637,14 @@ const main = async (): Promise<void> => {
     steward?.stop();
     tasks.stop();
     netWatch.stop();
-    await registry.stop().catch(() => undefined);
     // 同 POST /shutdown: 先把挂着的审批长轮询了结成「稍后续接」, 再关连接。
     log.info(drainForReload(), "pending drained for reload");
     // Hard-exit watchdog: http.close() blocks until every in-flight connection
     // (long-poll approvals, keep-alive) drains, which can hang forever. SIGTERM
     // (launchctl bootout / systemctl stop) must never wedge on that — force exit.
+    // 先装看门狗再停传输: 传输的 stop (企微 ws.shutdown / 微信 wx.stop / Slack disconnect) 都在它的保护之下, 且各自带超时。
     setTimeout(() => process.exit(0), 1500).unref();
+    await registry.stop(1000).catch(() => undefined);
     await new Promise((r) => setTimeout(r, 200));
     await Promise.allSettled([ws.shutdown(), http.close()]);
     process.exit(0);
@@ -5650,6 +5656,9 @@ const main = async (): Promise<void> => {
   process.on("SIGINT", () => void shutdown("SIGINT"));
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
+  // 其余传输: 路由与 room 块都装好了才开收 (微信首轮 getupdates 会立刻带回 reload 期间人发的话, 游标随即前移 —— 早了就是永久丢)。
+  // 不 await: 单个传输起不来只记成 lifecycle fatal, 不拖垮别的、也不挡 daemon ready。
+  void registry.start(inboundSink, { except: ["wecom"] });
   try {
     await ws.ready;
     log.info("daemon ready");

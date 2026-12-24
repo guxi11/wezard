@@ -74,8 +74,10 @@ export interface TransportCaps {
   markdown: MarkdownDialect;
   /** 单条文本上限 (字节), 分块阈值。 */
   maxTextBytes: number;
-  /** 流式占位气泡; null = hub 不开占位 (此时 Transport.placeholder 必须不存在)。 */
-  placeholder: { windowMs: number } | null;
+  /** silent = `open` 不落任何可见消息 (只是「正在输入」之类的指示, 之后任何一条答复自然收掉它), 调用方可以不持句柄放心 open;
+   *  缺省 = open 会发出一条真消息 (飞书「处理中」卡 / Slack「⏳」消息 / 企微 stream), 必须由 cover / close 收口, 不持句柄就不许开。
+   *  流式占位气泡; null = hub 不开占位 (此时 Transport.placeholder 必须不存在)。 */
+  placeholder: { windowMs: number; silent?: boolean } | null;
   /** native 原生按钮卡 / menu 编号菜单降级 (人回数字) / none 不支持 (sendCard 退成纯文本)。 */
   cards: "native" | "menu" | "none";
   /** 点击后能改卡多久 (企微 5000); null = 不限或不支持改卡。 */
@@ -318,3 +320,9 @@ export interface Transport {
   /** 人名解析 (可选)。 */
   resolveName?(id: string): Promise<string | undefined>;
 }
+
+/** 只在 open 不落可见消息的传输 (caps.placeholder.silent: 微信「正在输入」) 上开占位; 会落真消息的 (飞书卡 / Slack ⏳) 没人持句柄收口, 不开。永不抛。 */
+export const openSilentPlaceholder = async (t: Transport | undefined, h: ReplyHandle | undefined): Promise<boolean> => {
+  if (!t || !h || !t.caps.placeholder?.silent || !t.placeholder) return false;
+  try { await t.placeholder.open(h); return true; } catch { return false; }
+};

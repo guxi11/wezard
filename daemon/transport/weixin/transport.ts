@@ -30,7 +30,7 @@ import { createOpenCards, type OpenCard } from "./open-cards.js";
 export const WEIXIN_CAPS: TransportCaps = {
   markdown: "plain",
   maxTextBytes: 12000,
-  placeholder: { windowMs: 24 * 3600_000 },
+  placeholder: { windowMs: 24 * 3600_000, silent: true },
   cards: "menu",
   cardUpdateWindowMs: null,
   threads: false,

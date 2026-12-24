@@ -89,16 +89,15 @@ export const ackClaim = async (
   client: WSClient,
   principal: string,
   log: Logger,
+  /** 非企微传输的人话: 回执经它发 (registry.send), 不走企微 client。 */
+  via?: (md: string) => Promise<unknown>,
 ): Promise<void> => {
   try {
-    await client.sendMessage(principalChatId(principal), {
-      msgtype: "markdown",
-      markdown: {
-        content:
+    const md =
           "✅ **已设为默认会话**\n\n" +
-          "你已被加入 `allowFrom`。接下来 `wezard init` 会触发一个真实授权演示——留意按钮卡片。",
-      },
-    });
+          "你已被加入 `allowFrom`。接下来 `wezard init` 会触发一个真实授权演示——留意按钮卡片。";
+    if (via) await via(md);
+    else await client.sendMessage(principalChatId(principal), { msgtype: "markdown", markdown: { content: md } });
   } catch (e) {
     log.warn({ err: (e as Error).message }, "claim ack failed");
   }
@@ -114,17 +113,16 @@ export const ackAutoClaim = async (
   client: WSClient,
   principal: string,
   log: Logger,
+  /** 非企微传输的人话: 回执经它发 (registry.send), 不走企微 client。 */
+  via?: (md: string) => Promise<unknown>,
 ): Promise<void> => {
   try {
-    await client.sendMessage(principalChatId(principal), {
-      msgtype: "markdown",
-      markdown: {
-        content:
+    const md =
           "🛡️ **已自动设为超级管理员**\n\n" +
           `首位单聊用户 \`${principal}\` 被写入 \`defaultChat\` 与 \`wrc.allowFrom\`，` +
-          "后续无需再手动授权。如要再添加成员，请编辑 `~/.wezard/config.jsonc`。",
-      },
-    });
+          "后续无需再手动授权。如要再添加成员，请编辑 `~/.wezard/config.jsonc`。";
+    if (via) await via(md);
+    else await client.sendMessage(principalChatId(principal), { msgtype: "markdown", markdown: { content: md } });
   } catch (e) {
     log.warn({ err: (e as Error).message }, "auto-claim ack failed");
   }

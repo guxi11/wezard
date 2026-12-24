@@ -95,3 +95,126 @@ assert.equal(dispatched.at(-1)!.principal, "feishu:chat:oc_x");
 assert.equal(dispatched.at(-1)!.handle?.transport, "feishu");
 
 console.log("integrate-wire: 非企微入站翻帧 / 回话与下载走传输 / dispatch 带 handle");
+
+// ═══════════ 返修 (reviewer 7 条 + 次要) ═══════════
+import { readFileSync } from "node:fs";
+import { openSilentPlaceholder } from "../shared/transport.js";
+import { createTransportRegistry } from "../daemon/transports.js";
+import { routeRegistryMedia } from "../daemon/outbound.js";
+import { ackClaim } from "../daemon/claim.js";
+
+// 1. 占位: 只对 caps.placeholder.silent 的传输开; 飞书 / Slack 式「open 落一条消息」的传输不开 (没人持句柄收口 = 每句人话留一条孤儿)
+{
+  const opened: string[] = [];
+  const mk = (id: string, silent: boolean): Transport => ({
+    id, caps: { placeholder: { windowMs: 1, ...(silent ? { silent: true } : {}) } },
+    placeholder: { open: async () => { opened.push(id); return undefined; } },
+  }) as unknown as Transport;
+  const h = { transport: "x", data: {} };
+  assert.equal(await openSilentPlaceholder(mk("weixin", true), h), true);
+  assert.equal(await openSilentPlaceholder(mk("feishu", false), h), false);
+  assert.equal(await openSilentPlaceholder(mk("slack", false), h), false);
+  assert.equal(await openSilentPlaceholder(undefined, h), false);
+  assert.deepEqual(opened, ["weixin"], "只有 silent 的开过");
+  const wx = readFileSync(new URL("../daemon/transport/weixin/transport.ts", import.meta.url), "utf8");
+  assert.match(wx, /placeholder: \{ windowMs: 24 \* 3600_000, silent: true \}/, "微信的 typing 占位声明 silent");
+}
+
+// 2. 源码守卫: mirror 的 plan / askq / picker 卡流不再传 client (传了就回落 cardPortOfClient → 飞书 / Slack 的卡发到企微 chatid、微信卡进已删入站半边的旧账)
+{
+  const src = readFileSync(new URL("../daemon/mirror-bridge.ts", import.meta.url), "utf8");
+  for (const f of ["runMirrorPlanFlow", "runMirrorAskqFlow", "runMirrorPickerFlow"]) {
+    const call = new RegExp(`${f}\\(\\{([\\s\\S]*?)\\n\\s{8,12}\\}\\)`).exec(src)?.[1] ?? "";
+    assert.ok(call, `${f} 调用点找得到`);
+    assert.ok(!/^\s*client,?$/m.test(call), `${f} 不传 client`);
+    assert.match(call, /^\s*cards,?$/m, `${f} 传 registry 卡片端口`);
+  }
+  const idx = readFileSync(new URL("../daemon/index.ts", import.meta.url), "utf8");
+  assert.ok(!/client: ws\.client, cards: cardPort/.test(idx), "index.ts 不再同时传 client");
+}
+
+// 3. 一条人话拆多帧: msgid 各自唯一 (账本按 ext 去重, 同 id 只留一条); 第 0 帧沿用原 id
+{
+  const fr = framesOfLine(line({ transport: "slack", addr: { kind: "group", chat: "C1" }, text: "评论", files: [{ kind: "file", ref: "u1" }, { kind: "file", ref: "u2" }] }), "slack:chat:C1");
+  const ids = fr.map((f) => (f as any).body.msgid as string);
+  assert.equal(fr.length, 3);
+  assert.equal(new Set(ids).size, 3, "msgid 互不相同");
+  assert.equal(ids[0], "m1", "首帧沿用原 id (引用 / 去重照旧)");
+  assert.equal(new Set(fr.map((f) => (f as any).headers.req_id)).size, 3);
+}
+
+// 4. 提及事实随帧: 私聊 = single; mention 事实在 body; inbound 直接信它 (@bot 不靠文本、私聊不当群、@别人而没 @bot 才丢)
+{
+  const dm = framesOfLine(line({ transport: "feishu", isDm: true, addr: { kind: "direct", chat: "ou_1" }, sender: { id: "feishu:ou_1" }, mentionsBot: true, mentionsOthers: [] }), "feishu:user:ou_1")[0] as any;
+  assert.equal(dm.body.chattype, "single", "私聊不当群");
+  assert.deepEqual(dm.body.wz_mention, { bot: true, others: [] });
+  const before = dispatched.length;
+  const fl = (over: Partial<HumanLine>): HumanLine => line({ transport: "feishu", msgId: "f" + Math.random(), addr: { kind: "group", chat: "oc_x" }, sender: { id: "feishu:ou_1" }, handle: { transport: "feishu", data: {} }, ...over });
+  port.message(fl({ text: "请看一下", mentionsBot: true }));
+  port.message(fl({ text: "请让 Alice 看下", mentionsBot: false, mentionsOthers: ["Alice"] }));
+  port.message(fl({ text: "请让 Alice 看下", mentionsBot: true, mentionsOthers: ["Alice"] }));
+  port.message(fl({ text: "@本机无关 的 token 例如 @foo", mentionsBot: false, mentionsOthers: [] }));
+  await settle();
+  const got = dispatched.slice(before) as unknown as Array<{ text: string; mentionBot?: boolean }>;
+  assert.equal(got.length, 3, "只丢「@ 了别人而没 @ bot」那一句");
+  assert.equal(got[0]!.mentionBot, true, "适配器说 @ 了 bot → mention:bot (正文里没有 @token)");
+  assert.equal(got[1]!.mentionBot, true, "@bot 又 @ 别人: 放行");
+  assert.equal(got[2]!.mentionBot, undefined, "没 @ 的话不记 mention, 也不把 @foo 当 bot 名剥掉");
+  assert.ok(got[2]!.text.includes("@foo"));
+}
+
+// 5. 分段启动 + 带超时的停: 企微先起, 其余晚起; 卡住的 stop 不拖住关机
+{
+  const log: string[] = [];
+  const fake = (id: string, stopHangs = false): Transport => ({
+    id, caps: {} as never, owns: () => false, addrOf: () => undefined, roomOf: () => "", status: () => ({ up: true }), reachable: () => true,
+    start: async () => { log.push(`start:${id}`); }, stop: stopHangs ? () => new Promise<void>(() => undefined) : async () => { log.push(`stop:${id}`); },
+  }) as unknown as Transport;
+  const r = createTransportRegistry();
+  r.register(fake("wecom")); r.register(fake("weixin")); r.register(fake("slack", true));
+  const sink = { message: () => undefined, action: () => undefined, lifecycle: () => undefined };
+  await r.start(sink, { only: ["wecom"] });
+  assert.deepEqual(log, ["start:wecom"]);
+  await r.start(sink, { except: ["wecom"] });
+  assert.deepEqual(log, ["start:wecom", "start:weixin", "start:slack"]);
+  const t0 = Date.now();
+  await r.stop(100);
+  assert.ok(Date.now() - t0 < 1000, "slack 的 stop 永不返回也只等 timeout");
+  assert.ok(log.includes("stop:wecom") && log.includes("stop:weixin"));
+}
+
+// 6. /id 给的 id 与准入判的是同一份 (飞书 / Slack 命名空间 id 不再套 chat: / user:)
+{
+  const before = sent.length;
+  port.message(line({ transport: "feishu", msgId: "id1", addr: { kind: "group", chat: "oc_x" }, sender: { id: "feishu:ou_9" }, handle: { transport: "feishu", data: {} }, text: "/id" }));
+  await settle();
+  const md = sent.slice(before).map((s) => s.md).join("\n");
+  assert.ok(md.includes("`feishu:chat:oc_x`") && md.includes("`feishu:ou_9`"), md);
+  assert.ok(!md.includes("chat:feishu") && !md.includes("user:feishu"), "没有拼错的 chat:feishu / user:feishu");
+}
+
+// 8a. 媒体: 飞书 / Slack 的文件随 registry.send 的 files 走; 企微 / 微信照旧走 inner
+{
+  const calls: string[] = [];
+  const reg = { of: (room: string) => ({ id: room.startsWith("feishu:") ? "feishu" : room.startsWith("chat:wx_") ? "weixin" : "wecom" }) as never, send: async (room: string, m: any) => { calls.push(`reg:${room}:${m.files?.[0]?.name}:${JSON.stringify(m.md)}`); return { ok: true }; } };
+  const inner = { send: async (t: string) => { calls.push(`inner:${t}`); return { ok: true as const, kind: "file" as const, name: "x", bytes: 1 }; }, plan: () => ({ ok: true as const, kind: "file" as const, name: "x", bytes: 1 }) };
+  const m = routeRegistryMedia(reg, inner);
+  const f = join(ROOT, "a.txt"); writeFileSync(f, "hello world");
+  const r1 = await m.send("feishu:chat:oc_x", { path: f });
+  assert.equal(r1.ok, true);
+  await m.send("chat:wrABC", { path: f });
+  await m.send("chat:wx_a", { path: f });
+  assert.deepEqual(calls, ['reg:feishu:chat:oc_x:a.txt:""', "inner:chat:wrABC", "inner:chat:wx_a"]);
+  assert.equal((await m.send("feishu:chat:oc_x", { path: "relative.txt" })).ok, false, "相对路径被拒");
+}
+
+// 8b. 认领回执: 非企微经 via 发, 不碰企微 client
+{
+  const out: string[] = [];
+  const noClient = { sendMessage: async () => { throw new Error("不该走企微"); } };
+  await ackClaim(noClient as never, "feishu:user:ou_1", pino({ level: "silent" }), async (md) => { out.push(md); });
+  assert.equal(out.length, 1);
+  assert.match(out[0]!, /已设为默认会话/);
+}
+
+console.log("integrate-wire 返修: 占位 silent / 卡流走 registry / 多帧 msgid 唯一 / 提及事实 / 分段启动 + 停超时 / id 一致 / 媒体 / 认领回执");

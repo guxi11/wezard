@@ -55,7 +55,7 @@ import {
 import { isModalPane, isCodexHookReviewPane, isAskqSubmitPage, parseModalOptions, pickModalAnswer, pickAutoAllowAnswer, parseConfirmContext, modalFingerprint, modalCallFingerprint, looksLikePicker, type ModalPaneVerdict } from "../shared/modal-pane.js";
 import { loadJsonMap } from "../shared/json-map-store.js";
 import { paneIdentityMatches, paneReclaimMatches, type MirrorAttachment, type MirrorStore } from "./mirror-store.js";
-import { makeClickGuard } from "./card-port.js";
+import { cardPortOfRegistry, makeClickGuard } from "./card-port.js";
 import { hasMirrorAskq, mootMirrorAskq, runMirrorAskqFlow, hasMirrorPlan, mootMirrorPlan, runMirrorPlanFlow, hasMirrorPicker, mootMirrorPicker, runMirrorPickerFlow, type PickerPress } from "./approval.js";
 import { replAskqInput } from "../shared/repl-script.js";
 import { isAutoWindowActive } from "./session-cache.js";
@@ -2672,7 +2672,7 @@ export interface MirrorDeps {
   client: WSClient;
   /** 传输入口 (registry)。聊天出站一律走 `send` / `sendCard` (chat-gate 中间件: footer / 分页每页头尾 / 空消息 gate / 记账 / 等重连), 不直调传输的 send;
    *  `of(room)` 只用来取占位气泡 / 改卡这些「改一条已发出的东西」的能力。 */
-  transports: Pick<TransportRegistry, "of" | "send" | "sendCard">;
+  transports: Pick<TransportRegistry, "of" | "byId" | "send" | "sendCard">;
   store: MirrorStore;
   /** 轮终事件 (非 soft turn_end, 同 target 同轮一次): room 侧据此 hub.onIdle (wiring C)。 */
   onTurnEnd?: (target: string) => void;
@@ -3327,6 +3327,8 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   const { cfg, log, client } = deps;
   // ── 传输入口 ──────────────────────────────────────────────────────────
   const transportOf = (room: string): Transport | undefined => deps.transports.of(room);
+  /** 计划 / askq / picker 这几条流发的卡: 经 registry 选传输 (飞书 / Slack 绑定的 wizard 的卡进它们自己的会话, 微信的编号菜单进传输自己的账本), 不回落到企微 client。 */
+  const cards = cardPortOfRegistry(deps.transports);
   /** 一个 target / 频道 principal 对应的 room id (剥掉 `#slot`)。 */
   const roomOfPrincipal = (p: string): string => baseOfKey(p);
   /** 发一段中立 md 到 room: 经 registry (chat-gate 中间件做 footer / 分页 / 空消息 gate / 记账 / 等重连); 没有传输认这个 room = ok:false (no transport)。 */
@@ -4914,7 +4916,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
           void runMirrorPlanFlow({
             cfg,
             log: log.child({ sessionId: a.sessionId }),
-            client,
+            cards,
             sessionId: a.sessionId,
             chatKey: a.target,
             cwd: a.runningCwd,
@@ -4949,7 +4951,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
           void runMirrorAskqFlow({
             cfg,
             log: log.child({ sessionId: a.sessionId }),
-            client,
+            cards,
             sessionId: a.sessionId,
             chatKey: a.target,
             toolInput: askqInput,
@@ -7539,7 +7541,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
           log.info({ target: a.target, toolName: ctx.toolName, agent: ctx.agent, reason: policy.reason }, "picker sentinel: forwarding native picker as approval card");
           runMirrorPickerFlow({
             log: log.child({ target: a.target, sessionId: a.sessionId, sub: "picker-card" }),
-            client,
+            cards,
             cfg,
             sessionId: a.sessionId,
             chatKey: a.target,

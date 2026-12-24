@@ -31,9 +31,9 @@ import { addressedElsewhere } from "../shared/mention-filter.js";
 import { endsWithBotFooter } from "../shared/message-footer.js";
 import { hookModePath, readHookMode, writeHookMode } from "../shared/hook-mode.js";
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { HumanLine, ReplyHandle } from "../shared/transport.js";
+import { openSilentPlaceholder, type HumanLine, type ReplyHandle } from "../shared/transport.js";
 import type { TransportRegistry } from "./transports.js";
-import { framesOfLine } from "./transport/line-frame.js";
+import { framesOfLine, type MentionFacts } from "./transport/line-frame.js";
 import { wecomHandleOf } from "./transport/wecom/index.js";
 import { statSync } from "node:fs";
 
@@ -104,9 +104,9 @@ const renderIds = (msg: BaseMessage, allow: readonly string[]): string => {
   const allowed = new Set(allow.map((e) => sanitizeId(e)));
   const mark = (id: string): string =>
     allowed.has("all") || allowed.has(id) ? "✅ 已授权" : "❌ 未授权";
-  const sender = `user:${msg.from.userid}`;
-  if (msg.chattype === "group" && msg.chatid) {
-    const chat = `chat:${msg.chatid}`;
+  // 与 authPrincipals 同一份 id: 提示里给的、人照抄进 allowFrom 的, 必须正是准入判的那个 (飞书 / Slack 的命名空间 id 不再套 chat: / user:)。
+  const [chat, sender] = authPrincipals(msg).length === 2 ? authPrincipals(msg) as [string, string] : [undefined, authPrincipals(msg)[0]!];
+  if (chat) {
     return [
       `群: \`${chat}\` ${mark(chat)}`,
       `发送者: \`${sender}\` ${mark(sender)}`,
@@ -412,10 +412,12 @@ const isGroup = (msg: BaseMessage): boolean => msg.chattype === "group" && !!msg
 /** 企微原生帧的来源标记: "channel" = 频道帖子里的 @ (base 是帖子自己的 opk 群, 见 channel-posts.ts)。 */
 const sourceOf = (msg: BaseMessage): string => (msg as { compat_info?: { source?: string } }).compat_info?.source ?? "";
 const BUILTIN_BOT_NAMES = ["wezard"] as const;
+/** 非企微传输的提及事实 (transport/line-frame.ts 随帧带来): 有它就信它 —— 适配器已剥掉正文里的 @bot, 文本里推不出来。企微帧没有这个字段, 走原来的文本判据。 */
+const mentionFactsOf = (msg: BaseMessage): MentionFacts | undefined => (msg as { wz_mention?: MentionFacts }).wz_mention;
 
 /** 这条消息里认定的机器人名 (剥离与 atBot 同一个判据): 配置里的名字优先, 群里第一个不像文件的 @token。 */
 const botNameIn = (names: readonly string[], msg: BaseMessage, text: string): string | undefined =>
-  names.find((n) => mentionRe(n).test(text)) ?? (isGroup(msg) ? detectBotName(text) : undefined);
+  mentionFactsOf(msg) ? undefined : names.find((n) => mentionRe(n).test(text)) ?? (isGroup(msg) ? detectBotName(text) : undefined);
 
 const maybeStripMentions = (names: readonly string[], msg: BaseMessage, text: string): string => {
   const name = botNameIn(names, msg, text);
@@ -426,8 +428,10 @@ const maybeStripMentions = (names: readonly string[], msg: BaseMessage, text: st
  *  monitor 判决, 人 2026-11-24)。两条判据: ① 频道原生帧 (compat_info.source="channel"): 企微只为
  *  @ 的那一句发原生帧, 正文里反倒没有 @token (实录: 帖子里 @ 的帧 text 直接就是正文); ② 正文里
  *  真有一个机器人名 (= 上面剥离时的同一判据)。 */
-export const atBot = (names: readonly string[], msg: BaseMessage, text: string): boolean =>
-  sourceOf(msg) === "channel" || !!botNameIn(names, msg, text);
+export const atBot = (names: readonly string[], msg: BaseMessage, text: string): boolean => {
+  const facts = mentionFactsOf(msg);
+  return facts ? facts.bot : sourceOf(msg) === "channel" || !!botNameIn(names, msg, text);
+};
 
 // Render the user's "引用" (quoted message) into a markdown blockquote so the
 // claude prompt carries the upstream context. WeCom delivers `quote` as a
@@ -668,7 +672,10 @@ export const installInboundRouter = (
       const ref = line.files.find((f) => f.ref === url);
       const t = opts.transports?.byId(line.transport);
       if (!ref || !t) return Promise.resolve(undefined);
-      return t.download(ref).then((r) => (r.ok ? { path: r.path, bytes: statSync(r.path).size } : undefined));
+      return t.download(ref).then((r) => {
+        if (!r.ok) { log.warn({ transport: line.transport, kind: ref.kind, reason: r.reason }, "inbound: 附件下载失败"); return undefined; }
+        return { path: r.path, bytes: statSync(r.path).size };
+      });
     },
   };
   /** 这条人话的回话句柄: 经 sink 来的用适配器给的 (HumanLine.handle); 直连 client.on 的老路径没有 HumanLine, 按企微帧现包一个。 */
@@ -682,7 +689,9 @@ export const installInboundRouter = (
    *  帧 (企微只为 @ 机器人的那句发, 本就冲着我们); ③ 开头点了 `.name` (显式寻址 wizard, 正文里 @ 谁只是提及)。 */
   const addressesOthersOnly = (msg: BaseMessage, raw: string): boolean => {
     if (!isGroup(msg) || sourceOf(msg) === "channel") return false;
-    const others = addressedElsewhere(cfg.wrc.botNames, raw);
+    const facts = mentionFactsOf(msg);
+    // 非企微: 适配器给的事实 —— @ 了别人且没 @ 本机器人才拦; 开头点了 `.name` (显式寻址 wizard) 照旧放行。
+    const others = facts ? (facts.bot || parseTag(raw).tag ? [] : [...facts.others]) : addressedElsewhere(cfg.wrc.botNames, raw);
     if (!others.length) return false;
     log.info({ msgid: msg.msgid, chat: chatPrincipal(msg), from: msg.from?.userid, others }, "inbound: @ 了别人而非本机器人, 不进 monitor (丢弃)");
     return true;
@@ -758,7 +767,13 @@ export const installInboundRouter = (
     const line = currentLine.getStore();
     if (!line || line.transport === "wecom") { await client.replyStream(frame, msg.msgid, text, finish); return; }
     if (finish) { await opts.transports?.send(chatPrincipal(msg), { md: text }); return; }
-    if (line.handle) await opts.transports?.byId(line.transport)?.placeholder?.open(line.handle);
+    // 非 finish = 进度帧: 只有「open 不落消息」的传输 (caps.placeholder.silent) 才亮; 会落真消息的 (飞书卡 / Slack ⏳) 没人收口, 不开。
+    await openSilentPlaceholder(opts.transports?.byId(line.transport), line.handle);
+  };
+  /** 非企微人话的认领回执出口 (企微 = undefined: 照旧 client.sendMessage)。 */
+  const foreignVia = (frame: WsFrame<BaseMessage>, msg: BaseMessage): ((md: string) => Promise<unknown>) | undefined => {
+    const line = currentLine.getStore();
+    return line && line.transport !== "wecom" ? (md) => say(frame, msg, md, true) : undefined;
   };
   const replyText = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, who: string, text: string): Promise<void> => {
     try { await say(frame, msg, withTagPrefix(who, text), true); } catch { /* ignore */ }
@@ -847,7 +862,7 @@ export const installInboundRouter = (
       try { persistClaim(cfg, sourcePath, basePrincipal); } catch (e) {
         log.error({ err: (e as Error).message }, "persistClaim failed");
       }
-      await ackClaim(client, basePrincipal, log);
+      await ackClaim(client, basePrincipal, log, foreignVia(frame, msg));
       await replyText(frame, msg, who, "✅ done");
       return { stop: true };
     }
@@ -860,7 +875,7 @@ export const installInboundRouter = (
       try { persistClaim(cfg, sourcePath, basePrincipal); } catch (e) {
         log.error({ err: (e as Error).message }, "auto-claim persistClaim failed");
       }
-      await ackAutoClaim(client, basePrincipal, log);
+      await ackAutoClaim(client, basePrincipal, log, foreignVia(frame, msg));
       // 认领写的是活的内存 cfg —— 下面的准入不能看认领前的旧快照, 否则首条消息会被判未授权吞掉。
       allow = [...cfg.wrc.allowFrom];
       // fall through to dispatch
@@ -1498,6 +1513,7 @@ export const installInboundRouter = (
       };
       // 企微: 适配器给的 raw 就是原帧 (gate / 回执在 cut-bridge 之前仍要它)。别的传输: 翻成同形的帧, 同一套处理器照读 (见 transport/line-frame.ts)。
       if (line.transport === "wecom") { run(line.raw as WsFrame<BaseMessage> | undefined); return; }
+      log.info({ msgid: line.msgId, transport: line.transport, chat: line.addr.kind === "thread" ? line.addr.container : line.addr.chat, from: line.sender.id, files: line.files.length, mentionsBot: line.mentionsBot }, "rx line");
       const room = opts.transports?.byId(line.transport)?.roomOf(line.addr);
       if (!room) { log.warn({ msgid: line.msgId, transport: line.transport }, "inbound: 传输没注册, 人话丢弃"); return; }
       framesOfLine(line, room).forEach((f) => run(f as WsFrame<BaseMessage>));
