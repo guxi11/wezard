@@ -1,0 +1,324 @@
+// 飞书 Transport 适配器 (agentteam 阶段 2 · P2-feishu)。设计见 docs/evolve/agentteam-transport.md; 契约见 shared/transport.ts。
+// 逻辑全是纯函数 + 可注入的 FeishuClient (client.ts), 真 SDK 只在 sdk.ts —— 所以测试不联网。
+//
+// caps 取值 (逐项对应官方文档的核实结论, 见 CHANGELOG / 交付说明):
+//   markdown "lark"                post 富文本的 md 标签 (CommonMark + GFM)
+//   maxTextBytes 12_000            post / 卡片内容上限 30KB (230025), 留足 JSON 转义的余量
+//   placeholder windowMs 30min     「先发卡片再 patch」; 飞书没有企微 6 分钟那样的流式窗口, 30 分钟是我们自己给的上限 (之后收掉气泡, 不让它永远转圈)
+//   cards "native"                 卡片 JSON 2.0, 回调 card.action.trigger 走长连接
+//   cardUpdateWindowMs 14 天       PATCH 更新卡片「仅支持 14 天内发送的消息」(230031)
+//   threads / createThread true    reply_in_thread; 群里发一条顶层消息, 之后对它 reply_in_thread 就是一个话题
+//   replyToId true                 入站带 parent_id 真消息 id
+//   media "upload-then-send"       先 /im/v1/images|files 换 key, 再发消息
+//   history true                   GET /im/v1/messages (container_id_type=chat)
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import type { Logger } from "pino";
+import type { Config } from "../../../shared/config.js";
+import type {
+  Addr, Card, CardAction, CardRef, DownloadResult, HistoryQuery, HumanLine, InboundSink, MediaRef, OutFile, OutMsg, Placeholder,
+  ReplyHandle, SendResult, Transport, TransportCaps, TransportStatus,
+} from "../../../shared/transport.js";
+import { actionOfCallback, larkCardJson, markdownCardJson } from "./card.js";
+import { addrOf, openIdOf, owns, roomOf } from "./addr.js";
+import { createLarkClient } from "./sdk.js";
+import type { Api, FeishuClient, Receiver } from "./client.js";
+import { bodyOf, humanLineOf, type InboundCtx } from "./inbound.js";
+import { chunkMd, postContent, quoteBlock, toLarkMd } from "./md.js";
+import type { LarkHistoryItem } from "./types.js";
+
+export type FeishuCfg = NonNullable<Config["transports"]["feishu"]>;
+
+export interface FeishuOpts {
+  cfg: Config["transports"]["feishu"];
+  log: Logger;
+  /** 注入假 client (测试); 缺省 = 用 @larksuiteoapi/node-sdk 的真 client。 */
+  client?: FeishuClient;
+  /** 入站附件落盘目录; 缺省 = <tmpdir>/wezard-feishu-inbox (integrate 接线时换成 daemon 的 inboxDir)。 */
+  inboxDir?: string;
+  now?: () => number;
+}
+
+export const FEISHU_CAPS: TransportCaps = {
+  markdown: "lark",
+  maxTextBytes: 12_000,
+  placeholder: { windowMs: 30 * 60_000 },
+  cards: "native",
+  cardUpdateWindowMs: 14 * 24 * 3_600_000,
+  threads: true,
+  createThread: true,
+  replyToId: true,
+  media: "upload-then-send",
+  history: true,
+};
+
+// ── 小工具 ──────────────────────────────────────────────────────────────────
+
+/** 定长的先进先出集合: 事件去重 (飞书文档: 特殊情况会重复推送, 按 message_id 去重, 别靠 event_id)。 */
+const seenSet = (cap: number): { has(k: string): boolean; add(k: string): void } => {
+  const keys = new Set<string>();
+  return {
+    has: (k) => keys.has(k),
+    add: (k) => { keys.add(k); if (keys.size > cap) keys.delete(keys.values().next().value as string); },
+  };
+};
+
+const failed = (r: { reason: string; retryable: boolean }): SendResult => ({ ok: false, reason: r.reason, retryable: r.retryable });
+
+/** 一批发出去的消息的汇总: 第一条 id 当 msgId, 全部进 msgIds; 中途失败 = ok:false 但已发出的 id 仍带上。 */
+const summarize = (ids: string[], fail?: { reason: string; retryable: boolean }): SendResult => ({
+  ok: !fail,
+  ...(ids[0] ? { msgId: ids[0] } : {}),
+  ...(ids.length ? { msgIds: ids } : {}),
+  ...(fail ? { reason: fail.reason, retryable: fail.retryable } : {}),
+});
+
+const extOf = (name: string): string => /\.([A-Za-z0-9]+)$/.exec(name)?.[1]?.toLowerCase() ?? "";
+
+/** 文件 → 上传类型 + 发送消息类型。飞书只认 opus 语音与 mp4 视频, 其它格式老实当文件发。 */
+const fileKindOf = (f: OutFile): { fileType: string; msgType: "audio" | "media" | "file" } => {
+  const ext = extOf(f.name || f.path);
+  if (f.kind === "voice" && ext === "opus") return { fileType: "opus", msgType: "audio" };
+  if (f.kind === "video" && ext === "mp4") return { fileType: "mp4", msgType: "media" };
+  const byExt: Record<string, string> = { pdf: "pdf", doc: "doc", docx: "doc", xls: "xls", xlsx: "xls", ppt: "ppt", pptx: "ppt" };
+  return { fileType: byExt[ext] ?? "stream", msgType: "file" };
+};
+
+/** 一个出站目的地: 新发一条 (create) 还是回复某条 (reply, 话题里 inThread)。 */
+type Dest = { how: "create"; to: Receiver } | { how: "reply"; messageId: string; inThread: boolean };
+
+const destOf = (addr: Addr, quoteId?: string): Dest =>
+  addr.kind === "thread" ? { how: "reply", messageId: quoteId ?? addr.root, inThread: true }
+  : quoteId ? { how: "reply", messageId: quoteId, inThread: false }
+  : { how: "create", to: { type: addr.kind === "direct" ? "open_id" : "chat_id", id: addr.chat } };
+
+/** 历史消息 → 给模型看的纯文本 (一行一条: `[时间] 谁: 内容`)。 */
+export const renderHistory = (items: LarkHistoryItem[], q: HistoryQuery, ctx: InboundCtx = {}): string =>
+  items
+    .filter((m) => !m.deleted)
+    .map((m) => {
+      const body = bodyOf(m.message_id, m.msg_type, m.body?.content ?? "{}", m.mentions ?? [], ctx);
+      const who = m.sender?.sender_type === "app" ? "bot" : m.sender?.id ?? "?";
+      const t = Number(m.create_time);
+      const at = Number.isFinite(t) && t > 0 ? new Date(t).toISOString().slice(0, 16).replace("T", " ") : "";
+      const files = body.files.map((f) => `[${f.kind}]`).join("");
+      return { at: t, line: `[${at}] ${who}: ${[body.text, files].filter(Boolean).join(" ")}` };
+    })
+    .filter((m) => !q.query || m.line.toLowerCase().includes(q.query.toLowerCase()))
+    .slice(-(q.limit ?? 20))
+    .map((m) => m.line)
+    .join("\n");
+
+// ── 适配器 ──────────────────────────────────────────────────────────────────
+
+export const createFeishuTransport = (opts: FeishuOpts): Transport => {
+  const cfg = opts.cfg;
+  if (!cfg) throw new Error("transports.feishu 未配置");
+  const { log } = opts;
+  const now = opts.now ?? Date.now;
+  const client = opts.client ?? createLarkClient(cfg, log);
+  const api = client.api;
+  const caps = FEISHU_CAPS;
+  const inboxDir = opts.inboxDir ?? join(tmpdir(), "wezard-feishu-inbox");
+
+  let sink: InboundSink | undefined;
+  let conn: { close(): void } | undefined;
+  let up = false;
+  let ctx: InboundCtx = { ...(cfg.botName ? { botName: cfg.botName } : {}) };
+  const seenMsg = seenSet(2000);
+  const seenAction = seenSet(500);
+  // 已发出的卡: id → 地址 + 消息 id。回调只带 open_message_id, 要靠它补回 CardAction.addr; 进程重启后丢失 (只影响 addr, 改卡仍靠消息 id)
+  const cards = new Map<string, { addr: Addr; msgId: string }>();
+  const remember = (id: string, v: { addr: Addr; msgId: string }): void => {
+    cards.delete(id);
+    cards.set(id, v);
+    if (cards.size > 500) cards.delete(cards.keys().next().value as string);
+  };
+
+  const lifecycle = (state: "up" | "down" | "kicked" | "fatal", reason?: string): void => {
+    up = state === "up";
+    sink?.lifecycle({ transport: "feishu", state, ...(reason ? { reason } : {}) });
+  };
+
+  const post = (d: Dest, msgType: string, content: string): Promise<Api<{ messageId: string }>> =>
+    d.how === "create" ? api.create(d.to, msgType, content) : api.reply(d.messageId, msgType, content, d.inThread);
+
+  // ── 出站 ──
+  const sendFile = async (d: Dest, f: OutFile): Promise<Api<{ messageId: string }>> => {
+    if (f.kind === "image") {
+      const up1 = await api.uploadImage(f.path);
+      if (up1.ok) return post(d, "image", JSON.stringify({ image_key: up1.key }));
+      // 图片上传失败 (>10MB / 不认的格式): 退成文件再试一次
+    }
+    const k = fileKindOf(f);
+    const upf = await api.uploadFile(f.path, k.fileType, f.name || f.path.split("/").pop() || "file");
+    return upf.ok ? post(d, k.msgType, JSON.stringify({ file_key: upf.key })) : upf;
+  };
+
+  const send = async (addr: Addr, m: OutMsg): Promise<SendResult> => {
+    const text = toLarkMd(`${m.quote && !m.quote.id && m.quote.text ? `${quoteBlock(m.quote.text)}\n\n` : ""}${m.md}`);
+    const chunks = chunkMd(text, caps.maxTextBytes).filter((c) => c.trim() !== "");
+    const files = m.files ?? [];
+    if (!chunks.length && !files.length) return { ok: false, reason: "empty message", retryable: false };
+    const ids: string[] = [];
+    // 逐条顺序发 (顺序就是阅读顺序); 只有第一条挂引用 (真 id → 回复那条), 其余原地跟发
+    for (const [i, c] of chunks.entries()) {
+      const r = await post(destOf(addr, i === 0 ? m.quote?.id : undefined), "post", postContent(c));
+      if (!r.ok) return summarize(ids, r);
+      ids.push(r.messageId);
+    }
+    for (const f of files) {
+      const r = await sendFile(destOf(addr), f);
+      if (!r.ok) return summarize(ids, r);
+      ids.push(r.messageId);
+      if (f.caption?.trim()) {
+        const cr = await post(destOf(addr), "post", postContent(toLarkMd(f.caption)));
+        if (!cr.ok) return summarize(ids, cr);
+        ids.push(cr.messageId);
+      }
+    }
+    return summarize(ids);
+  };
+
+  const createThread = async (container: string, m: OutMsg): Promise<SendResult & { root?: string }> => {
+    // 容器 (群 / 话题群) 里发一条顶层消息, 它的 message_id 就是话题的根; 之后对它 reply_in_thread 即成话题
+    const r = await send({ kind: "group", chat: container }, m);
+    return { ...r, ...(r.msgId ? { root: r.msgId } : {}) };
+  };
+
+  // ── 卡片 ──
+  const sendCard = async (addr: Addr, c: Card): Promise<SendResult> => {
+    const r = await post(destOf(addr), "interactive", larkCardJson(c));
+    if (!r.ok) return failed(r);
+    remember(c.id, { addr, msgId: r.messageId });
+    return { ok: true, msgId: r.messageId };
+  };
+
+  const updateCard = async (on: CardAction | CardRef, c: Card): Promise<boolean> => {
+    const h = "handle" in on ? (on.handle.data as { messageId?: string } | undefined) : undefined;
+    const msgId = h?.messageId ?? ("msgId" in on ? on.msgId : undefined) ?? cards.get(on.card)?.msgId;
+    if (!msgId) return false;
+    const r = await api.patch(msgId, larkCardJson(c));
+    if (!r.ok) { log.warn({ reason: r.reason, code: "code" in r ? r.code : undefined }, "feishu updateCard failed"); return false; }
+    const prev = cards.get(on.card);
+    if (prev) remember(c.id, { ...prev, msgId });
+    return true;
+  };
+
+  // ── 占位气泡: 先发一张「处理中」卡, 答复到了 patch 成正文; 到点 / reload 后撤回 ──
+  const dataOf = (h: ReplyHandle): { chatId?: string; messageId?: string; root?: string; openId?: string; placeholder?: string } =>
+    (h.data ?? {}) as { chatId?: string; messageId?: string; root?: string; openId?: string; placeholder?: string };
+  const addrOfHandle = (d: ReturnType<typeof dataOf>): Addr | undefined =>
+    d.root && d.chatId ? { kind: "thread", container: d.chatId, root: d.root }
+    : d.openId ? { kind: "direct", chat: d.openId }
+    : d.chatId ? { kind: "group", chat: d.chatId }
+    : undefined;
+
+  const placeholder: Placeholder = {
+    open: async (h) => {
+      const d = dataOf(h);
+      const addr = addrOfHandle(d);
+      if (!addr) return undefined;
+      // 回复入站那条 (话题里自动落进话题, 群 / 单聊里是带引用的回复)
+      const r = await post(destOf(addr, d.messageId), "interactive", markdownCardJson("⏳ 处理中…"));
+      return r.ok ? { transport: "feishu", data: { ...d, placeholder: r.messageId } } : undefined;
+    },
+    cover: async (h, md) => {
+      const d = dataOf(h);
+      const addr = addrOfHandle(d);
+      if (!d.placeholder) return false;
+      const [first = " ", ...rest] = chunkMd(toLarkMd(md), caps.maxTextBytes);
+      const r = await api.patch(d.placeholder, markdownCardJson(first));
+      if (!r.ok) return false;
+      // 超长答复: 第一块盖在占位卡上, 余下的照常往后发
+      return !rest.length || !addr ? true : (await send(addr, { md: rest.join("\n") })).ok;
+    },
+    close: async (h) => {
+      const d = dataOf(h);
+      if (d.placeholder) await api.remove(d.placeholder);
+    },
+  };
+
+  // ── 入站 ──
+  const onMessage = (ev: Parameters<typeof humanLineOf>[0]): void => {
+    const id = ev.message?.message_id;
+    if (!id || seenMsg.has(id)) return;
+    seenMsg.add(id);
+    const l: HumanLine | undefined = humanLineOf(ev, ctx, now());
+    if (l) sink?.message(l);
+  };
+
+  const onCard = (ev: Parameters<typeof actionOfCallback>[0]): void => {
+    if (ev.event_id) {
+      if (seenAction.has(ev.event_id)) return;
+      seenAction.add(ev.event_id);
+    }
+    const a = actionOfCallback(ev, now());
+    if (!a) return;
+    const known = cards.get(a.card)?.addr;
+    sink?.action({ ...a, ...(known ? { addr: known } : {}) });
+  };
+
+  const download = async (ref: MediaRef): Promise<DownloadResult> => {
+    const i = ref.ref.indexOf("/");
+    const messageId = i < 0 ? "" : ref.ref.slice(0, i);
+    const key = i < 0 ? "" : ref.ref.slice(i + 1);
+    if (!messageId || !key) return { ok: false, reason: `bad feishu media ref: ${ref.ref}` };
+    const type = (ref.data as { type?: string } | undefined)?.type === "image" || ref.kind === "image" ? "image" : "file";
+    const safe = (ref.name ?? key).replace(/[^\w.\-一-龥]/g, "_").slice(-80);
+    const r = await api.download({ messageId, key, type, dest: join(inboxDir, `${messageId}_${safe}`) });
+    return r.ok ? { ok: true, path: r.path } : { ok: false, reason: r.reason };
+  };
+
+  const history = async (container: string, q: HistoryQuery): Promise<string> => {
+    const r = await api.list({
+      chatId: container, limit: Math.min(50, q.limit ?? 20),
+      ...(q.since ? { startSec: Math.floor(q.since / 1000) } : {}), ...(q.until ? { endSec: Math.floor(q.until / 1000) } : {}),
+    });
+    return r.ok ? renderHistory(r.items, q, ctx) : `(读取历史失败: ${r.reason})`;
+  };
+
+  const t: Transport = {
+    id: "feishu",
+    caps,
+    owns,
+    addrOf,
+    roomOf,
+
+    start: async (s) => {
+      sink = s;
+      const info = await api.botInfo();
+      // 凭据错 / 没开机器人能力是配置问题, 重试无用 → 让 registry 记成 fatal; 只是网络抖动就先带着 botName 兜底启动
+      if (!info.ok && !info.retryable) throw new Error(`feishu bot info failed: ${info.reason}`);
+      if (info.ok) ctx = { ...ctx, botOpenId: info.openId };
+      else log.warn({ reason: info.reason }, "feishu botInfo failed, falling back to botName for @ detection");
+      conn = await client.connect({ message: onMessage, card: onCard, lifecycle });
+    },
+    stop: async () => {
+      conn?.close();
+      conn = undefined;
+      const was = up;
+      up = false;
+      if (was) sink?.lifecycle({ transport: "feishu", state: "down" });
+      sink = undefined;
+    },
+    status: (): TransportStatus => ({
+      up,
+      detail: { domain: cfg.domain, ...(ctx.botOpenId ? { botOpenId: ctx.botOpenId } : {}), cards: cards.size },
+    }),
+    reachable: (room) => up && owns(room) && addrOf(room) !== undefined,
+
+    send,
+    createThread,
+    placeholder,
+    sendCard,
+    updateCard,
+    download,
+    history,
+    resolveName: async (id) => {
+      const r = await api.userName(openIdOf(id));
+      return r.ok ? r.name : undefined;
+    },
+  };
+  return t;
+};
