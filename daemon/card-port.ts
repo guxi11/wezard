@@ -11,7 +11,7 @@ import { ConfigSchema, type Config } from "../shared/config.js";
 import type { Addr, Card, CardAction, OutMsg, SendResult } from "../shared/transport.js";
 import { reachable } from "./reach.js";
 import type { TransportRegistry } from "./transports.js";
-import { createWecomTransport } from "./transport/wecom/index.js";
+import { createWecomTransport, type RenderLimits } from "./transport/wecom/index.js";
 
 export interface CardPort {
   /** 发卡到 room (target key 去掉 #slot 后的 room id)。asker = 帖子 room 里卡该改投谁的单聊 (缺省 = 传输自己记的提问者)。 */
@@ -39,6 +39,8 @@ export const cardPortOfRegistry = (reg: Pick<TransportRegistry, "of" | "byId" | 
   reachable: (room) => reg.of(room)?.reachable(room) ?? false,
 });
 
+const NO_TRUNCATION: Partial<RenderLimits> = { titleMax: Infinity, subtitleMax: Infinity, buttonMax: Infinity };
+
 const bareChat = (room: string): string => room.replace(/^(user|chat|group):/, "").split("#")[0] ?? "";
 
 let fallbackCfg: Config | undefined;
@@ -48,7 +50,8 @@ const lazyCfg = (): Config => (fallbackCfg ??= ConfigSchema.parse({ bot: { botId
  *  - 适配器的「没连上就拒」关掉 (isConnected 恒真): 连接门由调用点先问的 `reachable` (reach.ts, 微信按自己的号判) 负责, 与改前同口径;
  *    真断线时 client.sendMessage 自己会抛, 照样落成 ok:false。
  *  - 适配器认不得的 room (微信 `chat:wx_…` 等, 它们的出站由改装过的 client 接) 退成按裸 chatid 的群地址, 与改前直接 sendMessage(裸 id) 同路。
- *  - cardLimits.titleMax = 38: 计划卡 / 确认卡的标题今天就放到 38 (适配器默认 26 会二次截断); 其余卡调用方已按各自口径截好。 */
+ *  - 适配器一律不截 (与 mirror-bridge 的 MIRROR_CARD_LIMITS 同口径): 截断是调用方的事 —— 审批 / askq / ask 标题调用方先截 26、计划 / 确认 38、
+ *    按钮 ask 10 / askq 终态 30; 批量卡标题今天不截 (带会话名, 可超 38), 适配器不能替它截。 */
 export const cardPortOfClient = (client: WSClient, o: { cfg?: Config; log?: Logger } = {}): CardPort => {
   const open = new Proxy(client, {
     get: (t, k) => {
@@ -57,7 +60,7 @@ export const cardPortOfClient = (client: WSClient, o: { cfg?: Config; log?: Logg
       return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
     },
   });
-  const t = createWecomTransport({ client: open, cfg: o.cfg ?? lazyCfg(), log: o.log ?? pino({ level: "silent" }), cardLimits: { titleMax: 38 } });
+  const t = createWecomTransport({ client: open, cfg: o.cfg ?? lazyCfg(), log: o.log ?? pino({ level: "silent" }), cardLimits: NO_TRUNCATION });
   const addrOf = (room: string): Addr => t.addrOf(room) ?? { kind: "group", chat: bareChat(room) };
   return {
     sendCard: (room, c, asker) => {
@@ -80,15 +83,18 @@ export const resolveCardPort = (o: { cards?: CardPort; client?: WSClient; cfg?: 
 
 // ── approvers 点击闸 ───────────────────────────────────────────────────────
 
-const NOT_A_PERSON = /^(chat|topic|me|dm|adhoc|group):/;
-
 /** 名单项 / 点击人 id → 带传输命名空间的规范形: 企微裸 userid、`user:x`、`wecom:x` 都是 `wecom:x`; `feishu:` / `slack:` / `weixin:` 原样。
- *  `#slot` 与副机器人后缀 `~bN` 剥掉; `chat:` / `topic:` 这类是发卡去处 (pickApprover 会拿 approvers[0] 当目的地), 不是人 → undefined。 */
+ *  微信用户的 id 就是 chatId `wx_…` (weixin-port 与微信适配器的点击 actor 都是裸 chatId, 没有命名空间): 凡 `wx_` 开头一律归 `weixin:wx_…`,
+ *  所以名单里写 `weixin:wx_x` / 裸 `wx_x` / `user:wx_x`, 点击人是裸 `wx_x` 都对得上; 微信一人一个 `chat:wx_x`, 它指的就是这个人, 也认。
+ *  `#slot` 与副机器人后缀 `~bN` 剥掉; 其余 `chat:` / `topic:` 这类是发卡去处 (pickApprover 会拿 approvers[0] 当目的地), 不是人 → undefined。 */
 export const principalOf = (s: string): string | undefined => {
   const v = (s.trim().split("#")[0] ?? "").replace(/~b\d+$/, "");
-  if (!v || NOT_A_PERSON.test(v)) return undefined;
-  const m = /^(wecom|user|weixin|feishu|slack):(.+)$/.exec(v);
-  return !m ? `wecom:${v}` : m[1] === "user" ? `wecom:${m[2]}` : v;
+  const m = /^([a-z]+):(.+)$/.exec(v);
+  const [ns, id] = m ? [m[1]!, m[2]!] : ["", v];
+  if (!id) return undefined;
+  if (ns === "feishu" || ns === "slack" || ns === "weixin") return `${ns}:${id}`;
+  if (ns === "" || ns === "wecom" || ns === "user") return id.startsWith("wx_") ? `weixin:${id}` : `wecom:${id}`;
+  return ns === "chat" && id.startsWith("wx_") ? `weixin:${id}` : undefined;
 };
 
 /** 配了名单才拦: 名单里一个「人」都没有 (空 / 只有群目的地) = 不限, 与今天一致。 */
@@ -104,7 +110,7 @@ const NOTICE_CAP = 200;
 /** 点击闸: 通过 = true; 不在名单 = 点击不生效 (调用方直接 return, 卡不变), 并往点击所在的地址回一句可见的拒绝
  *  (同卡同人 30s 只回一次, 免得连点刷屏)。名单每次现读 (热配置)。 */
 export const makeClickGuard = (
-  cfg: Pick<Config, "approval">, cards: CardPort, log: Logger, now: () => number = Date.now,
+  cfg: Pick<Config, "approval">, cards: Pick<CardPort, "replyAt">, log: Logger, now: () => number = Date.now,
 ): ((a: CardAction) => Promise<boolean>) => {
   const told = new Map<string, number>();
   return async (a) => {

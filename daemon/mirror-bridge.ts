@@ -55,6 +55,7 @@ import {
 import { isModalPane, isCodexHookReviewPane, isAskqSubmitPage, parseModalOptions, pickModalAnswer, pickAutoAllowAnswer, parseConfirmContext, modalFingerprint, modalCallFingerprint, looksLikePicker, type ModalPaneVerdict } from "../shared/modal-pane.js";
 import { loadJsonMap } from "../shared/json-map-store.js";
 import { paneIdentityMatches, paneReclaimMatches, type MirrorAttachment, type MirrorStore } from "./mirror-store.js";
+import { makeClickGuard } from "./card-port.js";
 import { hasMirrorAskq, mootMirrorAskq, runMirrorAskqFlow, hasMirrorPlan, mootMirrorPlan, runMirrorPlanFlow, hasMirrorPicker, mootMirrorPicker, runMirrorPickerFlow, type PickerPress } from "./approval.js";
 import { replAskqInput } from "../shared/repl-script.js";
 import { isAutoWindowActive } from "./session-cache.js";
@@ -7254,6 +7255,14 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     }
     return false;
   };
+  // approvers 闸 (与审批卡同一个 makeClickGuard, 不另写): 授信 / 跳过会改状态 (trust = 给这些 hook 长期授信, 而 hook 会执行命令), 点击人不在
+  // approval.approvers 里就不生效、卡不变; 「查看 hooks」只读, 不过闸。拒绝那一句回到这张审查卡所在的 room。
+  const hookClickGuard = makeClickGuard(cfg, {
+    replyAt: async (on, m) => {
+      const review = hookReviews.get(on.card);
+      return review ? sendMd(hookRoomOf(review), m.md) : { ok: false, reason: "no_review", retryable: false };
+    },
+  }, log);
   // 审查卡的点击 (已拆平的中立 CardAction; 企微 XML→JSON 的双层包装由适配器拆)。由 bridge.onCardAction 按 key 分发进来。
   const onHookReviewAction = async (click: CardAction): Promise<void> => {
     const match = /^codex-hook-review:([^:]+):submit$/u.exec(click.key);
@@ -7271,6 +7280,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       return;
     }
     if (action !== "trust" && action !== "skip") return;
+    if (!(await hookClickGuard(click))) return;
     if (review.busy) return;
     review.busy = true;
     review.click = click;

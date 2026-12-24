@@ -32,7 +32,7 @@ const ctx = vm.createContext({
   PaneInputError, process: { env: {} }, envOf: () => undefined, Date, setInterval: () => 0,
   normAssistant: (text: string) => text, statSync: () => ({ mtimeMs: 0 }), cliOf: () => "codebuddy",
   log: { warn: (e: { target: string }) => errors.push(e.target), info() {}, debug() {} },
-  mootMirrorPicker() {}, looksLikePicker: () => false,
+  mootMirrorPicker() {}, looksLikePicker: () => false, makeClickGuard: () => async () => true,
   withPaneInput: async (_pane: string, action: (live: () => boolean) => Promise<void>, opts: { guard: () => boolean }) => {
     if (opts.guard()) await action(opts.guard);
   },

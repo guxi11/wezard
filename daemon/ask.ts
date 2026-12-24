@@ -126,9 +126,9 @@ export const makeAskHandler = (src: WSClient | CardPort, log: Logger, cfg?: Conf
   };
 };
 
-/** /ask 卡的点击处理 (只认 `ASK|` 键; 别的卡的点击它不管)。有 cfg 时过 approvers 闸: 不在名单的点击不生效、回一句拒绝。 */
-export const makeAskActionHandler = ({ cards, log, cfg }: { cards: CardPort; log: Logger; cfg?: Pick<Config, "approval"> }): ((a: CardAction) => Promise<void>) => {
-  const guard = cfg ? makeClickGuard(cfg, cards, log) : async () => true;
+/** /ask 卡的点击处理 (只认 `ASK|` 键; 别的卡的点击它不管)。过 approvers 闸 (cfg 必传 —— 缺了就等于闸没装): 不在名单的点击不生效、回一句拒绝。 */
+export const makeAskActionHandler = ({ cards, log, cfg }: { cards: CardPort; log: Logger; cfg: Pick<Config, "approval"> }): ((a: CardAction) => Promise<void>) => {
+  const guard = makeClickGuard(cfg, cards, log);
   return async (a) => {
     const decoded = decodeAskKey(a.key);
     if (!decoded) return;
@@ -140,8 +140,8 @@ export const makeAskActionHandler = ({ cards, log, cfg }: { cards: CardPort; log
 };
 
 /** 过渡期的接线: 从 WSClient 的 `event.template_card_event` 取点击 (适配器 cardActionOf 同时认 event_key 的两处嵌套位置) 交给 makeAskActionHandler。 */
-export const installAskEventListener = (client: WSClient, log: Logger, cfg?: Config, cards?: CardPort): void => {
-  const act = makeAskActionHandler({ cards: cards ?? resolveCardPort({ client, log, ...(cfg ? { cfg } : {}) }), log, ...(cfg ? { cfg } : {}) });
+export const installAskEventListener = (client: WSClient, log: Logger, cfg: Config, cards?: CardPort): void => {
+  const act = makeAskActionHandler({ cards: cards ?? resolveCardPort({ client, log, cfg }), log, cfg });
   (client as unknown as { on: (ev: string, fn: (frame: Frame) => void) => void }).on("event.template_card_event", (frame) => {
     const a = cardActionOf(frame);
     if (a) void act(a).catch((e: unknown) => log.warn({ err: (e as Error).message }, "ask action handler failed"));
