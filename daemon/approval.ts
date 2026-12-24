@@ -1,12 +1,5 @@
 // Approval card build + click event handling. Plugs the PreToolUse hook flow.
-import type {
-  WSClient,
-  WsFrame,
-  TemplateCard,
-  EventMessage,
-  EventMessageWith,
-  TemplateCardEventData,
-} from "@wecom/aibot-node-sdk";
+import type { WSClient } from "@wecom/aibot-node-sdk";
 import type { Logger } from "pino";
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { type Config } from "../shared/config.js";
@@ -48,9 +41,13 @@ import { makeStewardGuard } from "./steward-guard.js";
 import { onTurnClosed } from "../shared/turn-events.js";
 import { faceOf, faceRefusal } from "./tool-face.js";
 import { sessionNameFor } from "./session-name.js";
-import { reachable } from "./reach.js";
 import { errText } from "./last-response.js";
 import { sleep } from "../shared/std.js";
+import { pickedIds, type Card, type CardAction, type CardButton } from "../shared/transport.js";
+import { cardActionOf, type Frame } from "./transport/wecom/index.js";
+import { makeClickGuard, resolveCardPort, type CardPort } from "./card-port.js";
+
+export type { CardPort } from "./card-port.js";
 
 // ── Routing helpers ────────────────────────────────────────────────────
 // 卡片跟着本轮的频道走: 人在群 B 里 `.fix` 叫住在 A 的 wizard, 这一轮的审批/提问卡
@@ -76,8 +73,19 @@ export const targetChatId = (key: string): string => {
   return h >= 0 ? rest.slice(0, h) : rest;
 };
 
-/** 卡片真正要去的那个聊天 (按频道换算之后) 此刻送得到吗 —— 微信 chat 不看企微长连接。 */
-const canReach = (client: WSClient, key: string): boolean => reachable(client, targetChatId(key));
+/** 卡片真正要去的 room (按频道换算、去 #slot 之后) —— CardPort 以 room 为地址, 由传输自己解出原生 chatid。 */
+const roomOf = (key: string): string => {
+  const principal = cardChannel?.(key) || key;
+  return principal.split("#")[0] ?? principal;
+};
+
+/** 卡片真正要去的那个聊天 (按频道换算之后) 此刻送得到吗 —— 微信 chat 不看企微长连接 (由 CardPort 按聊天判)。 */
+const canReach = (cards: CardPort, key: string): boolean => cards.reachable(roomOf(key));
+
+/** 尽力而为的一句话 (回执 / 提示): 失败只丢, 不拦主流程。 */
+const say = async (cards: CardPort, key: string, content: string): Promise<void> => {
+  await cards.send(roomOf(key), { md: withTagHeader(key, content) }).catch(() => undefined);
+};
 
 // 绑了镜像的会话, 卡片发到它的聊天。没绑镜像的不属于任何聊天: 审批人, 再不行 defaultChat。
 const pickApprover = (cfg: Config): string | undefined => {
@@ -141,12 +149,12 @@ const SOURCE_MAX = 13;
 // 13×2 字腾给"想干什么"。WeCom 的 icon_url 只吃图片 URL, 所以 emoji 写在 desc 里,
 // 不再挂一张 logo 图。危险卡只把这行文字变红 (desc_color: 2), 不换文案 —— 红色本身
 // 就是信号。名字缺失时回落品牌名, 不留空行。
-const buildSource = (danger?: string, who?: string): TemplateCard["source"] => {
+const buildSource = (danger?: string, who?: string): NonNullable<Card["from"]> => {
   const name = (who ?? "").trim().replace(/^[#.]/, "");
   return {
-    desc: TRUNC(name ? `🧙 .${name}` : "🧙 wezard", SOURCE_MAX),
-    desc_color: danger ? 2 : 0,
-  } as TemplateCard["source"];
+    label: TRUNC(name ? `🧙 .${name}` : "🧙 wezard", SOURCE_MAX),
+    tone: danger ? "alert" : "normal",
+  };
 };
 
 /** 卡片身份位上写谁: wizard 的全局名 (名册里的名字, 也是它唯一的地址); 名册还没
@@ -190,19 +198,12 @@ const summarizeUnknown = (i: Record<string, unknown>, cwd: string): string => {
 let QUOTE_MAX = 600;
 export const setCardQuoteMax = (n: number): void => { QUOTE_MAX = n; };
 const SAFE_QUOTE_MAX = 600;
-// 发送失败缩容重试: 正文主体如今在 sub_title_text (v2 布局), quote_area 仅存于
-// 历史路径 —— 两处都缩, 保住审批流比保住展示量重要。
-const shrinkQuote = (c: TemplateCard): TemplateCard => {
-  let out = c;
-  const q = (c as { quote_area?: { type: number; quote_text?: string } }).quote_area;
-  if (q?.quote_text && q.quote_text.length > SAFE_QUOTE_MAX) {
-    out = { ...out, quote_area: { ...q, quote_text: TRUNC(q.quote_text, SAFE_QUOTE_MAX) } } as TemplateCard;
-  }
-  const st = out.sub_title_text;
-  if (st && st.length > SAFE_QUOTE_MAX) {
-    out = { ...out, sub_title_text: TRUNC(st, SAFE_QUOTE_MAX) };
-  }
-  return out;
+// 发送失败缩容重试: 正文主体可能在 subtitle (企微 sub_title_text) 或 quote (企微 quote_area) ——
+// 两处都缩, 保住审批流比保住展示量重要。
+const shrinkQuote = (c: Card): Card => {
+  const q = c.quote && c.quote.text.length > SAFE_QUOTE_MAX ? { ...c.quote, text: TRUNC(c.quote.text, SAFE_QUOTE_MAX) } : c.quote;
+  const st = c.subtitle && c.subtitle.length > SAFE_QUOTE_MAX ? TRUNC(c.subtitle, SAFE_QUOTE_MAX) : c.subtitle;
+  return { ...c, ...(q ? { quote: q } : {}), ...(st ? { subtitle: st } : {}) };
 };
 const join = (...parts: string[]): string => parts.filter(Boolean).join("\n");
 
@@ -274,9 +275,9 @@ const commandOf = (toolName: string, toolInput: unknown): string => {
 
 const dirName = (cwd: string): string => cwd.replace(/^.*\//, "") || cwd;
 
-// quote_area 弃用后, jump_list 是卡上唯一的 PC 跳转位 (13 字上限)。
-const detailJumpList = (url?: string): TemplateCard["jump_list"] | undefined =>
-  url ? [{ type: 1, title: "🔍 完整命令 · 详情", url }] : undefined;
+// 引用区整块可点之外, links 是卡上唯一的 PC 跳转位 (企微 jump_list, 13 字上限)。
+const detailLinks = (url?: string): Card["links"] | undefined =>
+  url ? [{ label: "🔍 完整命令 · 详情", url }] : undefined;
 
 // Stable per-session animal emoji, matching list_claude_sessions, so the user
 // can tell which session a card belongs to when several un-mirrored sessions
@@ -330,54 +331,52 @@ const denyReasonText = (d: DenyReason): string | undefined => {
 const shortTool = (toolName: string): string =>
   TRUNC(toolName.replace(/^mcp__/, "").replace(/__/g, ":"), 16);
 
-const metaRows = (a: CardArgs): TemplateCard["horizontal_content_list"] => {
-  const rows: Array<{ keyname: string; value: string }> = [];
+const metaRows = (a: CardArgs): Card["facts"] => {
+  const rows: Array<{ label: string; value: string }> = [];
   // 为什么要人来点这一下 —— 优先级 危险 > 未白名单 > 必发卡说明。danger 命中时命令很
   // 可能本来就在白名单里, 再报"未放行"是误导; 反过来「屏面看不懂」「askRules 命中」
   // 都不是危险, 只进「审核」行 —— 「危险」行只写名单真命中的那类操作 (rm / DROP / 强推)。
   if (a.danger) {
-    rows.push({ keyname: "危险", value: TRUNC(`命中「${a.danger}」`, HMETA_VAL_MAX) });
+    rows.push({ label: "危险", value: TRUNC(`命中「${a.danger}」`, HMETA_VAL_MAX) });
   } else if (a.denyReason && denyReasonText(a.denyReason)) {
-    rows.push({ keyname: "审核", value: TRUNC(denyReasonText(a.denyReason)!, HMETA_VAL_MAX) });
+    rows.push({ label: "审核", value: TRUNC(denyReasonText(a.denyReason)!, HMETA_VAL_MAX) });
   } else if (a.singleNote) {
-    rows.push({ keyname: "审核", value: TRUNC(a.singleNote, HMETA_VAL_MAX) });
+    rows.push({ label: "审核", value: TRUNC(a.singleNote, HMETA_VAL_MAX) });
   }
-  return rows.length > 0 ? (rows as TemplateCard["horizontal_content_list"]) : undefined;
+  return rows.length > 0 ? rows : undefined;
 };
 
 // 命令主体 (引用区, 可点) + 元信息行, 各卡共用的中段。
-const bodyBlocks = (a: CardArgs, r: Rendered): Partial<TemplateCard> => {
+const bodyBlocks = (a: CardArgs, r: Rendered): Partial<Card> => {
   const rows = metaRows(a);
   return {
-    ...(r.body ? { quote_area: quoteArea(r.body, a.detailUrl) } : {}),
-    ...(rows ? { horizontal_content_list: rows } : {}),
+    ...(r.body ? { quote: quoteArea(r.body, a.detailUrl) } : {}),
+    ...(rows ? { facts: rows } : {}),
   };
 };
 
-// 引用区: 无标题 (省一行), 挂 type:1 + url 整块可点 → 详情页看全文 (PC 好用;
+// 引用区: 无标题 (省一行), 带 url 时整块可点 → 详情页看全文 (PC 好用;
 // 回环链接手机打不开是已知取舍, 手机走右上⋯展开)。
-const quoteArea = (text: string, url?: string): TemplateCard["quote_area"] =>
-  (url
-    ? { type: 1, url, quote_text: text }
-    : { type: 0, quote_text: text }) as TemplateCard["quote_area"];
+const quoteArea = (text: string, url?: string): NonNullable<Card["quote"]> => (url ? { text, url } : { text });
 
 // 必发卡 (危险名单 / askRules / `.claude/**` 守卫): 只有 ❌ / ✅ — 不给「N 分钟
 // 全过」「✅总是」的入口, 否则一次点击就把后续所有这类操作也放行了, 名单等于失效。
 // 判据是 forceSingle 而非 danger: 另两个来源的卡同样吃 handler 侧的 `!mustCard`
 // 短路, 只按 danger 收按钮的话它们会画出点了没反应、也不 sweep 同批的死按钮。
-const approveButtons = (a: CardArgs): TemplateCard["button_list"] =>
+// 按钮 tone 一律缺省 (= 企微 style 4): 4 个同级选项, 不该有谁被颜色强调 (见 windowLabel 的注释)。
+const approveButtons = (a: CardArgs): NonNullable<Card["buttons"]> =>
   a.danger || a.forceSingle
     ? [
-        { text: "❌", style: 4, key: encodeKey(a.reqId, "deny") },
-        { text: "✅ 确认执行", style: 4, key: encodeKey(a.reqId, "allow") },
+        { label: "❌", key: encodeKey(a.reqId, "deny") },
+        { label: "✅ 确认执行", key: encodeKey(a.reqId, "allow") },
       ]
     : [
-        { text: "❌", style: 4, key: encodeKey(a.reqId, "deny") },
-        { text: windowLabel(a.windowMinutes), style: 4, key: encodeKey(a.reqId, "allow_window") },
+        { label: "❌", key: encodeKey(a.reqId, "deny") },
+        { label: windowLabel(a.windowMinutes), key: encodeKey(a.reqId, "allow_window") },
         // 「总是」= 由本次调用生成一条 allowRules 并落盘, 对齐 Claude Code 原生
         // 弹窗的 Always allow。危险卡上没有这个入口 (与「⏱全过」同理)。
-        { text: "✅总是", style: 4, key: encodeKey(a.reqId, "allow_always") },
-        { text: "✅", style: 4, key: encodeKey(a.reqId, "allow") },
+        { label: "✅总是", key: encodeKey(a.reqId, "allow_always") },
+        { label: "✅", key: encodeKey(a.reqId, "allow") },
       ];
 
 // 正文放不下时的两条出路, 都挂在卡片自己身上 (不再额外发一条完整命令的文本消息):
@@ -398,24 +397,23 @@ const chunkText = (s: string, size: number): string[] => {
  *  什么), 不按长度区分 —— 短命令多一个菜单项无害。
  *  右上「⋯」→ 群里发全文 (哪端都能用); jump_list「🔍 完整命令·详情」→ 详情页
  *  (PC 端好用, 回环链接手机打不开是已知取舍)。 */
-const fullCmdMenu = (a: CardArgs): TemplateCard["action_menu"] | undefined =>
+const fullCmdMenu = (a: CardArgs): Card["menu"] | undefined =>
   commandOf(a.toolName, a.toolInput)
-    ? { desc: "更多", action_list: [{ text: "📄 展开完整命令", key: encodeFullCmdKey(a.reqId) }] }
+    ? { label: "更多", items: [{ label: "📄 展开完整命令", key: encodeFullCmdKey(a.reqId) }] }
     : undefined;
 
-const buildCard = (a: CardArgs): TemplateCard => {
+const buildCard = (a: CardArgs): Card => {
   const r = renderInput(a.toolName, a.toolInput, a.toolInputStr, a.cwd);
-  const jl = detailJumpList(a.detailUrl);
+  const links = detailLinks(a.detailUrl);
   const menu = fullCmdMenu(a);
   return {
-    card_type: "button_interaction",
-    source: buildSource(a.danger, a.sessionName),
-    main_title: { title: TRUNC(cardTitle(a, r), 26) },
+    id: a.reqId,
+    from: buildSource(a.danger, a.sessionName),
+    title: TRUNC(cardTitle(a, r), 26),
     ...bodyBlocks(a, r),
-    ...(menu ? { action_menu: menu } : {}),
-    ...(jl ? { jump_list: jl } : {}),
-    task_id: a.reqId,
-    button_list: approveButtons(a),
+    ...(menu ? { menu } : {}),
+    ...(links ? { links } : {}),
+    buttons: approveButtons(a),
   };
 };
 
@@ -439,75 +437,71 @@ const verbOf = (d: Decision, windowMinutes: number): string => {
 
 const emojiOf = (d: Decision): string => (d === "deny" ? "❌" : "✅");
 
-// allow_window 仍可点击以取消自动窗口；其余决策为最终态 noop。
+// allow_window 仍可点击以取消自动窗口 (非 inert)；其余决策为最终态 noop。
 const resolvedButton = (
   d: Decision,
   windowMinutes: number,
   reqId: string,
   chatKey: string,
-): { text: string; style: number; key: string } => {
+): CardButton => {
   if (d === "allow_window") {
     return {
-      text: `${verbOf(d, windowMinutes)} · 点击取消`,
-      style: 4,
+      label: `${verbOf(d, windowMinutes)} · 点击取消`,
       key: encodeCancelKey(chatKey),
     };
   }
   return {
-    text: `${emojiOf(d)} ${verbOf(d, windowMinutes)}`,
-    style: 4,
+    label: `${emojiOf(d)} ${verbOf(d, windowMinutes)}`,
     key: `noop:${reqId}`,
+    inert: true,
   };
 };
 
 const buildResolvedCard = (
   a: CardArgs & { decision: Decision; by: string },
-): TemplateCard => {
+): Card => {
   const r = renderInput(a.toolName, a.toolInput, a.toolInputStr, a.cwd);
-  const jl = detailJumpList(a.detailUrl);
+  const links = detailLinks(a.detailUrl);
   // 已决卡同样保留「看全文」入口 —— 回头想确认"我刚才批的到底是什么"是常态,
   // 而 detail 记录留存 24h, 点了照样能展开。
   const menu = fullCmdMenu(a);
   return {
-    card_type: "button_interaction",
-    source: buildSource(a.danger, a.sessionName),
-    main_title: { title: TRUNC(cardTitle(a, r), 26) },
+    id: a.reqId,
+    from: buildSource(a.danger, a.sessionName),
+    title: TRUNC(cardTitle(a, r), 26),
     ...bodyBlocks(a, r),
-    ...(menu ? { action_menu: menu } : {}),
-    ...(jl ? { jump_list: jl } : {}),
-    task_id: a.reqId,
-    button_list: [resolvedButton(a.decision, a.windowMinutes, a.reqId, a.chatKey ?? "")],
+    ...(menu ? { menu } : {}),
+    ...(links ? { links } : {}),
+    buttons: [resolvedButton(a.decision, a.windowMinutes, a.reqId, a.chatKey ?? "")],
   };
 };
 
-const buildCancelledCard = (a: CardArgs): TemplateCard => {
+const buildCancelledCard = (a: CardArgs): Card => {
   const r = renderInput(a.toolName, a.toolInput, a.toolInputStr, a.cwd);
-  const jl = detailJumpList(a.detailUrl);
+  const links = detailLinks(a.detailUrl);
   return {
-    card_type: "button_interaction",
-    source: buildSource(a.danger, a.sessionName),
-    main_title: { title: TRUNC(cardTitle(a, r), 26) },
+    id: a.reqId,
+    from: buildSource(a.danger, a.sessionName),
+    title: TRUNC(cardTitle(a, r), 26),
     ...bodyBlocks(a, r),
-    ...(jl ? { jump_list: jl } : {}),
-    task_id: a.reqId,
-    button_list: [
-      { text: "已取消自动通过", style: 4, key: `noop:cancelled:${a.reqId}` },
+    ...(links ? { links } : {}),
+    buttons: [
+      { label: "已取消自动通过", key: `noop:cancelled:${a.reqId}`, inert: true },
     ],
   };
 };
 
 // 已 resolved 的卡再次被点击 — 仅作视觉反馈, 不改变任何状态。
-const buildAlreadyResolvedCard = (a: CardArgs): TemplateCard => {
+const buildAlreadyResolvedCard = (a: CardArgs): Card => {
   const r = renderInput(a.toolName, a.toolInput, a.toolInputStr, a.cwd);
-  const jl = detailJumpList(a.detailUrl);
+  const links = detailLinks(a.detailUrl);
   return {
-    card_type: "button_interaction",
-    source: buildSource(a.danger, a.sessionName),
-    main_title: { title: TRUNC(cardTitle(a, r), 26) },
+    id: a.reqId,
+    from: buildSource(a.danger, a.sessionName),
+    title: TRUNC(cardTitle(a, r), 26),
     ...bodyBlocks(a, r),
-    ...(jl ? { jump_list: jl } : {}),
-    task_id: a.reqId,
-    button_list: [{ text: "已经放行", style: 4, key: `noop:${a.reqId}` }],
+    ...(links ? { links } : {}),
+    buttons: [{ label: "已经放行", key: `noop:${a.reqId}`, inert: true }],
   };
 };
 
@@ -533,6 +527,8 @@ interface ActiveBatch {
   approver: string;
   /** Destination captured when the request arrived, not when a batch flushes. */
   chatId: string;
+  /** 同一个目的地的 room id (CardPort 的地址); chatId 只留作合流键。 */
+  room: string;
   windowMinutes: number;
   /** 危险名单规则名。危险请求永远是单成员批次 (不注册进 activeBatches,
    *  没人能 join), 只为复用 flushBatch 的发卡/失败路径。 */
@@ -583,63 +579,55 @@ const renderBatchBody = (batch: ActiveBatch): string => {
 // 批量卡的标题/中段与单卡同构 (身份位 + 工具×N / 成员列表进引用区)。
 const batchTitle = (batch: ActiveBatch): string =>
   `${batch.sessionName || batch.sessionId.slice(-8)} · ${shortTool(batch.toolName)} ×${batch.members.length}`;
-const batchBlocks = (batch: ActiveBatch): Partial<TemplateCard> => {
-  const rows: Array<{ keyname: string; value: string }> = [];
-  if (batch.danger) rows.push({ keyname: "危险", value: TRUNC(`命中「${batch.danger}」`, HMETA_VAL_MAX) });
-  return {
-    quote_area: quoteArea(renderBatchBody(batch)),
-    ...(rows.length > 0 ? { horizontal_content_list: rows as TemplateCard["horizontal_content_list"] } : {}),
-  };
-};
+const batchBlocks = (batch: ActiveBatch): Partial<Card> => ({
+  quote: quoteArea(renderBatchBody(batch)),
+  ...(batch.danger ? { facts: [{ label: "危险", value: TRUNC(`命中「${batch.danger}」`, HMETA_VAL_MAX) }] } : {}),
+});
 
-const buildBatchCard = (batch: ActiveBatch): TemplateCard => ({
-  card_type: "button_interaction",
-  source: buildSource(batch.danger, batch.sessionName),
-  main_title: { title: batchTitle(batch) },
+const buildBatchCard = (batch: ActiveBatch): Card => ({
+  id: batch.batchId,
+  from: buildSource(batch.danger, batch.sessionName),
+  title: batchTitle(batch),
   ...batchBlocks(batch),
-  task_id: batch.batchId,
-  button_list: [
-    { text: "❌", style: 4, key: encodeBatchKey(batch.batchId, "deny") },
-    { text: windowLabel(batch.windowMinutes), style: 4, key: encodeBatchKey(batch.batchId, "allow_window") },
+  buttons: [
+    { label: "❌", key: encodeBatchKey(batch.batchId, "deny") },
+    { label: windowLabel(batch.windowMinutes), key: encodeBatchKey(batch.batchId, "allow_window") },
     // 批量卡同样给「总是」: 合流的成员是同一个工具的 N 次调用, 逐个点「总是」与
     // 点一次的结果相同(每位成员各自走一遍规则生成, 已被现有规则覆盖的不重复加)。
-    { text: "✅总是", style: 4, key: encodeBatchKey(batch.batchId, "allow_always") },
-    { text: `✅ ×${batch.members.length}`, style: 4, key: encodeBatchKey(batch.batchId, "allow") },
+    { label: "✅总是", key: encodeBatchKey(batch.batchId, "allow_always") },
+    { label: `✅ ×${batch.members.length}`, key: encodeBatchKey(batch.batchId, "allow") },
   ],
 });
 
 const buildBatchResolvedCard = (
   batch: ActiveBatch,
   decision: Decision,
-): TemplateCard => {
-  const button = decision === "allow_window"
+): Card => {
+  const button: CardButton = decision === "allow_window"
     ? {
-        text: `${verbOf(decision, batch.windowMinutes)} · 点击取消`,
-        style: 4,
+        label: `${verbOf(decision, batch.windowMinutes)} · 点击取消`,
         key: encodeCancelKey(batch.approver),
       }
     : {
-        text: `${emojiOf(decision)} ${verbOf(decision, batch.windowMinutes)} ×${batch.members.length}`,
-        style: 4,
+        label: `${emojiOf(decision)} ${verbOf(decision, batch.windowMinutes)} ×${batch.members.length}`,
         key: encodeBatchNoopKey(batch.batchId),
+        inert: true,
       };
   return {
-    card_type: "button_interaction",
-    source: buildSource(batch.danger, batch.sessionName),
-    main_title: { title: batchTitle(batch) },
+    id: batch.batchId,
+    from: buildSource(batch.danger, batch.sessionName),
+    title: batchTitle(batch),
     ...batchBlocks(batch),
-    task_id: batch.batchId,
-    button_list: [button],
+    buttons: [button],
   };
 };
 
-const buildBatchAlreadyResolvedCard = (batch: ActiveBatch): TemplateCard => ({
-  card_type: "button_interaction",
-  source: buildSource(batch.danger, batch.sessionName),
-  main_title: { title: batchTitle(batch) },
+const buildBatchAlreadyResolvedCard = (batch: ActiveBatch): Card => ({
+  id: batch.batchId,
+  from: buildSource(batch.danger, batch.sessionName),
+  title: batchTitle(batch),
   ...batchBlocks(batch),
-  task_id: batch.batchId,
-  button_list: [{ text: "已经放行", style: 4, key: encodeBatchNoopKey(batch.batchId) }],
+  buttons: [{ label: "已经放行", key: encodeBatchNoopKey(batch.batchId), inert: true }],
 });
 
 const encodeKey = (reqId: string, decision: Decision): string => `${reqId}|${decision}`;
@@ -741,8 +729,9 @@ const ASKQ_SUB_MAX = 480;
 const ASKQ_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const askqLabel = (idx: number): string => ASKQ_LETTERS[idx] ?? String(idx + 1);
 
-// vote_interaction 只支持 card_type/source/main_title/checkbox/submit_button/task_id,
-// sub_title_text/quote_area 等会被静默吞掉 → 题目和选项必须走前置 markdown 消息。
+// 企微的 vote_interaction 只支持 source/main_title/checkbox/submit_button/task_id, 子标题 / 引用会被静默吞掉
+// → 题目和选项必须走前置 markdown 消息: 这条由适配器从 Card.body + 选项 short/hint 拼出 (cardPrelude)。
+// buildAskqMarkdown 留作「前置消息长什么样」的金标准 (tests/transport-wecom.test.ts 逐字比对), 发卡不再用它。
 export const buildAskqMarkdown = (q: AskqQuestion, prefix = ""): string => {
   const title = q.question || q.header || "请选择";
   const head = `**🤔 ${prefix}${title}**`;
@@ -753,29 +742,29 @@ export const buildAskqMarkdown = (q: AskqQuestion, prefix = ""): string => {
   return [head, "", ...opts].join("\n");
 };
 
-export const buildAskqCard = (reqId: string, q: AskqQuestion, approver?: string): TemplateCard => {
-  return {
-    card_type: "vote_interaction",
-    source: buildSource(undefined, cardName(approver)),
-    main_title: { title: TRUNC(`🤔 ${emojiFor(approver)}${q.header || "请选择"}`, ASKQ_TITLE_MAX) },
-    task_id: reqId,
-    checkbox: {
-      question_key: "q",
-      mode: q.multiSelect ? 1 : 0,
-      // 完整文案在前置 markdown 消息里以 ABCD 编号呈现,这里只显示编号,
-      // 避免长 label 被卡片选项栏截断成无意义前缀。
-      option_list: [
-        ...q.options.map((_, idx) => ({
-          id: String(idx),
-          text: askqLabel(idx),
-        })),
-        { id: ASKQ_CHAT_OPTION_ID, text: "💬 聊聊这个" },
-        { id: ASKQ_CLI_OPTION_ID, text: "🖥️ 去 CLI 中处理" },
-      ],
-    },
-    submit_button: { text: "提交", key: encodeAskqKey(reqId) },
-  } as TemplateCard;
-};
+/** askq 选择卡。body = 题面 (多题带 `(i/n) ` 前缀; 发卡处再给它挂 tag 头); 选项 short = 字母编号、label = 完整文案、hint = description:
+ *  完整文案在前置 markdown 里以 ABCD 编号呈现, 卡上只显示编号, 避免长 label 被选项栏截断成无意义前缀。 */
+export const buildAskqCard = (reqId: string, q: AskqQuestion, approver?: string, prefix = ""): Card => ({
+  id: reqId,
+  from: buildSource(undefined, cardName(approver)),
+  title: TRUNC(`🤔 ${emojiFor(approver)}${q.header || "请选择"}`, ASKQ_TITLE_MAX),
+  body: `**🤔 ${prefix}${q.question || q.header || "请选择"}**`,
+  choice: {
+    name: "q",
+    multi: q.multiSelect,
+    options: [
+      ...q.options.map((o, idx) => ({
+        id: String(idx),
+        short: askqLabel(idx),
+        label: o.label,
+        ...(o.description ? { hint: o.description } : {}),
+      })),
+      { id: ASKQ_CHAT_OPTION_ID, label: "💬 聊聊这个", exclusive: true },
+      { id: ASKQ_CLI_OPTION_ID, label: "🖥️ 去 CLI 中处理", exclusive: true },
+    ],
+    submit: { key: encodeAskqKey(reqId), label: "提交" },
+  },
+});
 
 type AskqOutcome = { kind: "picked"; picked: number[] } | { kind: "cli" } | { kind: "chat" } | { kind: "empty" };
 
@@ -786,7 +775,7 @@ const buildAskqResolvedCard = (
   q: AskqQuestion,
   outcome: AskqOutcome,
   approver?: string,
-): TemplateCard => {
+): Card => {
   const summary = outcome.kind === "cli"
     ? "🖥️ 已转 CLI 中处理"
     : outcome.kind === "chat"
@@ -795,14 +784,21 @@ const buildAskqResolvedCard = (
         ? "⚠️ 未选择"
         : `✅ ${outcome.picked.map((i) => q.options[i]?.label ?? `#${i}`).join(", ")}`;
   return {
-    card_type: "button_interaction",
-    source: buildSource(undefined, cardName(approver)),
-    main_title: { title: TRUNC(`🤔 ${emojiFor(approver)}${q.header || "已回答"}`, ASKQ_TITLE_MAX) },
-    sub_title_text: TRUNC(q.question, ASKQ_SUB_MAX),
-    task_id: reqId,
-    button_list: [{ text: TRUNC(summary, 30), style: 4, key: encodeAskqNoopKey(reqId) }],
+    id: reqId,
+    from: buildSource(undefined, cardName(approver)),
+    title: TRUNC(`🤔 ${emojiFor(approver)}${q.header || "已回答"}`, ASKQ_TITLE_MAX),
+    subtitle: TRUNC(q.question, ASKQ_SUB_MAX),
+    buttons: [{ label: TRUNC(summary, 30), key: encodeAskqNoopKey(reqId), inert: true }],
   };
 };
+
+// 死卡点击 (超时 / 本地先答已作废 / daemon 重启丢 pending): 没有题目可重画, 只有一张最小终态卡 (没有身份位)。
+const buildAskqStaleCard = (reqId: string, cbId: string): Card => ({
+  id: cbId || reqId,
+  title: "🤔 问题卡已失效",
+  subtitle: "该卡已超时或已在别处处理，请以最新上下文为准。",
+  buttons: [{ label: "⌛ 已失效", key: encodeAskqNoopKey(reqId), inert: true }],
+});
 
 // ── ExitPlanMode 计划审批卡分支 ────────────────────────────────────────
 // plan mode 的 ExitPlanMode 是个交互模态(同意/继续改),TUI 里弹 1/2/3 picker,
@@ -841,31 +837,32 @@ interface ConfirmContent { who: string; title: string; body: string }
 // 事件回调里重画已决卡要用原文; 卡决了 (或超时) 就删。
 const confirmCards = new Map<string, ConfirmContent>();
 
-const buildConfirmCard = (reqId: string, c: ConfirmContent, done?: ConfirmAction | "stale"): TemplateCard => ({
-  card_type: "button_interaction",
-  source: buildSource(undefined, c.who),
-  main_title: { title: TRUNC(`⚙️ ${c.title}`, 38) },
-  quote_area: quoteArea(TRUNC(c.body, SAFE_QUOTE_MAX)),
-  task_id: reqId,
-  button_list: done
-    ? [{ text: done === "yes" ? "✅ 已确认写入" : done === "no" ? "❌ 已拒绝" : "⌛ 已失效", style: 4, key: `${CONFIRM_NOOP_PREFIX}${reqId}` }]
+const buildConfirmCard = (reqId: string, c: ConfirmContent, done?: ConfirmAction | "stale"): Card => ({
+  id: reqId,
+  from: buildSource(undefined, c.who),
+  title: TRUNC(`⚙️ ${c.title}`, 38),
+  quote: quoteArea(TRUNC(c.body, SAFE_QUOTE_MAX)),
+  buttons: done
+    ? [{ label: done === "yes" ? "✅ 已确认写入" : done === "no" ? "❌ 已拒绝" : "⌛ 已失效", key: `${CONFIRM_NOOP_PREFIX}${reqId}`, inert: true }]
     : [
-        { text: "❌ 不改", style: 4, key: encodeConfirmKey(reqId, "no") },
-        { text: "✅ 确认写入", style: 4, key: encodeConfirmKey(reqId, "yes") },
+        { label: "❌ 不改", key: encodeConfirmKey(reqId, "no") },
+        { label: "✅ 确认写入", key: encodeConfirmKey(reqId, "yes") },
       ],
-} as TemplateCard);
+});
 
 /** 往 `principal` 的当前频道推一张确认卡; 卡发出后返回, `decided` 是人的决定 (超时 = false)。
  *  包一层对象是因为 promise 会被 await 摊平。发不出去就抛 —— 没人看得见的卡不该被当成「人拒绝了」。 */
-export const requestConfirm = async ({ client, principal, who, title, body, timeoutMs }: {
-  client: WSClient; principal: string; who: string; title: string; body: string; timeoutMs: number;
+export const requestConfirm = async ({ client, cards: port, cfg, principal, who, title, body, timeoutMs }: {
+  /** 过渡期入口 (包成企微 Transport); 接线后传 cards。 */
+  client?: WSClient; cards?: CardPort; cfg?: Config; principal: string; who: string; title: string; body: string; timeoutMs: number;
 }): Promise<{ decided: Promise<boolean> }> => {
-  if (!canReach(client, principal)) throw new Error("ws_disconnected");
+  const cards = resolveCardPort({ cards: port, client, cfg });
+  if (!canReach(cards, principal)) throw new Error("ws_disconnected");
   const { reqId, promise } = createPending({ meta: { kind: "generic", createdAt: Date.now(), chatKey: principal }, timeoutMs });
   const c = { who, title, body };
   confirmCards.set(reqId, c);
   try {
-    await client.sendMessage(targetChatId(principal), { msgtype: "template_card", template_card: buildConfirmCard(reqId, c) });
+    await deliver(cards, principal, buildConfirmCard(reqId, c));
   } catch (e) {
     resolvePending(reqId, "deny");
     confirmCards.delete(reqId);
@@ -947,22 +944,24 @@ const buildPlanMarkdown = (plan: string): string => {
   return `**📋 计划待审批**\n\n${body}`;
 };
 
-const buildPlanCard = (reqId: string, cwd: string, approver: string, hasPlan: boolean): TemplateCard => {
+/** 计划审批卡。有计划正文 → body (发卡处挂 tag 头, 企微把它当前置 markdown 先发); 没有 → 提示「完整计划见 CLI」。 */
+const buildPlanCard = (reqId: string, cwd: string, approver: string, plan?: string): Card => {
   const tag = emojiFor(approver);
   const dir = dirName(cwd);
   return {
-    card_type: "button_interaction",
-    source: buildSource(undefined, cardName(approver)),
-    main_title: { title: TRUNC(`📋 计划审批 · ${tag}${dir}/`, PLAN_TITLE_MAX + 12) },
-    sub_title_text: hasPlan
+    id: reqId,
+    from: buildSource(undefined, cardName(approver)),
+    title: TRUNC(`📋 计划审批 · ${tag}${dir}/`, PLAN_TITLE_MAX + 12),
+    subtitle: plan
       ? "审阅上方计划后选择:同意开始执行,或让 Agent 继续完善。"
       : "完整计划见 CLI。选择:同意开始执行,或继续完善。",
-    task_id: reqId,
-    button_list: [
-      { text: "✏️ 继续改", style: 4, key: encodePlanKey(reqId, "revise") },
-      { text: "✅ 同意", style: 3, key: encodePlanKey(reqId, "approve") },
+    ...(plan ? { body: buildPlanMarkdown(plan) } : {}),
+    buttons: [
+      { label: "✏️ 继续改", key: encodePlanKey(reqId, "revise") },
+      // 「✅ 同意」沿用今天的 style 3 (danger 色)。
+      { label: "✅ 同意", key: encodePlanKey(reqId, "approve"), tone: "danger" },
     ],
-  } as TemplateCard;
+  };
 };
 
 const buildPlanResolvedCard = (
@@ -970,28 +969,38 @@ const buildPlanResolvedCard = (
   action: PlanAction,
   cwd: string,
   approver?: string,
-): TemplateCard => {
+): Card => {
   const dir = dirName(cwd);
   const summary = action === "approve" ? "✅ 已同意 · 开始执行" : "✏️ 继续完善计划";
   return {
-    card_type: "button_interaction",
-    source: buildSource(undefined, cardName(approver)),
-    main_title: { title: TRUNC(`📋 计划 · ${emojiFor(approver)}${dir}/`, PLAN_TITLE_MAX + 12) },
-    task_id: reqId,
-    button_list: [{ text: summary, style: 4, key: encodePlanNoopKey(reqId) }],
+    id: reqId,
+    from: buildSource(undefined, cardName(approver)),
+    title: TRUNC(`📋 计划 · ${emojiFor(approver)}${dir}/`, PLAN_TITLE_MAX + 12),
+    buttons: [{ label: summary, key: encodePlanNoopKey(reqId), inert: true }],
   };
 };
+
+/** 前置 markdown 要带 wizard 的 tag 头 (同一 chat 并行多个会话时看得出归属): 头挂在 body 最前, 企微适配器把整段 body 先发。 */
+const withBodyHeader = (c: Card, chatKey: string): Card => (c.body ? { ...c, body: withTagHeader(chatKey, c.body) } : c);
+
+/** 发卡; 失败 (含企微回执帧被拒) 一律抛 Error, 与改前直接 client.sendMessage 抛出同形。
+ *  reason 里适配器带的 `errcode=N ` 前缀留在 Error.message 里 (限频判定靠它), 给人看的文案由 failText 剥掉。 */
+const deliver = async (cards: CardPort, key: string, card: Card): Promise<void> => {
+  const r = await cards.sendCard(roomOf(key), card);
+  if (!r.ok) throw new Error(r.reason ?? "send_failed");
+};
+const failText = (message: string): string => message.replace(/^errcode=\S+\s*/u, "") || message;
 
 interface PlanHandleArgs {
   cfg: Config;
   log: Logger;
-  client: WSClient;
+  cards: CardPort;
   body: ApproveReq;
   getMirrorTarget?: (sessionId: string) => string | undefined;
   flushBeforeCard?: (sessionId: string, expect?: { toolName: string; toolInput: unknown }) => Promise<void>;
 }
 
-const handleExitPlanMode = async ({ cfg, log, client, body, getMirrorTarget, flushBeforeCard }: PlanHandleArgs): Promise<ApproveResp> => {
+const handleExitPlanMode = async ({ cfg, log, cards, body, getMirrorTarget, flushBeforeCard }: PlanHandleArgs): Promise<ApproveResp> => {
   // 此分支只服务 Claude 家族 (hook 即时触发, tool_input.plan 带正文)。
   // codebuddy 的 ExitPlanMode 不过 hook → 见 runMirrorPlanFlow。
   const plan = parsePlanInput(body.tool_input);
@@ -999,7 +1008,7 @@ const handleExitPlanMode = async ({ cfg, log, client, body, getMirrorTarget, flu
 
   const approver = resolveApprover(cfg, body.session_id, getMirrorTarget);
   if (!approver) return { decision: "ask", reason: "no_approver" };
-  if (!canReach(client, approver)) return { decision: "ask", reason: "ws_disconnected" };
+  if (!canReach(cards, approver)) return { decision: "ask", reason: "ws_disconnected" };
 
   const longPollMs = cfg.approval.longPollSec * 1000;
   const { reqId, promise } = createPending({
@@ -1020,26 +1029,13 @@ const handleExitPlanMode = async ({ cfg, log, client, body, getMirrorTarget, flu
   });
 
   try {
-    const target = targetChatId(approver);
     // 发卡前先把 mirror 那条管道里同 turn 的"思考过程"text 推到 WeCom — 否则
     // hook 直发的卡片可能赛过 mirror 的 250ms/3s 防抖, 用户看到先卡片后解释。
     try { await flushBeforeCard?.(body.session_id, { toolName: "ExitPlanMode", toolInput: body.tool_input }); } catch (e) {
       log.warn({ err: (e as Error).message }, "plan flushBeforeCard failed; sending card anyway");
     }
-    if (plan) {
-      try {
-        await client.sendMessage(target, {
-          msgtype: "markdown",
-          markdown: { content: withTagHeader(approver, buildPlanMarkdown(plan)) },
-        });
-      } catch (e) {
-        log.warn({ err: (e as Error).message }, "plan markdown prelude send failed");
-      }
-    }
-    await client.sendMessage(target, {
-      msgtype: "template_card",
-      template_card: buildPlanCard(reqId, body.cwd ?? "", approver, true),
-    });
+    // 计划正文 = Card.body: 企微适配器把它当前置 markdown 先发 (失败不阻断发卡, 同改前)。
+    await deliver(cards, approver, withBodyHeader(buildPlanCard(reqId, body.cwd ?? "", approver, plan), approver));
     log.info({ reqId, approver }, "plan card sent");
   } catch (e) {
     log.error({ err: (e as Error).message }, "plan send failed");
@@ -1074,7 +1070,7 @@ const handleExitPlanMode = async ({ cfg, log, client, body, getMirrorTarget, flu
 interface AskqHandleArgs {
   cfg: Config;
   log: Logger;
-  client: WSClient;
+  cards: CardPort;
   body: ApproveReq;
   getMirrorTarget?: (sessionId: string) => string | undefined;
   flushBeforeCard?: (sessionId: string, expect?: { toolName: string; toolInput: unknown }) => Promise<void>;
@@ -1197,7 +1193,9 @@ export const buildAskqChatDriveActions = (q: AskqQuestion): AskqDriveAction[] =>
 interface MirrorAskqFlowArgs {
   cfg: Config;
   log: Logger;
-  client: WSClient;
+  /** 过渡期入口 (包成企微 Transport); 接线后传 cards。 */
+  client?: WSClient;
+  cards?: CardPort;
   sessionId: string;
   /** mirror 附件的 target (可带 #tag) — 卡片/前奏都发到这一聊天。 */
   chatKey: string;
@@ -1209,22 +1207,18 @@ interface MirrorAskqFlowArgs {
   drive: (acts: AskqDriveAction[]) => Promise<{ ok: boolean; reason?: string }>;
 }
 
-export const runMirrorAskqFlow = async ({ cfg, log, client, sessionId, chatKey, toolInput, voteTimeoutMs, callId, drive }: MirrorAskqFlowArgs): Promise<void> => {
+export const runMirrorAskqFlow = async ({ cfg, log, client, cards: port, sessionId, chatKey, toolInput, voteTimeoutMs, callId, drive }: MirrorAskqFlowArgs): Promise<void> => {
   const questions = parseAskqInput(toolInput);
   if (!questions || questions.length === 0) return;
   if (questions.some((q) => q.options.length === 0)) return;
-  if (!canReach(client, chatKey)) return;
+  const cards = resolveCardPort({ cards: port, client, cfg, log });
+  if (!canReach(cards, chatKey)) return;
 
-  const target = targetChatId(chatKey);
   const total = questions.length;
   const answers: string[] = [];
   const picks: number[][] = [];
   const flowStart = Date.now();
-  const note = async (content: string): Promise<void> => {
-    try {
-      await client.sendMessage(target, { msgtype: "markdown", markdown: { content: withTagHeader(chatKey, content) } });
-    } catch { /* best-effort */ }
-  };
+  const note = (content: string): Promise<void> => say(cards, chatKey, content);
 
   for (let i = 0; i < total; i++) {
     const q = questions[i]!;
@@ -1253,18 +1247,8 @@ export const runMirrorAskqFlow = async ({ cfg, log, client, sessionId, chatKey, 
 
     const prefix = total > 1 ? `(${i + 1}/${total}) ` : "";
     try {
-      try {
-        await client.sendMessage(target, {
-          msgtype: "markdown",
-          markdown: { content: withTagHeader(chatKey, buildAskqMarkdown(q, prefix)) },
-        });
-      } catch (e) {
-        log.warn({ err: (e as Error).message }, "mirror askq markdown prelude send failed");
-      }
-      await client.sendMessage(target, {
-        msgtype: "template_card",
-        template_card: buildAskqCard(reqId, q, chatKey),
-      });
+      // 题面 + ABCD 选项 = 前置 markdown (企微 vote 卡吞掉正文字段), 由适配器随卡先发。
+      await deliver(cards, chatKey, withBodyHeader(buildAskqCard(reqId, q, chatKey, prefix), chatKey));
       log.info({ reqId, chatKey, idx: i, total }, "mirror askq card sent");
     } catch (e) {
       log.error({ err: (e as Error).message }, "mirror askq send failed");
@@ -1374,7 +1358,8 @@ export const mootMirrorPlan = (sessionId: string): void => {
 interface MirrorPlanFlowArgs {
   cfg: Config;
   log: Logger;
-  client: WSClient;
+  client?: WSClient;
+  cards?: CardPort;
   sessionId: string;
   /** mirror 附件的 target (可带 #tag) — 卡片/前奏都发到这一聊天。 */
   chatKey: string;
@@ -1386,14 +1371,10 @@ interface MirrorPlanFlowArgs {
   sendKey: (key: "Enter" | "Escape") => Promise<{ ok: boolean; reason?: string }>;
 }
 
-export const runMirrorPlanFlow = async ({ cfg, log, client, sessionId, chatKey, cwd, jsonlPath, voteTimeoutMs, sendKey }: MirrorPlanFlowArgs): Promise<void> => {
-  if (!canReach(client, chatKey)) return;
-  const target = targetChatId(chatKey);
-  const note = async (content: string): Promise<void> => {
-    try {
-      await client.sendMessage(target, { msgtype: "markdown", markdown: { content: withTagHeader(chatKey, content) } });
-    } catch { /* best-effort */ }
-  };
+export const runMirrorPlanFlow = async ({ cfg, log, client, cards: port, sessionId, chatKey, cwd, jsonlPath, voteTimeoutMs, sendKey }: MirrorPlanFlowArgs): Promise<void> => {
+  const cards = resolveCardPort({ cards: port, client, cfg, log });
+  if (!canReach(cards, chatKey)) return;
+  const note = (content: string): Promise<void> => say(cards, chatKey, content);
 
   const plan = resolvePlanText(undefined, jsonlPath);
   if (!plan) log.warn({ sessionId }, "mirror plan: plan text not found — card without prelude");
@@ -1413,20 +1394,7 @@ export const runMirrorPlanFlow = async ({ cfg, log, client, sessionId, chatKey, 
   mirrorPlanSlots.set(sessionId, { reqId, at: Date.now() });
 
   try {
-    if (plan) {
-      try {
-        await client.sendMessage(target, {
-          msgtype: "markdown",
-          markdown: { content: withTagHeader(chatKey, buildPlanMarkdown(plan)) },
-        });
-      } catch (e) {
-        log.warn({ err: (e as Error).message }, "mirror plan markdown prelude send failed");
-      }
-    }
-    await client.sendMessage(target, {
-      msgtype: "template_card",
-      template_card: buildPlanCard(reqId, cwd, chatKey, Boolean(plan)),
-    });
+    await deliver(cards, chatKey, withBodyHeader(buildPlanCard(reqId, cwd, chatKey, plan || undefined), chatKey));
     log.info({ reqId, chatKey }, "mirror plan card sent");
   } catch (e) {
     log.error({ err: (e as Error).message }, "mirror plan send failed");
@@ -1499,7 +1467,8 @@ export const mootMirrorPicker = (sessionId: string): void => {
 // 既不再有新卡、也没被放行。切换那一刻收掉它们: 与 allow_window 的 sweep 同款 (卡本体
 // 没有可用的 frame 去改, 发一条回执说明), 不同的是 danger 卡也在范围内 —— skip_all 本就压过它。
 // 排除项照旧: 学徒会话、codex 原生提权 / 外部接待的卡 (meta.hardCard)。
-export const releaseForSkipAll = async ({ client, log }: { client: WSClient; log: Logger }): Promise<number> => {
+export const releaseForSkipAll = async ({ client, cards: port, cfg, log }: { client?: WSClient; cards?: CardPort; cfg?: Config; log: Logger }): Promise<number> => {
+  const cards = resolveCardPort({ cards: port, client, cfg, log });
   const pickers = new Set([...mirrorPickerSlots.values()].flatMap((s) => (s.reqId ? [s.reqId] : [])));
   const hits = listPending().filter(({ reqId, meta }) =>
     (meta.kind === "approval" ? !meta.hardCard : pickers.has(reqId)) && !apprenticeSession(meta.sessionId ?? ""));
@@ -1511,15 +1480,9 @@ export const releaseForSkipAll = async ({ client, log }: { client: WSClient; log
     return key ? acc.set(key, [...(acc.get(key) ?? []), meta.toolName ?? "?"]) : acc;
   }, new Map<string, string[]>());
   await Promise.all([...byChat].map(async ([chatKey, tools]) => {
-    if (!canReach(client, chatKey)) return;
-    try {
-      await client.sendMessage(targetChatId(chatKey), {
-        msgtype: "markdown",
-        markdown: { content: withTagHeader(chatKey, `⚡ 审批已切到 skip_all, 放行挂起的 ${tools.length} 个请求：${tools.join(" / ")}（卡上的按钮不用再点）`) },
-      });
-    } catch (e) {
-      log.warn({ err: (e as Error).message }, "skip_all release notice failed");
-    }
+    if (!canReach(cards, chatKey)) return;
+    const r = await cards.send(roomOf(chatKey), { md: withTagHeader(chatKey, `⚡ 审批已切到 skip_all, 放行挂起的 ${tools.length} 个请求：${tools.join(" / ")}（卡上的按钮不用再点）`) });
+    if (!r.ok) log.warn({ err: r.reason }, "skip_all release notice failed");
   }));
   return hits.length;
 };
@@ -1546,7 +1509,8 @@ export type PickerPress = "yes" | "yes_session" | "no";
 
 interface MirrorPickerFlowArgs {
   log: Logger;
-  client: WSClient;
+  client?: WSClient;
+  cards?: CardPort;
   cfg: Config;
   sessionId: string;
   /** mirror 附件的 target (可带 #tag) — 卡片/回执都发到这一聊天。 */
@@ -1568,15 +1532,11 @@ interface MirrorPickerFlowArgs {
 
 /** 返回「卡是否真的发出去了」— false (WS 断 / 发送失败) 时调用方应允许对同屏重试。 */
 export const runMirrorPickerFlow = async (
-  { log, client, cfg, sessionId, chatKey, cwd, jsonlPath, toolName, toolInput, agent, danger, singleNote, voteTimeoutMs, press }: MirrorPickerFlowArgs,
+  { log, client, cards: port, cfg, sessionId, chatKey, cwd, jsonlPath, toolName, toolInput, agent, danger, singleNote, voteTimeoutMs, press }: MirrorPickerFlowArgs,
 ): Promise<boolean> => {
-  if (!canReach(client, chatKey)) return false;
-  const target = targetChatId(chatKey);
-  const note = async (content: string): Promise<void> => {
-    try {
-      await client.sendMessage(target, { msgtype: "markdown", markdown: { content: withTagHeader(chatKey, content) } });
-    } catch { /* best-effort */ }
-  };
+  const cards = resolveCardPort({ cards: port, client, cfg, log });
+  if (!canReach(cards, chatKey)) return false;
+  const note = (content: string): Promise<void> => say(cards, chatKey, content);
 
   const tail = agent ? `子代理 ${agent} 的原生权限确认` : "CLI 原生权限确认";
   const sessionName = cardName(chatKey, jsonlPath, sessionId);
@@ -1600,24 +1560,21 @@ export const runMirrorPickerFlow = async (
   mirrorPickerSlots.set(sessionId, { reqId, at: Date.now() });
 
   try {
-    await client.sendMessage(target, {
-      msgtype: "template_card",
-      template_card: buildCard({
-        reqId,
-        toolName,
-        toolInput,
-        toolInputStr: "",
-        cwd,
-        sessionShort: sessionId.slice(-8),
-        sessionId,
-        chatKey,
-        windowMinutes: cfg.approval.windowMinutes,
-        danger,
-        singleNote,
-        forceSingle: Boolean(danger || singleNote),
-        sessionName,
-      }),
-    });
+    await deliver(cards, chatKey, buildCard({
+      reqId,
+      toolName,
+      toolInput,
+      toolInputStr: "",
+      cwd,
+      sessionShort: sessionId.slice(-8),
+      sessionId,
+      chatKey,
+      windowMinutes: cfg.approval.windowMinutes,
+      danger,
+      singleNote,
+      forceSingle: Boolean(danger || singleNote),
+      sessionName,
+    }));
     log.info({ reqId, chatKey, toolName, agent }, "mirror picker card sent");
   } catch (e) {
     log.error({ err: (e as Error).message }, "mirror picker card send failed");
@@ -1679,7 +1636,7 @@ export const runMirrorPickerFlow = async (
 
 // 多问题: 逐题顺序发卡 → 收答 → 下一题。任一题选「CLI」整体转 CLI,选「聊聊」
 // 整体转讨论; 全部答完合并成一份 answers 随 allow 的 updatedInput 交回。卡不会一次性轰炸 N 张。
-const handleAskUserQuestion = async ({ cfg, log, client, body, getMirrorTarget, flushBeforeCard, clientGone }: AskqHandleArgs): Promise<ApproveResp> => {
+const handleAskUserQuestion = async ({ cfg, log, cards, body, getMirrorTarget, flushBeforeCard, clientGone }: AskqHandleArgs): Promise<ApproveResp> => {
   // ── codebuddy 镜像流去重 ────────────────────────────────────────────────
   // codebuddy 的 hook 只在本地面板被提交后到达。mirror 早已发过 vote 卡:
   //   - 槽里有 reason = 面板是被我们的注入提交的 → 用记录的 reason 覆盖, 不再发卡。
@@ -1702,9 +1659,8 @@ const handleAskUserQuestion = async ({ cfg, log, client, body, getMirrorTarget, 
 
   const approver = resolveApprover(cfg, body.session_id, getMirrorTarget);
   if (!approver) return { decision: "ask", reason: "no_approver" };
-  if (!canReach(client, approver)) return { decision: "ask", reason: "ws_disconnected" };
+  if (!canReach(cards, approver)) return { decision: "ask", reason: "ws_disconnected" };
 
-  const target = targetChatId(approver);
   const longPollMs = cfg.approval.longPollSec * 1000;
   const total = questions.length;
   const answers: Record<string, string> = {};
@@ -1740,20 +1696,9 @@ const handleAskUserQuestion = async ({ cfg, log, client, body, getMirrorTarget, 
       try { await flushBeforeCard?.(body.session_id, { toolName: "AskUserQuestion", toolInput: body.tool_input }); } catch (e) {
         log.warn({ err: (e as Error).message }, "askq flushBeforeCard failed; sending card anyway");
       }
-      // 先发 markdown 列出题目+ABCD 选项 (vote 卡不支持正文字段),
+      // 题目 + ABCD 选项 = 前置 markdown (企微 vote 卡不支持正文字段), 由适配器随卡先发,
       // 失败不阻断,卡片仍按字母编号显示。
-      try {
-        await client.sendMessage(target, {
-          msgtype: "markdown",
-          markdown: { content: withTagHeader(approver, buildAskqMarkdown(q, prefix)) },
-        });
-      } catch (e) {
-        log.warn({ err: (e as Error).message }, "askq markdown prelude send failed");
-      }
-      await client.sendMessage(target, {
-        msgtype: "template_card",
-        template_card: buildAskqCard(reqId, q, approver),
-      });
+      await deliver(cards, approver, withBodyHeader(buildAskqCard(reqId, q, approver, prefix), approver));
       log.info({ reqId, approver, idx: i, total }, "askq card sent");
     } catch (e) {
       log.error({ err: (e as Error).message }, "askq send failed");
@@ -1772,12 +1717,7 @@ const handleAskUserQuestion = async ({ cfg, log, client, body, getMirrorTarget, 
     if (raw === "client_gone") {
       resolvePending(reqId, "deny"); // 释放 pending 槽, 这张卡的后续点击变 no-op
       log.warn({ reqId, idx: i, total }, "askq client gone — flow aborted");
-      try {
-        await client.sendMessage(target, {
-          msgtype: "markdown",
-          markdown: { content: withTagHeader(approver, "⚠️ CLI 侧连接已断开，本轮问题卡已失效，请回到 CLI 处理。") },
-        });
-      } catch { /* best-effort */ }
+      await say(cards, approver, "⚠️ CLI 侧连接已断开，本轮问题卡已失效，请回到 CLI 处理。");
       return { decision: "ask", reason: "askq_client_gone" };
     }
 
@@ -1888,7 +1828,10 @@ const cardSendFailAutoAllow = (): ApproveResp => ({ decision: "allow", reason: "
 interface ApprovalDeps {
   cfg: Config;
   log: Logger;
-  client: WSClient;
+  /** 卡片出入口 (接线后 = registry 的 CardPort)。 */
+  cards?: CardPort;
+  /** 过渡期: 没传 cards 时把这个 WSClient 包成企微 Transport (线上形态不变); 接线后删。 */
+  client?: WSClient;
   /** config.jsonc 的绝对路径 — 「✅ 总是」写回 allowRules 用。缺省时只热生效不落盘。 */
   sourcePath?: string;
   /** Mirror-only: the four pane primitives the `.claude/**` guard needs.
@@ -1908,7 +1851,7 @@ interface ApprovalDeps {
    *  its approval prompts in the same WeCom chat. */
   getMirrorTarget?: (sessionId: string) => string | undefined;
   /** Optional: drain mirror's pending text/tool markdown for this session AND wait
-   *  for the per-attachment FIFO so `client.sendMessage(card)` can't overtake the
+   *  for the per-attachment FIFO so the card can't overtake the
    *  "thinking" bubble. */
   flushBeforeCard?: (sessionId: string, expect?: { toolName: string; toolInput: unknown }) => Promise<void>;
   /** 生效的外部调用方名单 (配置 ∪ 首连登记表)。缺省只读配置 —— 接待 wizard 判定必须用合并后的。 */
@@ -2003,7 +1946,8 @@ export const forceCardFor = (
   reception: { reception: string; principals: string[] } | undefined, toolName: string, toolInput: unknown,
 ): boolean => !!reception && !wezardOnlyCall(toolName, toolInput);
 
-export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarget, flushBeforeCard, nativeModal, externalPrincipals, cardRetryDelaysMs = CARD_RETRY_DELAYS_MS, sleep: wait = sleep }: ApprovalDeps): Handler => {
+export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, getMirrorTarget, flushBeforeCard, nativeModal, externalPrincipals, cardRetryDelaysMs = CARD_RETRY_DELAYS_MS, sleep: wait = sleep }: ApprovalDeps): Handler => {
+  const cards = resolveCardPort({ cards: port, client, cfg, log });
   const stewardGuard = makeStewardGuard();
   // 轮结束按会话清管家手闸的本轮预算 (turn id 缺失时的唯一复位途径, 见 steward-guard.ts)。
   onTurnClosed((sid) => stewardGuard.resetTurn(sid));
@@ -2024,27 +1968,21 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
     if (cmd.length <= PRELUDE_TRIGGER_CHARS) return;
     const text = cmd.length > cap ? `${cmd.slice(0, cap)}\n…（已截断，完整命令共 ${cmd.length} 字）` : cmd;
     const chunks = chunkText(text, FULLCMD_CHUNK_CHARS);
-    const target = batch.chatId;
     for (let i = 0; i < chunks.length; i++) {
       const head = i === 0
         ? `🔐 待审批完整命令（${cmd.length} 字${chunks.length > 1 ? `，${i + 1}/${chunks.length}` : ""}）：\n`
         : `（${i + 1}/${chunks.length}）\n`;
-      await client.sendMessage(target, {
-        msgtype: "markdown",
-        markdown: { content: withTagHeader(batch.approver, head + chunks[i]!) },
-      });
+      const r = await cards.send(batch.room, { md: withTagHeader(batch.approver, head + chunks[i]!) });
+      if (!r.ok) throw new Error(r.reason ?? "send_failed"); // 与改前一致: 抛出 → 调用方 warn 并继续发卡
     }
   };
 
   // 「总是」的回执/说明走独立 markdown 消息: 卡片本身已被 updateTemplateCard 收成
   // 终态, 没有位置再讲"为什么这条规则没存下来"。
   const notify = async (approver: string, content: string): Promise<void> => {
-    try {
-      // withTagHeader: 同一 chat 可能并行跑着多个 `#tag` 会话, 裸消息看不出归属。
-      await client.sendMessage(targetChatId(approver), { msgtype: "markdown", markdown: { content: withTagHeader(approver, content) } });
-    } catch (e) {
-      log.warn({ err: (e as Error).message }, "notify send failed");
-    }
+    // withTagHeader (在 say 里): 同一 chat 可能并行跑着多个 `#tag` 会话, 裸消息看不出归属。
+    const r = await cards.send(roomOf(approver), { md: withTagHeader(approver, content) });
+    if (!r.ok) log.warn({ err: r.reason }, "notify send failed");
   };
 
   // 批准一次 `.claude/**` 写操作之后的收尾: 把 CC 那个不过 hook 的原生确认框按掉。
@@ -2117,7 +2055,7 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
     // 合流窗口里就被了结的 (切 skip_all 放行 / 超时): 没人在等的卡发出去只是一张死按钮。
     if (batch.members.every((m) => !getPending(m.reqId))) { batchById.delete(batch.batchId); return; }
     const isMulti = batch.members.length > 1;
-    const card: TemplateCard = isMulti
+    const card: Card = isMulti
       ? buildBatchCard(batch)
       : (() => {
           const m = batch.members[0]!;
@@ -2152,10 +2090,12 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
       try { await sendCommandPrelude(batch); } catch (e) {
         log.warn({ batchId: batch.batchId, err: (e as Error).message }, "command prelude send failed");
       }
-      const sendCard = (c: TemplateCard): Promise<unknown> =>
-        client.sendMessage(batch.chatId, { msgtype: "template_card", template_card: c });
+      const sendCard = async (c: Card): Promise<void> => {
+        const r = await cards.sendCard(batch.room, c);
+        if (!r.ok) throw new Error(r.reason ?? "send_failed");
+      };
       // 频率限制: 退避后重发同一张卡, 期间不 failPending —— 卡投出去才有人能点。
-      const sendWithRetry = async (c: TemplateCard): Promise<void> => {
+      const sendWithRetry = async (c: Card): Promise<void> => {
         for (let attempt = 0; ; attempt++) {
           try {
             await sendCard(c);
@@ -2189,21 +2129,15 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
       // 没反应的卡。批量成员维持原行为 (drain → fallbackOnError)。
       if (!isMulti) markCardSent(batch.members[0]!.reqId);
     } catch (e) {
-      const message = String((e as Error).message ?? (e as { errmsg?: string }).errmsg ?? (e as { errcode?: number }).errcode ?? e);
+      const message = failText(String((e as Error).message ?? e));
       log.error({ batchId: batch.batchId, approver: batch.approver, chatId: batch.chatId, err: message }, "batch send failed");
       const err = new Error(`send_card_fail:${message}`);
       for (const m of batch.members) failPending(m.reqId, err);
       // 频道帖 room: 卡没投出去不能静默降级成「审批超时 = 默认拒绝」—— 在帖子评论区
       // 留一行显式说明 (markdown 走 send_reply, 不依赖收卡人), 让提问方知道是投递失败。
       if (isTopicRoomId(batch.chatId)) {
-        try {
-          await client.sendMessage(batch.chatId, {
-            msgtype: "markdown",
-            markdown: { content: `⚠️ 审批卡投递失败（${message.slice(0, 200)}）：未能完成远程审批。请检查投递目标后重试。` },
-          });
-        } catch (e2) {
-          log.warn({ batchId: batch.batchId, err: (e2 as Error).message }, "topic delivery-failure notice failed");
-        }
+        const r2 = await cards.send(batch.room, { md: `⚠️ 审批卡投递失败（${message.slice(0, 200)}）：未能完成远程审批。请检查投递目标后重试。` });
+        if (!r2.ok) log.warn({ batchId: batch.batchId, err: r2.reason }, "topic delivery-failure notice failed");
       }
       // 单成员 batch 摘除自己的 batchById 条目, 多成员保留 (后续 click 兜底
       // 时 build*Card 期望能找到 batch — 但失败时也没人会点了, 留着也无害)。
@@ -2399,7 +2333,7 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
       const resp = await handleAskUserQuestion({
         cfg,
         log,
-        client,
+        cards,
         getMirrorTarget,
         flushBeforeCard,
         clientGone,
@@ -2421,7 +2355,7 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
       const resp = await handleExitPlanMode({
         cfg,
         log,
-        client,
+        cards,
         getMirrorTarget,
         flushBeforeCard,
         body: {
@@ -2548,7 +2482,7 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
       json(res, 200, fallback(cfg, "no_approver", mustCard || guardActive) satisfies ApproveResp);
       return;
     }
-    if (!canReach(client, approver)) {
+    if (!canReach(cards, approver)) {
       log.warn("ws not connected");
       json(res, 200, botDown("ws_disconnected") satisfies ApproveResp);
       return;
@@ -2627,6 +2561,7 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
         toolName,
         approver,
         chatId,
+        room: roomOf(approver),
         windowMinutes: cfg.approval.windowMinutes,
         danger: danger?.rule,
         forceSingle: mustCard,
@@ -2660,7 +2595,7 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
       log.warn({ err: (e as Error).message, reqId }, "approval timed out");
       const failure = (e as Error).message?.startsWith("send_card_fail:") ? (e as Error).message : "approver_timeout";
       // 卡没发出去且此刻机器人确实断着 → 同上不答; 连接好好的发送失败 / 没人点的超时仍走 fallback。
-      if (failure !== "approver_timeout" && !canReach(client, approver)) {
+      if (failure !== "approver_timeout" && !canReach(cards, approver)) {
         json(res, 200, botDown(failure) satisfies ApproveResp);
         return;
       }
@@ -2749,28 +2684,22 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
       });
       // 同一个 chat 里其它 pending 卡 (可能来自并发同 turn, 也可能来自绑到
       // 同一个 chat 的别的 session) — 一并放行，免得用户逐个点。
-      // 我们没有那些卡的事件 frame, 不能 updateTemplateCard 改文案；
+      // 我们没有那些卡的点击句柄, 不能 updateCard 改文案；
       // 改用一条 markdown 消息回执让用户知道发生了什么。
       const swept = resolvePendingsByChat(approver, "allow_window", reqId);
       log.info({ sessionId, chatKey: approver, minutes: cfg.approval.windowMinutes, swept: swept.length }, "auto-window opened");
       if (swept.length > 0) {
-        try {
-          const tools = swept
-            .map(({ meta }) => meta.toolName)
-            .filter((s): s is string => Boolean(s));
-          const summary = tools.length > 0 ? tools.join(" / ") : `${swept.length} 个`;
-          await client.sendMessage(targetChatId(approver), {
-            msgtype: "markdown",
-            markdown: { content: withTagHeader(approver, `⚡ 已批量自动放行其他 ${swept.length} 个并发请求：${summary}`) },
-          });
-        } catch (e) {
-          log.warn({ err: (e as Error).message }, "sweep notice send failed");
-        }
+        const tools = swept
+          .map(({ meta }) => meta.toolName)
+          .filter((s): s is string => Boolean(s));
+        const summary = tools.length > 0 ? tools.join(" / ") : `${swept.length} 个`;
+        const r = await cards.send(roomOf(approver), { md: withTagHeader(approver, `⚡ 已批量自动放行其他 ${swept.length} 个并发请求：${summary}`) });
+        if (!r.ok) log.warn({ err: r.reason }, "sweep notice send failed");
       }
     }
 
-    // Resolved-card refresh happens inline in the click listener via
-    // `updateTemplateCard` (5-sec window). No follow-up sendMessage here.
+    // Resolved-card refresh happens inline in the click handler via
+    // `cards.updateCard` (5-sec window on WeCom). No follow-up message here.
 
     json(res, 200, {
       decision: decisionToHook(decision),
@@ -2784,369 +2713,334 @@ export const makeApproveHandler = ({ cfg, log, client, sourcePath, getMirrorTarg
   };
 };
 
-// ── Card click event → resolvePending + update card in place ────────────
+// ── Card click action → resolvePending + update card in place ────────────
+/** 某个 key 是不是会改状态的点击 (resolve 审批 / 提问 / 计划 / 确认, 或取消窗口) —— approvers 闸只拦这些;
+ *  「展开完整命令」纯展示、各种 noop 终态再点没有业务效果, 都不拦。 */
+const resolvesState = (key: string): boolean => {
+  const d = decodeKey(key);
+  return Boolean(decodeAskqKey(key) || decodeConfirmKey(key) || decodePlanKey(key) || decodeBatchKey(key) || d.reqId || d.cancelChatKey);
+};
+
+/** 点击处理: 吃一个中立 CardAction。企微的 `event.template_card_event` 已由适配器 (cardActionOf) 拆平:
+ *  - event_key / task_id 在 SDK d.ts 里挂在 event 上、实际嵌在 event.template_card_event 里, 两处都认 (适配器内);
+ *  - selected_items 是 XML→JSON 的双层包装 (selected_item[i].option_ids.option_id[j]), 扁平形态也认 (适配器内);
+ *  - 改卡时 task_id 必须跟回调里的一致, 否则企微拒掉更新 —— CardAction.card 原样带着, updateCard 回传它。
+ *  接线后挂在 registry 的 sink.action 上 (与 ask / mirror-bridge 的点击处理并列, 各自只认自己的 key);
+ *  过渡期由 installApprovalEventListener 从 WSClient 接。 */
+export const makeApprovalActionHandler = ({ cards, log, cfg, onApproved }: {
+  cards: CardPort;
+  log: Logger;
+  cfg: Config;
+  onApproved?: (sessionId: string) => void;
+}): ((a: CardAction) => Promise<void>) => {
+  const guard = makeClickGuard(cfg, cards, log);
+  const detailUrlFor = (id: string, approver?: string): string =>
+    buildDetailUrl(publicBaseOf(cfg.daemon), cfg.daemon.host, cfg.daemon.port, id, approver ? targetChatId(approver) : undefined);
+
+  return async (a) => {
+    const key = a.key;
+    // Update 时 task_id 必须跟回调里的一致，否则微信会拒掉更新。
+    const cbTaskId = a.card;
+    // 改卡 (企微必须在点击后 5s 内); 失败只记日志, 不影响已落的决定。
+    const refresh = async (card: Card, what: string, ctx: Record<string, unknown>): Promise<boolean> => {
+      const ok = await cards.updateCard(a, card).catch(() => false);
+      if (!ok) log.warn(ctx, `${what} updateCard failed`);
+      return ok;
+    };
+
+    // ── action_menu「📄 展开完整命令」: 纯展示, 不改判决、不 resolve pending。
+    // 取 detail store 而不是 pending —— 用户很可能是点完 ✅ 之后回头想看全文,
+    // 那时 pending 早被删了; detail 记录留存 24h, 且卡片解决后依然可点。
+    if (key.startsWith(FULLCMD_PREFIX)) {
+      const reqId = key.slice(FULLCMD_PREFIX.length);
+      const rec = getDetail(reqId);
+      // 回复目标 = 卡片自己的会话身份, 逐级回收: 待决时在 pending 里; 已决时
+      // pending 已删, 回落到 resolvePending 留下的 5min resolved 暂存; 再往后
+      // (含 daemon 重启) 由 24h 的 detail 记录兜着 —— recordApproval 落卡时就
+      // 把 chatKey 一起存了。全部 miss (记录过期的真鬼卡) 才
+      // 兑到全局 defaultChat (没配 = 不回)。
+      const target =
+        getPending(reqId)?.chatKey
+        ?? getResolvedSnapshot(reqId)?.meta.chatKey
+        ?? (rec?.kind === "approval" ? rec.chatKey : undefined)
+        ?? (cfg.defaultChat.trim() || undefined);
+      if (!target) { log.info({ reqId }, "full command: 记录已过期且没有默认聊天, 不回"); return; }
+      const cmd = rec && rec.kind === "approval" ? commandOf(rec.toolName, rec.toolInput) : "";
+      // 只能走主动 markdown 分块 (≤1800 字单条)。曾试过对点击事件做 stream 被动
+      // 回复 (单条 20480 字节) —— 企微服务端拒绝: errcode=846605 invalid req_id,
+      // 卡片事件的 req_id 仅可用于改卡, 不进被动回复通道。
+      void (async () => {
+        const room = roomOf(target);
+        if (!cmd) {
+          await cards.send(room, { md: withTagHeader(target, "⌛ 该命令的详情已过期（记录只保留 24 小时），无法展开。") }).catch(() => undefined);
+          return;
+        }
+        for (const [i, chunk] of chunkText(cmd, FULLCMD_CHUNK_CHARS).entries()) {
+          const n = Math.ceil(cmd.length / FULLCMD_CHUNK_CHARS);
+          const head = n > 1 ? `📄 完整命令（${cmd.length} 字，${i + 1}/${n}）：\n` : `📄 完整命令（${cmd.length} 字）：\n`;
+          const r = await cards.send(room, { md: withTagHeader(target, head + chunk) });
+          if (!r.ok) { log.warn({ err: r.reason, reqId }, "full command expand failed"); return; }
+        }
+        log.info({ reqId, len: cmd.length, target }, "full command expanded on demand");
+      })();
+      return;
+    }
+
+    // approvers 闸 (配了 approval.approvers 才生效): 会改状态的点击, 点击人不在名单里 → 不生效、卡不变、回一句拒绝。
+    if (resolvesState(key) && !(await guard(a))) return;
+
+    // ── AskUserQuestion 投票卡: 在普通 approval 解码前先匹配 ASKQ| 前缀。
+    const askq = decodeAskqKey(key);
+    if (askq) {
+      const meta = getPending(askq.reqId);
+      const q = parseAskqInput(meta?.toolInput)?.[0];
+      // 题目键 "q" 的选中项 (缺省取第一题; 适配器已把双层包装拆平)。
+      const rawIds = pickedIds(a);
+      const cliPicked = rawIds.includes(ASKQ_CLI_OPTION_ID);
+      const chatPicked = rawIds.includes(ASKQ_CHAT_OPTION_ID);
+      const numericIdxs = rawIds
+        .filter((s) => s !== ASKQ_CLI_OPTION_ID && s !== ASKQ_CHAT_OPTION_ID)
+        .map((s) => parseInt(s, 10))
+        .filter((n) => Number.isInteger(n) && n >= 0);
+      // 哨兵优先级: CLI > chat > 数字选项 (混选也按哨兵语义处理)。
+      const outcome: AskqOutcome = cliPicked
+        ? { kind: "cli" }
+        : chatPicked
+          ? { kind: "chat" }
+          : numericIdxs.length === 0
+            ? { kind: "empty" }
+            : { kind: "picked", picked: numericIdxs };
+      const resolved = outcome.kind === "cli"
+        ? "cli"
+        : outcome.kind === "chat"
+          ? "chat"
+          : `${ASKQ_PICKED_PREFIX}${numericIdxs.join(",")}`;
+      const ok = resolvePending(askq.reqId, resolved as never);
+      // 留 resolved 快照: 重复点击已决卡时据此跳过"已失效"重绘 (卡已是终态)。
+      if (ok && meta) stashResolved(askq.reqId, meta, resolved as never);
+      log.info({ reqId: askq.reqId, outcome, ok }, "askq event resolved");
+      if (q) {
+        await refresh(buildAskqResolvedCard(cbTaskId || askq.reqId, q, outcome, meta?.chatKey), "askq", { reqId: askq.reqId });
+      } else if (!ok && !getResolvedSnapshot(askq.reqId)) {
+        // 死卡点击 (超时 / 本地先答已作废 / daemon 重启丢 pending): 给终态反馈,
+        // 别让用户对着无反应的卡干瞪眼。有 resolved 快照 = 已决卡的重复点击,
+        // 卡片已是终态, 不重绘。
+        await refresh(buildAskqStaleCard(askq.reqId, cbTaskId), "askq stale-card", { reqId: askq.reqId });
+      }
+      return;
+    }
+
+    // ── 确认卡 (requestConfirm): 守护进程自己发的「点了才做」。
+    const confirmClick = decodeConfirmKey(key);
+    if (confirmClick) {
+      const c = confirmCards.get(confirmClick.reqId);
+      const ok = resolvePending(confirmClick.reqId, `${CONFIRM_PICKED_PREFIX}${confirmClick.action}` as never);
+      log.info({ reqId: confirmClick.reqId, action: confirmClick.action, ok }, "confirm event resolved");
+      await refresh(
+        buildConfirmCard(cbTaskId || confirmClick.reqId, c ?? { who: "wezard", title: "确认卡", body: "" }, ok ? confirmClick.action : "stale"),
+        "confirm", { reqId: confirmClick.reqId },
+      );
+      return;
+    }
+    if (key.startsWith(CONFIRM_NOOP_PREFIX)) return;
+
+    // ── ExitPlanMode 计划审批卡: 在普通 approval 解码前匹配 PLAN| 前缀。
+    const planClick = decodePlanKey(key);
+    if (planClick) {
+      const meta = getPending(planClick.reqId);
+      const ok = resolvePending(planClick.reqId, `${PLAN_PICKED_PREFIX}${planClick.action}` as never);
+      log.info({ reqId: planClick.reqId, action: planClick.action, ok }, "plan event resolved");
+      await refresh(buildPlanResolvedCard(cbTaskId || planClick.reqId, planClick.action, meta?.cwd ?? "", meta?.chatKey), "plan", { reqId: planClick.reqId });
+      return;
+    }
+    // 已决计划卡再次被点 (plan_noop:<id>) → 终态 identity, 直接吞掉。
+    if (decodePlanNoopKey(key) !== undefined) return;
+
+    const decoded = decodeKey(key);
+
+    // Batch 卡分支: 一次性 resolve N 个成员 pending, 单次 update 卡片状态。
+    // 必须在普通 decodeKey 分支前匹配 — 否则 batchId 形如 "b...|allow" 也
+    // 能被 split("|") 当作 reqId|decision 误解出来。
+    const batchDec = decodeBatchKey(key);
+    if (batchDec) {
+      const batch = batchById.get(batchDec.batchId);
+      if (!batch) {
+        log.info({ batchId: batchDec.batchId }, "batch click — unknown id, ignored");
+        return;
+      }
+      const by = a.actor || "?";
+      let resolved = 0;
+      for (const m of batch.members) {
+        recordApprovalDecision(m.reqId, batchDec.decision, by);
+        if (resolvePending(m.reqId, batchDec.decision)) resolved++;
+      }
+      // 全部成员都已被先前的 allow_window sweep 拿走 → 渲染「已经放行」形态
+      // 而非再画一遍三按钮的 resolved 卡, 跟单卡 swept 路径语义对齐。
+      const allSwept = resolved === 0 && batch.members.length > 0;
+      log.info({ batchId: batch.batchId, decision: batchDec.decision, resolved, total: batch.members.length, allSwept }, "batch resolved");
+      if (resolved > 0) onApproved?.(batch.sessionId);
+      const card = allSwept
+        ? buildBatchAlreadyResolvedCard(batch)
+        : buildBatchResolvedCard(batch, batchDec.decision);
+      if (await refresh(card, "batch", { batchId: batch.batchId })) {
+        log.info({ batchId: batch.batchId, decision: batchDec.decision, allSwept }, "batch card updated in place");
+      }
+      return;
+    }
+
+    // Batch-noop / Askq-noop: 终态再点 = identity, 见下方统一 noop 分支。
+    // 这里把分支提前吃掉, 防止 decodeKey 把 B-noop / askq_noop 误解成普通 noop。
+    if (decodeBatchNoopKey(key) !== undefined || decodeAskqNoopKey(key) !== undefined) {
+      log.info({ key }, "terminal re-click (batch/askq) — identity, no update");
+      return;
+    }
+
+    // Noop branch: 任意 *_noop 前缀 = 终态卡再点 = identity。
+    // 卡面已是 buildResolvedCard / buildBatchResolvedCard / buildCancelledCard
+    // 渲染出的最终形态, 重画只会丢信息(把"✅ 已通过"糊成"已经放行")。
+    // 不更新, 让 WeCom 端的卡面保持不变。
+    if (decoded.noopReqId !== undefined) {
+      log.info({ key }, "terminal re-click — identity, no update");
+      return;
+    }
+
+    // Cancel branch: resolved allow_window card was clicked again to cancel
+    // the auto-approve window for that chat. No pending to resolve.
+    if (decoded.cancelChatKey) {
+      const wmeta = getWindowMeta(decoded.cancelChatKey);
+      clearAutoWindow(decoded.cancelChatKey);
+      log.info({ chatKey: decoded.cancelChatKey }, "auto-window cancelled by click");
+      const card = buildCancelledCard({
+        reqId: cbTaskId,  // 必须用回调的 task_id，否则微信拒更新
+        toolName: wmeta?.toolName ?? "授权",
+        toolInput: wmeta?.toolInput ?? {},
+        toolInputStr: "",
+        cwd: wmeta?.cwd ?? "",
+        sessionShort: "?",
+        chatKey: decoded.cancelChatKey,
+        windowMinutes: cfg.approval.windowMinutes,
+        danger: wmeta?.danger,
+        sessionName: wmeta?.sessionName,
+        singleNote: wmeta?.singleNote,
+        detailUrl: cbTaskId ? detailUrlFor(cbTaskId, decoded.cancelChatKey) : undefined,
+      });
+      if (await refresh(card, "cancel", { chatKey: decoded.cancelChatKey })) {
+        log.info({ chatKey: decoded.cancelChatKey, cbTaskId }, "cancel card updated in place");
+      }
+      return;
+    }
+
+    const { reqId, decision } = decoded;
+    if (!reqId || !decision) {
+      log.info({ key }, "card event ignored (bad key)");
+      return;
+    }
+    // Snapshot meta BEFORE resolve (resolve deletes the entry).
+    const livePending = getPending(reqId);
+    const ok = resolvePending(reqId, decision);
+    // 兜底: 这张卡如果是被 sweep 提前 resolve 掉的"鬼卡", livePending 已经没了
+    // (resolvePendingsBySession 删过); 从 resolvedStash 里捞回原始 meta + 真实
+    // decision, 渲染成"已自动放行"形态而非 (probe)。
+    const snap = livePending ? undefined : getResolvedSnapshot(reqId);
+    const meta = livePending ?? snap?.meta;
+    const effectiveDecision: Decision = snap?.decision ?? decision;
+    const by = a.actor || "?";
+    recordApprovalDecision(reqId, snap ? "swept" : effectiveDecision, by);
+    if (ok) log.info({ reqId, decision }, "card event resolved");
+    else if (snap) log.info({ reqId, snap: snap.decision }, "card event on swept card — rendering snapshot");
+    else {
+      // meta 完全缺失 (daemon 重启 / stash 过期 / 真探测包)。任何 update 都会用
+      // 空字段把原卡覆盖成 "(probe) · /"，比保留原卡更糟。直接放弃 update。
+      log.warn({ reqId, decision }, "card event for unknown reqId (probe? expired?) — skipping update to avoid clobbering original card");
+      return;
+    }
+
+    // 用户实际点击的那一下 — 通知 mirror 立刻 finalize 当前 liveStream,
+    // 后续的 tool_use / tool_result 走防抖 standalone 路径,避免点击后仍把
+    // 内容续写进同一个气泡。sweep 二次点击 (snap 命中, ok=false) 不触发,
+    // 避免重复 finalize。
+    if (ok && meta?.sessionId) onApproved?.(meta.sessionId);
+
+    // Refresh original card in place (must be within 5s of click).
+    // Independent of pending resolution: we always want visual ACK on any
+    // well-formed click so the user knows the click landed.
+    const toolInputStr = (() => {
+      try {
+        return JSON.stringify(meta?.toolInput ?? {}, null, 2);
+      } catch {
+        return String(meta?.toolInput);
+      }
+    })();
+    const sessionShort = meta?.sessionId ? meta.sessionId.slice(-8) : "?";
+    // snap 命中分支拆开判:
+    //  - snap.decision == allow_window → 这张卡是被 sweep 提前放行的"鬼卡",
+    //    渲染「已经放行」, 别画 allow_window 的「点击取消」 — 不然用户在被
+    //    批量放行的卡上点一下就会误取消整个自动窗口。
+    //  - 其它 decision → 已是 resolvePending 留下的快照(普通 resolve 也 stash),
+    //    用 buildResolvedCard 重画原文案 ("✅ 已通过" / "❌ 已拒绝" / 本会话通过),
+    //    避免降级到信息量更少的「已经放行」。
+    const isSwept = Boolean(snap && snap.decision === "allow_window");
+    const card = isSwept
+      ? buildAlreadyResolvedCard({
+          reqId: cbTaskId || reqId,
+          toolName: meta?.toolName ?? "授权",
+          toolInput: meta?.toolInput ?? {},
+          toolInputStr,
+          cwd: meta?.cwd ?? "",
+          sessionShort,
+          sessionId: meta?.sessionId ?? "",
+          chatKey: meta?.chatKey ?? "",
+          windowMinutes: cfg.approval.windowMinutes,
+          danger: meta?.danger,
+          sessionName: meta?.sessionName,
+          denyReason: meta?.denyReason,
+          singleNote: meta?.singleNote,
+          detailUrl: detailUrlFor(reqId, meta?.chatKey),
+        })
+      : buildResolvedCard({
+          reqId,
+          toolName: meta?.toolName ?? "授权",
+          toolInput: meta?.toolInput,
+          toolInputStr,
+          cwd: meta?.cwd ?? "",
+          sessionShort,
+          windowMinutes: cfg.approval.windowMinutes,
+          decision: effectiveDecision,
+          by,
+          sessionId: meta?.sessionId ?? "",
+          chatKey: meta?.chatKey ?? "",
+          danger: meta?.danger,
+          sessionName: meta?.sessionName,
+          denyReason: meta?.denyReason,
+          singleNote: meta?.singleNote,
+          detailUrl: detailUrlFor(reqId, meta?.chatKey),
+        });
+    if (await refresh(card, "approval", { reqId })) {
+      log.info({ reqId, decision, swept: Boolean(snap) }, "card updated in place");
+    }
+  };
+};
+
+/** 过渡期的接线: 从 WSClient 的 `event.template_card_event` 取点击 (适配器 cardActionOf 转成中立 CardAction) 交给 makeApprovalActionHandler。
+ *  registry 接上后改由 sink.action 驱动, 本函数随旧 patch 栈一起删。 */
 export const installApprovalEventListener = (
   client: WSClient,
   log: Logger,
   cfg: Config,
   onApproved?: (sessionId: string) => void,
+  cards?: CardPort,
 ): void => {
-  client.on("event", (frame: WsFrame<EventMessage>) => {
+  const on = (client as unknown as { on: (ev: string, fn: (frame: Frame) => void) => void }).on.bind(client);
+  on("event", (frame) => {
     try {
       log.info({ raw: JSON.stringify(frame.body).slice(0, 1200) }, "raw event frame");
     } catch {
       /* ignore */
     }
   });
-  client.on(
-    "event.template_card_event",
-    async (frame: WsFrame<EventMessageWith<TemplateCardEventData>>) => {
-      const ev = frame.body?.event as
-        | (TemplateCardEventData & {
-            template_card_event?: {
-              event_key?: string;
-              task_id?: string;
-              // 实际 payload 是 XML→JSON 转出来的双层包装,跟 SDK 类型不一致:
-              //   selected_items.selected_item[i].option_ids.option_id[j]
-              // 同时也兼容 SDK 声明的扁平形态。
-              selected_items?:
-                | Array<{ question_key?: string; option_ids?: string[] | { option_id?: string[] } }>
-                | { selected_item?: Array<{ question_key?: string; option_ids?: { option_id?: string[] } | string[] }> };
-            };
-          })
-        | undefined;
-      // SDK d.ts says ev.event_key, but the actual payload nests it under
-      // ev.template_card_event.event_key. Fall back across both for safety.
-      const key = ev?.template_card_event?.event_key ?? ev?.event_key ?? "";
-      // Update 时 task_id 必须跟回调里的一致，否则微信会拒掉更新。
-      const cbTaskId = ev?.template_card_event?.task_id ?? ev?.task_id ?? "";
-
-      // ── action_menu「📄 展开完整命令」: 纯展示, 不改判决、不 resolve pending。
-      // 取 detail store 而不是 pending —— 用户很可能是点完 ✅ 之后回头想看全文,
-      // 那时 pending 早被删了; detail 记录留存 24h, 且卡片解决后依然可点。
-      if (key.startsWith(FULLCMD_PREFIX)) {
-        const reqId = key.slice(FULLCMD_PREFIX.length);
-        const rec = getDetail(reqId);
-        // 回复目标 = 卡片自己的会话身份, 逐级回收: 待决时在 pending 里; 已决时
-        // pending 已删, 回落到 resolvePending 留下的 5min resolved 暂存; 再往后
-        // (含 daemon 重启) 由 24h 的 detail 记录兜着 —— recordApproval 落卡时就
-        // 把 chatKey 一起存了。全部 miss (记录过期的真鬼卡) 才
-        // 兑到全局 defaultChat (没配 = 不回)。
-        const target =
-          getPending(reqId)?.chatKey
-          ?? getResolvedSnapshot(reqId)?.meta.chatKey
-          ?? (rec?.kind === "approval" ? rec.chatKey : undefined)
-          ?? (cfg.defaultChat.trim() || undefined);
-        if (!target) { log.info({ reqId }, "full command: 记录已过期且没有默认聊天, 不回"); return; }
-        const cmd = rec && rec.kind === "approval" ? commandOf(rec.toolName, rec.toolInput) : "";
-        // 只能走主动 markdown 分块 (≤1800 字单条)。曾试过对点击事件做 stream 被动
-        // 回复 (单条 20480 字节) —— 企微服务端拒绝: errcode=846605 invalid req_id,
-        // 卡片事件的 req_id 仅可用于 updateTemplateCard, 不进被动回复通道。
-        void (async () => {
-          try {
-            if (!cmd) {
-              await client.sendMessage(targetChatId(target), {
-                msgtype: "markdown",
-                markdown: { content: withTagHeader(target, "⌛ 该命令的详情已过期（记录只保留 24 小时），无法展开。") },
-              });
-              return;
-            }
-            for (const [i, chunk] of chunkText(cmd, FULLCMD_CHUNK_CHARS).entries()) {
-              const n = Math.ceil(cmd.length / FULLCMD_CHUNK_CHARS);
-              const head = n > 1 ? `📄 完整命令（${cmd.length} 字，${i + 1}/${n}）：\n` : `📄 完整命令（${cmd.length} 字）：\n`;
-              await client.sendMessage(targetChatId(target), {
-                msgtype: "markdown",
-                markdown: { content: withTagHeader(target, head + chunk) },
-              });
-            }
-            log.info({ reqId, len: cmd.length, target }, "full command expanded on demand");
-          } catch (e) {
-            log.warn({ err: (e as Error).message, reqId }, "full command expand failed");
-          }
-        })();
-        return;
-      }
-
-      // ── AskUserQuestion 投票卡: 在普通 approval 解码前先匹配 ASKQ| 前缀。
-      const askq = decodeAskqKey(key);
-      if (askq) {
-        const meta = getPending(askq.reqId);
-        const q = parseAskqInput(meta?.toolInput)?.[0];
-        // 实际 payload 是 XML→JSON 双层包装, 不能直接 [0].option_ids; 同时
-        // 兼容 SDK 文档里那个扁平形态(以防固件升级)。
-        const si = ev?.template_card_event?.selected_items;
-        const firstItem: { option_ids?: string[] | { option_id?: string[] } } | undefined =
-          Array.isArray(si)
-            ? si[0]
-            : si?.selected_item?.[0];
-        const oids = firstItem?.option_ids;
-        const rawIds: string[] = Array.isArray(oids)
-          ? oids
-          : (oids?.option_id ?? []);
-        const cliPicked = rawIds.includes(ASKQ_CLI_OPTION_ID);
-        const chatPicked = rawIds.includes(ASKQ_CHAT_OPTION_ID);
-        const numericIdxs = rawIds
-          .filter((s) => s !== ASKQ_CLI_OPTION_ID && s !== ASKQ_CHAT_OPTION_ID)
-          .map((s) => parseInt(s, 10))
-          .filter((n) => Number.isInteger(n) && n >= 0);
-        // 哨兵优先级: CLI > chat > 数字选项 (混选也按哨兵语义处理)。
-        const outcome: AskqOutcome = cliPicked
-          ? { kind: "cli" }
-          : chatPicked
-            ? { kind: "chat" }
-            : numericIdxs.length === 0
-              ? { kind: "empty" }
-              : { kind: "picked", picked: numericIdxs };
-        const resolved = outcome.kind === "cli"
-          ? "cli"
-          : outcome.kind === "chat"
-            ? "chat"
-            : `${ASKQ_PICKED_PREFIX}${numericIdxs.join(",")}`;
-        const ok = resolvePending(askq.reqId, resolved as never);
-        // 留 resolved 快照: 重复点击已决卡时据此跳过"已失效"重绘 (卡已是终态)。
-        if (ok && meta) stashResolved(askq.reqId, meta, resolved as never);
-        log.info({ reqId: askq.reqId, outcome, ok }, "askq event resolved");
-        if (q) {
-          try {
-            await client.updateTemplateCard(
-              frame,
-              buildAskqResolvedCard(cbTaskId || askq.reqId, q, outcome, meta?.chatKey),
-            );
-          } catch (e) {
-            log.warn({ err: (e as Error).message, reqId: askq.reqId }, "askq updateTemplateCard failed");
-          }
-        } else if (!ok && !getResolvedSnapshot(askq.reqId)) {
-          // 死卡点击 (超时 / 本地先答已作废 / daemon 重启丢 pending): 给终态反馈,
-          // 别让用户对着无反应的卡干瞪眼。有 resolved 快照 = 已决卡的重复点击,
-          // 卡片已是终态, 不重绘。
-          try {
-            await client.updateTemplateCard(frame, {
-              card_type: "button_interaction",
-              main_title: { title: "🤔 问题卡已失效" },
-              sub_title_text: "该卡已超时或已在别处处理，请以最新上下文为准。",
-              task_id: cbTaskId || askq.reqId,
-              button_list: [{ text: "⌛ 已失效", style: 4, key: encodeAskqNoopKey(askq.reqId) }],
-            } as TemplateCard);
-          } catch (e) {
-            log.warn({ err: (e as Error).message, reqId: askq.reqId }, "askq stale-card update failed");
-          }
-        }
-        return;
-      }
-
-      // ── 确认卡 (requestConfirm): 守护进程自己发的「点了才做」。
-      const confirmClick = decodeConfirmKey(key);
-      if (confirmClick) {
-        const c = confirmCards.get(confirmClick.reqId);
-        const ok = resolvePending(confirmClick.reqId, `${CONFIRM_PICKED_PREFIX}${confirmClick.action}` as never);
-        log.info({ reqId: confirmClick.reqId, action: confirmClick.action, ok }, "confirm event resolved");
-        try {
-          await client.updateTemplateCard(
-            frame,
-            buildConfirmCard(cbTaskId || confirmClick.reqId, c ?? { who: "wezard", title: "确认卡", body: "" }, ok ? confirmClick.action : "stale"),
-          );
-        } catch (e) {
-          log.warn({ err: (e as Error).message, reqId: confirmClick.reqId }, "confirm updateTemplateCard failed");
-        }
-        return;
-      }
-      if (key.startsWith(CONFIRM_NOOP_PREFIX)) return;
-
-      // ── ExitPlanMode 计划审批卡: 在普通 approval 解码前匹配 PLAN| 前缀。
-      const planClick = decodePlanKey(key);
-      if (planClick) {
-        const meta = getPending(planClick.reqId);
-        const ok = resolvePending(planClick.reqId, `${PLAN_PICKED_PREFIX}${planClick.action}` as never);
-        log.info({ reqId: planClick.reqId, action: planClick.action, ok }, "plan event resolved");
-        try {
-          await client.updateTemplateCard(
-            frame,
-            buildPlanResolvedCard(cbTaskId || planClick.reqId, planClick.action, meta?.cwd ?? "", meta?.chatKey),
-          );
-        } catch (e) {
-          log.warn({ err: (e as Error).message, reqId: planClick.reqId }, "plan updateTemplateCard failed");
-        }
-        return;
-      }
-      // 已决计划卡再次被点 (plan_noop:<id>) → 终态 identity, 直接吞掉。
-      if (decodePlanNoopKey(key) !== undefined) return;
-
-      const decoded = decodeKey(key);
-
-      const detailUrlFor = (id: string, approver?: string): string =>
-        buildDetailUrl(publicBaseOf(cfg.daemon), cfg.daemon.host, cfg.daemon.port, id, approver ? targetChatId(approver) : undefined);
-
-      // Batch 卡分支: 一次性 resolve N 个成员 pending, 单次 update 卡片状态。
-      // 必须在普通 decodeKey 分支前匹配 — 否则 batchId 形如 "b...|allow" 也
-      // 能被 split("|") 当作 reqId|decision 误解出来。
-      const batchDec = decodeBatchKey(key);
-      if (batchDec) {
-        const batch = batchById.get(batchDec.batchId);
-        if (!batch) {
-          log.info({ batchId: batchDec.batchId }, "batch click — unknown id, ignored");
-          return;
-        }
-        const by = frame.body?.from?.userid ?? "?";
-        let resolved = 0;
-        for (const m of batch.members) {
-          recordApprovalDecision(m.reqId, batchDec.decision, by);
-          if (resolvePending(m.reqId, batchDec.decision)) resolved++;
-        }
-        // 全部成员都已被先前的 allow_window sweep 拿走 → 渲染「已经放行」形态
-        // 而非再画一遍三按钮的 resolved 卡, 跟单卡 swept 路径语义对齐。
-        const allSwept = resolved === 0 && batch.members.length > 0;
-        log.info({ batchId: batch.batchId, decision: batchDec.decision, resolved, total: batch.members.length, allSwept }, "batch resolved");
-        if (resolved > 0) onApproved?.(batch.sessionId);
-        try {
-          const card = allSwept
-            ? buildBatchAlreadyResolvedCard(batch)
-            : buildBatchResolvedCard(batch, batchDec.decision);
-          await client.updateTemplateCard(frame, card);
-          log.info({ batchId: batch.batchId, decision: batchDec.decision, allSwept }, "batch card updated in place");
-        } catch (e) {
-          log.warn({ err: (e as Error).message, batchId: batch.batchId }, "batch updateTemplateCard failed");
-        }
-        return;
-      }
-
-      // Batch-noop / Askq-noop: 终态再点 = identity, 见下方统一 noop 分支。
-      // 这里把分支提前吃掉, 防止 decodeKey 把 B-noop / askq_noop 误解成普通 noop。
-      if (decodeBatchNoopKey(key) !== undefined || decodeAskqNoopKey(key) !== undefined) {
-        log.info({ key }, "terminal re-click (batch/askq) — identity, no update");
-        return;
-      }
-
-      // Noop branch: 任意 *_noop 前缀 = 终态卡再点 = identity。
-      // 卡面已是 buildResolvedCard / buildBatchResolvedCard / buildCancelledCard
-      // 渲染出的最终形态, 重画只会丢信息(把"✅ 已通过"糊成"已经放行")。
-      // 不更新, 让 WeCom 端的卡面保持不变。
-      if (decoded.noopReqId !== undefined) {
-        log.info({ key }, "terminal re-click — identity, no update");
-        return;
-      }
-
-      // Cancel branch: resolved allow_window card was clicked again to cancel
-      // the auto-approve window for that chat. No pending to resolve.
-      if (decoded.cancelChatKey) {
-        const wmeta = getWindowMeta(decoded.cancelChatKey);
-        clearAutoWindow(decoded.cancelChatKey);
-        log.info({ chatKey: decoded.cancelChatKey }, "auto-window cancelled by click");
-        try {
-          await client.updateTemplateCard(
-            frame,
-            buildCancelledCard({
-              reqId: cbTaskId,  // 必须用回调的 task_id，否则微信拒更新
-              toolName: wmeta?.toolName ?? "授权",
-              toolInput: wmeta?.toolInput ?? {},
-              toolInputStr: "",
-              cwd: wmeta?.cwd ?? "",
-              sessionShort: "?",
-              chatKey: decoded.cancelChatKey,
-              windowMinutes: cfg.approval.windowMinutes,
-              danger: wmeta?.danger,
-              sessionName: wmeta?.sessionName,
-              singleNote: wmeta?.singleNote,
-              detailUrl: cbTaskId ? detailUrlFor(cbTaskId, decoded.cancelChatKey) : undefined,
-            }),
-          );
-          log.info({ chatKey: decoded.cancelChatKey, cbTaskId }, "cancel card updated in place");
-        } catch (e) {
-          log.warn({ err: (e as Error).message }, "updateTemplateCard (cancel) failed");
-        }
-        return;
-      }
-
-      const { reqId, decision } = decoded;
-      if (!reqId || !decision) {
-        log.info({ key }, "card event ignored (bad key)");
-        return;
-      }
-      // Snapshot meta BEFORE resolve (resolve deletes the entry).
-      const livePending = getPending(reqId);
-      const ok = resolvePending(reqId, decision);
-      // 兜底: 这张卡如果是被 sweep 提前 resolve 掉的"鬼卡", livePending 已经没了
-      // (resolvePendingsBySession 删过); 从 resolvedStash 里捞回原始 meta + 真实
-      // decision, 渲染成"已自动放行"形态而非 (probe)。
-      const snap = livePending ? undefined : getResolvedSnapshot(reqId);
-      const meta = livePending ?? snap?.meta;
-      const effectiveDecision: Decision = snap?.decision ?? decision;
-      const by = frame.body?.from?.userid ?? "?";
-      recordApprovalDecision(reqId, snap ? "swept" : effectiveDecision, by);
-      if (ok) log.info({ reqId, decision }, "card event resolved");
-      else if (snap) log.info({ reqId, snap: snap.decision }, "card event on swept card — rendering snapshot");
-      else {
-        // meta 完全缺失 (daemon 重启 / stash 过期 / 真探测包)。任何 update 都会用
-        // 空字段把原卡覆盖成 "(probe) · /"，比保留原卡更糟。直接放弃 update。
-        log.warn({ reqId, decision }, "card event for unknown reqId (probe? expired?) — skipping update to avoid clobbering original card");
-        return;
-      }
-
-      // 用户实际点击的那一下 — 通知 mirror 立刻 finalize 当前 liveStream,
-      // 后续的 tool_use / tool_result 走防抖 standalone 路径,避免点击后仍把
-      // 内容续写进同一个气泡。sweep 二次点击 (snap 命中, ok=false) 不触发,
-      // 避免重复 finalize。
-      if (ok && meta?.sessionId) onApproved?.(meta.sessionId);
-
-      // Refresh original card in place (must be within 5s of click).
-      // Independent of pending resolution: we always want visual ACK on any
-      // well-formed click so the user knows the click landed.
-      const toolInputStr = (() => {
-        try {
-          return JSON.stringify(meta?.toolInput ?? {}, null, 2);
-        } catch {
-          return String(meta?.toolInput);
-        }
-      })();
-      const sessionShort = meta?.sessionId ? meta.sessionId.slice(-8) : "?";
-      // snap 命中分支拆开判:
-      //  - snap.decision == allow_window → 这张卡是被 sweep 提前放行的"鬼卡",
-      //    渲染「已经放行」, 别画 allow_window 的「点击取消」 — 不然用户在被
-      //    批量放行的卡上点一下就会误取消整个自动窗口。
-      //  - 其它 decision → 已是 resolvePending 留下的快照(普通 resolve 也 stash),
-      //    用 buildResolvedCard 重画原文案 ("✅ 已通过" / "❌ 已拒绝" / 本会话通过),
-      //    避免降级到信息量更少的「已经放行」。
-      const isSwept = Boolean(snap && snap.decision === "allow_window");
-      try {
-        const card = isSwept
-          ? buildAlreadyResolvedCard({
-              reqId: cbTaskId || reqId,
-              toolName: meta?.toolName ?? "授权",
-              toolInput: meta?.toolInput ?? {},
-              toolInputStr,
-              cwd: meta?.cwd ?? "",
-              sessionShort,
-              sessionId: meta?.sessionId ?? "",
-              chatKey: meta?.chatKey ?? "",
-              windowMinutes: cfg.approval.windowMinutes,
-              danger: meta?.danger,
-              sessionName: meta?.sessionName,
-              denyReason: meta?.denyReason,
-              singleNote: meta?.singleNote,
-              detailUrl: detailUrlFor(reqId, meta?.chatKey),
-            })
-          : buildResolvedCard({
-              reqId,
-              toolName: meta?.toolName ?? "授权",
-              toolInput: meta?.toolInput,
-              toolInputStr,
-              cwd: meta?.cwd ?? "",
-              sessionShort,
-              windowMinutes: cfg.approval.windowMinutes,
-              decision: effectiveDecision,
-              by,
-              sessionId: meta?.sessionId ?? "",
-              chatKey: meta?.chatKey ?? "",
-              danger: meta?.danger,
-              sessionName: meta?.sessionName,
-              denyReason: meta?.denyReason,
-              singleNote: meta?.singleNote,
-              detailUrl: detailUrlFor(reqId, meta?.chatKey),
-            });
-        await client.updateTemplateCard(frame, card);
-        log.info({ reqId, decision, swept: Boolean(snap) }, "card updated in place");
-      } catch (e) {
-        log.warn({ err: (e as Error).message, reqId }, "updateTemplateCard failed");
-      }
-    },
-  );
+  const act = makeApprovalActionHandler({ cards: cards ?? resolveCardPort({ client, cfg, log }), log, cfg, ...(onApproved ? { onApproved } : {}) });
+  on("event.template_card_event", (frame) => {
+    const a = cardActionOf(frame);
+    if (a) void act(a).catch((e: unknown) => log.warn({ err: errText(e) }, "card action handler failed"));
+  });
 };

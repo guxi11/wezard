@@ -1,11 +1,18 @@
-// /card and /ask endpoints — used by MCP `send_card` / `ask_user`.
+// /card and /ask endpoints.
+//  - /ask 产出中立 Card, 经 CardPort 发出 (企微适配器渲染), 点击由 CardAction 消费, 并过 approvers 闸 (见 card-port.ts)。
+//  - /card 是企微专有逃生口: 调用方给的是**原始 TemplateCard**, 无损进不了中立 Card (字段集合是企微的超集: 任意 card_type / 模板字段),
+//    所以原样转发给企微 client, 不经 CardPort / 不改卡 / 不拦 approvers (它没有任何点击回调, 点击落在别人的监听里)。
 import type { WSClient, TemplateCard } from "@wecom/aibot-node-sdk";
 import type { Logger } from "pino";
+import type { Config } from "../shared/config.js";
+import { tagBadge } from "../shared/session-label.js";
+import type { ButtonTone, Card, CardAction } from "../shared/transport.js";
+import { makeClickGuard, resolveCardPort, type CardPort } from "./card-port.js";
 import type { Handler } from "./http.js";
 import { json, readBody } from "./http.js";
 import { reachable } from "./reach.js";
 import { createPending, resolvePending } from "./pending.js";
-import { tagBadge } from "../shared/session-label.js";
+import { cardActionOf, type Frame } from "./transport/wecom/index.js";
 
 const stripPrefix = (s: string): string => {
   const i = s.indexOf(":");
@@ -60,7 +67,17 @@ export const decodeAskKey = (s: string): { reqId: string; choice: string } | und
   return { reqId, choice };
 };
 
-export const makeAskHandler = (client: WSClient, log: Logger): Handler => {
+/** 企微 style 1 / 3 / 4 → primary / danger / default; 缺省 primary (今天 `o.style ?? 1`); 2 (灰) 中立契约里没有 → default。 */
+const toneOf = (style: number | undefined): ButtonTone => (style === 3 ? "danger" : style === 4 || style === 2 ? "default" : "primary");
+
+const isCardPort = (x: WSClient | CardPort): x is CardPort => typeof (x as CardPort).sendCard === "function";
+
+/** /ask 的 room: target key 去掉 #slot (CardPort 以 room 为地址; 适配器自己解出原生 chatid)。 */
+const roomOf = (chat: string): string => chat.split("#")[0] ?? chat;
+
+/** `src` 是 CardPort (接线后) 或现有 WSClient (过渡期, 包成企微 Transport); 过渡期要 `cfg` 才能让适配器读到热配置 (分块阈值 / 已知频道)。 */
+export const makeAskHandler = (src: WSClient | CardPort, log: Logger, cfg?: Config): Handler => {
+  const cards = isCardPort(src) ? src : resolveCardPort({ client: src, log, ...(cfg ? { cfg } : {}) });
   return async (req, res) => {
     const body = (await readBody(req)) as Partial<AskReq>;
     const chat = body.chat ?? "";
@@ -71,7 +88,7 @@ export const makeAskHandler = (client: WSClient, log: Logger): Handler => {
       json(res, 400, { ok: false, error: "missing chat / title / options" });
       return;
     }
-    if (!reachable(client, chat)) {
+    if (!cards.reachable(roomOf(chat))) {
       json(res, 503, { ok: false, error: "ws_disconnected" });
       return;
     }
@@ -81,21 +98,20 @@ export const makeAskHandler = (client: WSClient, log: Logger): Handler => {
       timeoutMs: timeoutSec * 1000,
     });
 
-    const card: TemplateCard = {
-      card_type: "button_interaction",
+    // 截断由调用方做 (适配器默认口径是最宽的): 标题 26 / 副标题 480 / 按钮 10 —— 企微线上形态不变。
+    const card: Card = {
+      id: reqId,
       // 与审批卡同规: 绑到 tagged 会话的卡片标题带该会话的 emoji 徽标。
-      main_title: { title: TRUNC(`${tagBadge(chat)}${title}`, 26) },
-      sub_title_text: body.detail ? TRUNC(body.detail, 480) : undefined,
-      task_id: reqId,
-      button_list: opts.map((o) => ({ text: TRUNC(o.label, 10), style: o.style ?? 1, key: askKey(reqId, o.key) })),
+      title: TRUNC(`${tagBadge(chat)}${title}`, 26),
+      ...(body.detail ? { subtitle: TRUNC(body.detail, 480) } : {}),
+      buttons: opts.map((o) => ({ key: askKey(reqId, o.key), label: TRUNC(o.label, 10), tone: toneOf(o.style) })),
     };
 
-    try {
-      await client.sendMessage(stripPrefix(chat), { msgtype: "template_card", template_card: card });
-    } catch (e) {
-      log.error({ err: (e as Error).message }, "ask card send failed");
+    const sent = await cards.sendCard(roomOf(chat), card);
+    if (!sent.ok) {
+      log.error({ err: sent.reason }, "ask card send failed");
       resolvePending(reqId, "deny"); // free pending slot
-      json(res, 502, { ok: false, error: `send: ${(e as Error).message}` });
+      json(res, 502, { ok: false, error: `send: ${sent.reason ?? "unknown"}` });
       return;
     }
 
@@ -110,13 +126,24 @@ export const makeAskHandler = (client: WSClient, log: Logger): Handler => {
   };
 };
 
-export const installAskEventListener = (client: WSClient, log: Logger): void => {
-  client.on("event.template_card_event", (frame) => {
-    const key = frame.body?.event?.event_key ?? "";
-    const decoded = decodeAskKey(key);
+/** /ask 卡的点击处理 (只认 `ASK|` 键; 别的卡的点击它不管)。有 cfg 时过 approvers 闸: 不在名单的点击不生效、回一句拒绝。 */
+export const makeAskActionHandler = ({ cards, log, cfg }: { cards: CardPort; log: Logger; cfg?: Pick<Config, "approval"> }): ((a: CardAction) => Promise<void>) => {
+  const guard = cfg ? makeClickGuard(cfg, cards, log) : async () => true;
+  return async (a) => {
+    const decoded = decodeAskKey(a.key);
     if (!decoded) return;
+    if (!(await guard(a))) return;
     // resolvePending coerces the value through Decision union; we abuse it for ask.
     const ok = resolvePending(decoded.reqId, decoded.choice as never);
     log.info({ ...decoded, ok }, "ask event resolved");
+  };
+};
+
+/** 过渡期的接线: 从 WSClient 的 `event.template_card_event` 取点击 (适配器 cardActionOf 同时认 event_key 的两处嵌套位置) 交给 makeAskActionHandler。 */
+export const installAskEventListener = (client: WSClient, log: Logger, cfg?: Config, cards?: CardPort): void => {
+  const act = makeAskActionHandler({ cards: cards ?? resolveCardPort({ client, log, ...(cfg ? { cfg } : {}) }), log, ...(cfg ? { cfg } : {}) });
+  (client as unknown as { on: (ev: string, fn: (frame: Frame) => void) => void }).on("event.template_card_event", (frame) => {
+    const a = cardActionOf(frame);
+    if (a) void act(a).catch((e: unknown) => log.warn({ err: (e as Error).message }, "ask action handler failed"));
   });
 };
