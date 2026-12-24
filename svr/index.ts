@@ -35,7 +35,7 @@ import { roomsDirOf } from "../shared/room.js";
 import { createStatsReader, statsDirOf } from "../shared/stats-store.js";
 import { canonicalDir } from "../shared/instance-id.js";
 import { DEFAULT_PORT_SPAN, EXIT_CONFIG, listenWithFallback, portsFileOf, writePorts } from "../shared/ports.js";
-import { envOf } from "../shared/home.js";
+import { envOf, homeRef } from "../shared/home.js";
 
 interface Args {
   host: string;
@@ -59,10 +59,10 @@ const buildDefaults = (): Args => {
     host: "0.0.0.0",
     port: 17891,
     portSpan: DEFAULT_PORT_SPAN,
-    stateDir: "~/.wezard/svr",
-    roomsDir: "~/.wezard/state/rooms",
-    statsDir: "~/.wezard/state/stats",
-    tokenFile: "~/.wezard/svr-token",
+    stateDir: homeRef("svr"),
+    roomsDir: homeRef("state", "rooms"),
+    statsDir: homeRef("state", "stats"),
+    tokenFile: homeRef("svr-token"),
     logLevel: "info",
   };
   try {

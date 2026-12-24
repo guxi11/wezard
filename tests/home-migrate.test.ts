@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { readdirSync } from "node:fs";
 import { envBoth, envOf, envPairs, homeDir, migrateHome } from "../shared/home.js";
 import { bindControlSocket } from "../daemon/control-socket.js";
 import { daemonRequest } from "../shared/daemon-client.js";
@@ -155,6 +156,14 @@ try {
   hook(pinned, { WEZARD_MANAGED: "1", AGENTTEAM_STATE_DIR: join(pinned, "n"), WEZARD_STATE_DIR: join(pinned, "o") });
   assert.equal(existsSync(join(pinned, "n", "modes", "s1")), true, "AGENTTEAM_STATE_DIR 优先");
   assert.equal(existsSync(join(pinned, "o", "modes", "s1")), false);
+
+  // ── ⑩ 代码里不许再写死 "~/.wezard…" 字符串字面量 (一律走 homeRef / homeDir) ──
+  const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(join(d, e.name)) : e.name.endsWith(".ts") ? [join(d, e.name)] : []);
+  const offenders = ["shared", "cli", "daemon", "mcp", "svr"].flatMap((d) => walk(join(process.cwd(), d))).filter((f) => !f.endsWith("shared/home.ts"))
+    .filter((f) => readFileSync(f, "utf8").split("\n").some((l) =>
+      /^\s*(\/\/|\*|\/\*)/.test(l) ? false : /["']~\/\.wezard/.test(l.replace(/`[^`]*`/g, ""))));
+  assert.deepEqual(offenders, [], "这些文件还写死了 ~/.wezard 字面量");
 
   console.log("home-migrate.test: ok");
 } finally {

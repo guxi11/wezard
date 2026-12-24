@@ -25,6 +25,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { expandHome } from "../shared/paths.js";
+import { homeRef } from "../shared/home.js";
 import { augmentedPath } from "../shared/exec-path.js";
 import { activeBackends, type CliBackend, type CliBackendName } from "../shared/cli-backends.js";
 
@@ -40,7 +41,7 @@ const MEMORY_KEY = "MEMORY.md";
 
 const MAX_BYTES = 512 * 1024;
 
-const CFGSYNC_ROOT = "~/.wezard/cfgsync";
+const CFGSYNC_ROOT = homeRef("cfgsync");
 
 interface ProjectRoot {
   name: CliBackendName;
