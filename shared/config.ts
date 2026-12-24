@@ -383,6 +383,27 @@ const Weixin = z.object({
   stateFile: z.string().default("~/.wezard/weixin.json").describe("已绑定账号与收发游标 (含凭据, 0600)"),
 });
 
+// 可替换接入层 (shared/transport.ts): 企微 / 微信仍各自读 `bot.*` / `weixin.*`, 这里只收新增的传输。
+// 整节 gate hidden (同 bot): 开一个新传输 = 多一个能驱动本机的入口, 凭据走 secrets.json 的既有 deep-merge。
+const Feishu = z.object({
+  appId: z.string().min(1).describe("飞书自建应用 App ID"),
+  appSecret: z.string().min(1).describe("飞书自建应用 App Secret"),
+  encryptKey: z.string().optional().describe("事件加密 Encrypt Key (长连接模式可不填)"),
+  verificationToken: z.string().optional().describe("事件校验 Verification Token (长连接模式可不填)"),
+  domain: z.enum(["feishu", "lark"]).default("feishu").describe("feishu = 飞书国内版, lark = 国际版"),
+  botName: z.string().default("").describe("机器人在群里被 @ 时的显示名 (用来剥掉文本里的 @机器人); 空 = 按事件里的 mention 判"),
+});
+const Slack = z.object({
+  botToken: z.string().min(1).describe("Slack Bot User OAuth Token (xoxb-…)"),
+  appToken: z.string().min(1).describe("Slack App-Level Token (xapp-…, Socket Mode 用)"),
+  signingSecret: z.string().optional().describe("Signing Secret (Socket Mode 可不填)"),
+  botName: z.string().default("").describe("机器人被 @ 时的显示名; 空 = 按 auth.test 取的 bot user id 判"),
+});
+const Transports = z.object({
+  feishu: Feishu.optional().describe("飞书传输; 缺省 = 不启用"),
+  slack: Slack.optional().describe("Slack 传输; 缺省 = 不启用"),
+});
+
 // 按难度分档: 显式 model / effort 压过档位; CLI 统一由 wrc.defaultCli 决定。
 const Tier = z.object({
   model: z.string().default("").describe("当前后端的模型名或 ID; Claude 可用 haiku / sonnet / opus; 空 = CLI 默认"),
@@ -517,6 +538,7 @@ export const ConfigSchema = z.object({
   models: hot(Models.default({}).describe("按任务难度分档的模型 / effort, 以及管家档位")),
   sync: knob(Sync.default({ targets: [] }).describe("把 MCP / hook 注册写进各 CLI 的 settings.json; 改完跑 `wezard sync` 才生效"), { gate: "card" }),
   weixin: Weixin.default({}).describe("微信 ClawBot 通道: 扫码绑定、收发节流"),
+  transports: knob(Transports.default({}).describe("新增 IM 传输 (飞书 / Slack) 的凭据与开关; 企微 / 微信仍用 bot / weixin"), { gate: "hidden" }),
   external: knob(External.default({}).describe("外部 agent 接入 (CoC): 总开关 + 调用方与接待 wizard; 口令在 <wezard home>/external/"), { gate: "card", apply: "hot" }),
   svr: Svr.default({}).describe("独立详情中转服务 (wezard svr); svr 自己启动时读, 改完重启 svr 才生效"),
 });

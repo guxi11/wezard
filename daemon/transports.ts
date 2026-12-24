@@ -1,0 +1,125 @@
+// Transport registry (agentteam 阶段 2 · P2-contract): daemon 里所有传输的唯一出口 / 入口。
+// 本节点只落接口 + 最小可测的实现, **没有任何调用方接线**: 今天的出站 (outbound.ts / index.ts notifyChat / last-response 补丁) 仍走企微 client。
+//
+//  - `of(room)`: 先问非企微的传输 (owns 依序), 都不认才落到企微 —— 企微适配器的 owns 可以宽松, 兜底语义由这里保证;
+//    不绑传输的 room (dm: / adhoc:) 没有传输, 返回 undefined。
+//  - 出站中间件: `use({name, before?, after?})`。before 依序改写 / 丢弃一条出站 (今天 installResponseTracker 的 footer / 空消息 gate),
+//    after 看结果 (记账); 对所有传输一视同仁。本节点不挂任何中间件, 只留挂点。
+//  - 入站: `start(sink)` 把每个传输的 sink 汇成同一个: 下游只订阅一处, 不必知道有几个传输。
+import { isBoundId } from "../shared/room-kind.js";
+import type { Addr, Card, CardAction, HumanLine, InboundSink, OutMsg, SendResult, Transport, TransportId, TransportStatus } from "../shared/transport.js";
+
+/** 一次出站的上下文: 中间件据此决定要不要动手。 */
+export interface OutCtx { room: string; addr: Addr; transport: TransportId; what: "text" | "card" }
+
+/** before 的裁决: 原样 / 改写后的消息 / 丢弃 (带原因, 出站方收到 ok:true + reason, 不当失败)。 */
+export type BeforeVerdict = OutMsg | { drop: string };
+
+export interface OutboundMiddleware {
+  name: string;
+  /** 只作用于文本 (卡片不过 before: 卡片没有「空消息」「footer」)。 */
+  before?(ctx: OutCtx, m: OutMsg): BeforeVerdict | Promise<BeforeVerdict>;
+  /** 文本与卡片都会走; 抛错被吞 (记账不该拦出站)。 */
+  after?(ctx: OutCtx, r: SendResult): void | Promise<void>;
+}
+
+const isDrop = (v: BeforeVerdict): v is { drop: string } => typeof (v as { drop?: unknown }).drop === "string";
+
+export interface TransportRegistry {
+  register(t: Transport): void;
+  /** 这个 room 归哪个传输; 找不到 = undefined。 */
+  of(room: string): Transport | undefined;
+  byId(id: TransportId): Transport | undefined;
+  all(): readonly Transport[];
+  use(mw: OutboundMiddleware): void;
+  /** room 里的入站行该落哪个 room: 适配器遗留钩子 > roomOf(addr)。 */
+  roomOfLine(l: HumanLine): string | undefined;
+  send(room: string, m: OutMsg): Promise<SendResult>;
+  sendCard(room: string, c: Card, asker?: string): Promise<SendResult>;
+  /** 启动全部传输, 入站汇进 sink; 单个传输起不来只记成 lifecycle fatal, 不拖垮别的。 */
+  start(sink: InboundSink): Promise<void>;
+  stop(): Promise<void>;
+  status(): Record<string, TransportStatus>;
+}
+
+const noTransport = (room: string): SendResult => ({ ok: false, reason: `no transport for room ${room}`, retryable: false });
+
+export const createTransportRegistry = (): TransportRegistry => {
+  const transports: Transport[] = [];
+  const middleware: OutboundMiddleware[] = [];
+  const byId = (id: TransportId): Transport | undefined => transports.find((t) => t.id === id);
+
+  const of = (room: string): Transport | undefined => {
+    if (!isBoundId(room)) return undefined;
+    return transports.filter((t) => t.id !== "wecom").find((t) => t.owns(room)) ?? byId("wecom");
+  };
+
+  const runAfter = async (ctx: OutCtx, r: SendResult): Promise<void> => {
+    for (const mw of middleware) {
+      try { await mw.after?.(ctx, r); } catch { /* 记账不拦出站 */ }
+    }
+  };
+
+  const send = async (room: string, m: OutMsg): Promise<SendResult> => {
+    const t = of(room);
+    const addr = t?.addrOf(room);
+    if (!t || !addr) return noTransport(room);
+    const ctx: OutCtx = { room, addr, transport: t.id, what: "text" };
+    let cur: OutMsg = m;
+    for (const mw of middleware) {
+      if (!mw.before) continue;
+      const v = await mw.before(ctx, cur);
+      if (isDrop(v)) {
+        const r: SendResult = { ok: true, reason: `dropped by ${mw.name}: ${v.drop}` };
+        await runAfter(ctx, r);
+        return r;
+      }
+      cur = v;
+    }
+    const r = await t.send(addr, cur);
+    await runAfter(ctx, r);
+    return r;
+  };
+
+  const sendCard = async (room: string, c: Card, asker?: string): Promise<SendResult> => {
+    const t = of(room);
+    const base = t?.addrOf(room);
+    if (!t || !base) return noTransport(room);
+    const addr = t.cardTarget?.(base, asker) ?? base;
+    const ctx: OutCtx = { room, addr, transport: t.id, what: "card" };
+    const r = await t.sendCard(addr, c);
+    await runAfter(ctx, r);
+    return r;
+  };
+
+  const merged = (sink: InboundSink): InboundSink => ({
+    message: (l: HumanLine) => sink.message(l),
+    action: (a: CardAction) => sink.action(a),
+    lifecycle: (e) => sink.lifecycle(e),
+  });
+
+  return {
+    register: (t) => {
+      if (byId(t.id)) throw new Error(`transport already registered: ${t.id}`);
+      transports.push(t);
+    },
+    of,
+    byId,
+    all: () => transports,
+    use: (mw) => { middleware.push(mw); },
+    roomOfLine: (l) => {
+      const t = byId(l.transport);
+      return t ? (t.inboundRoom?.(l) ?? t.roomOf(l.addr)) : undefined;
+    },
+    send,
+    sendCard,
+    start: async (sink) => {
+      await Promise.all(transports.map(async (t) => {
+        try { await t.start(merged(sink)); }
+        catch (e) { sink.lifecycle({ transport: t.id, state: "fatal", reason: (e as Error).message }); }
+      }));
+    },
+    stop: async () => { await Promise.all(transports.map((t) => t.stop().catch(() => undefined))); },
+    status: () => Object.fromEntries(transports.map((t) => [t.id, t.status()])),
+  };
+};
