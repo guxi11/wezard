@@ -77,6 +77,10 @@ while [[ -L "$self" ]]; do
 done
 REPO_ROOT="$(cd -P "$(dirname "$self")/.." && pwd)"
 
+# 改名前发过的全局包名: wezard 是原包, agentcorps / squadchat 是没人用的占位包 (都已 deprecate)。
+# 它们与 corps-cli 提供同名 bin, `update` 要先卸掉它们; `__update-finish` 靠这份名单认旧目录。
+LEGACY_PKGS="wezard agentcorps squadchat"
+
 cmd="${1:-status}"
 shift || true
 
@@ -116,8 +120,8 @@ wezard <subcommand>
                          .name = that wizard's session (same as IM `/audit <.name>`); slot = the part after # in a target key (legacy)
   ext <enroll|ask|wait|inbox|ack|cancel|status|rotate>
                          outward-facing agent bridge (CoC): enroll (owner approves a card), ask a wizard, collect answers
-  update                 npm i -g wezard@latest + repoint/restart daemon + sync (one command, see /wezard:update)
-  uninstall              full teardown: stop daemon + unsync + plugin uninstall + remove daemon (run before `npm uninstall -g`)
+  update                 npm i -g corps-cli@latest (removes the old wezard/agentcorps/squadchat global pkg) + repoint/restart daemon + sync (one command, see /wezard:update)
+  uninstall              full teardown: stop daemon + unsync + plugin uninstall + remove daemon (run before `npm uninstall -g corps-cli`)
                          add `--purge` to also delete the state dir (~/.agentteam)
   version                print wezard version
   help
@@ -140,7 +144,7 @@ exec_node() {
       echo "[agentteam] building..."
       (cd "$REPO_ROOT" && npm install --silent && npx tsc -p tsconfig.json) || { echo "build failed"; exit 1; }
     else
-      echo "[agentteam] missing $script — try 'npm install -g wezard' to reinstall" >&2
+      echo "[agentteam] missing $script — try 'npm install -g corps-cli' to reinstall" >&2
       exit 1
     fi
   fi
@@ -418,17 +422,54 @@ case "$cmd" in
     # from (plugin cache copy / dev checkout), so: install first, then re-exec
     # the FRESH npm copy (__update-finish) for every post-install step.
     command -v npm >/dev/null 2>&1 || { echo "[agentteam] npm not on PATH" >&2; exit 1; }
-    LATEST="$(npm view wezard version 2>/dev/null || true)"
-    [[ -n "$LATEST" ]] || { echo "[agentteam] cannot resolve npm latest ('npm view wezard version' failed)" >&2; exit 1; }
-    NPM_WEZARD="$(npm root -g 2>/dev/null)/wezard"
+    PKG="corps-cli"
+    LATEST="$(npm view "$PKG" version 2>/dev/null || true)"
+    [[ -n "$LATEST" ]] || { echo "[agentteam] cannot resolve npm latest ('npm view $PKG version' failed)" >&2; exit 1; }
+    NPM_ROOT="$(npm root -g 2>/dev/null)"
+    NPM_PKG="$NPM_ROOT/$PKG"
     # Judge "already latest" by the GLOBAL copy — the thing being updated. The
     # invoking copy may be a dev checkout ahead of npm; its version says
     # nothing about the global install and must not gate (or downgrade) it.
     GLOBAL_VER="none"
-    [[ -f "$NPM_WEZARD/package.json" ]] && GLOBAL_VER="$(pkg_version "$NPM_WEZARD")"
-    if [[ "$GLOBAL_VER" == "$LATEST" ]]; then
+    [[ -f "$NPM_PKG/package.json" ]] && GLOBAL_VER="$(pkg_version "$NPM_PKG")"
+    # Pre-rename global packages (wezard, and the unused placeholders agentcorps /
+    # squadchat) ship the SAME bins (agentteam / wezard…) as corps-cli, so
+    # `npm i -g corps-cli` next to one dies with EEXIST. Their presence alone
+    # means "needs update", whatever corps-cli's own version says.
+    LEGACY=""
+    for n in $LEGACY_PKGS; do
+      [[ -f "$NPM_ROOT/$n/package.json" ]] && LEGACY="$LEGACY $n"
+    done
+    LEGACY="${LEGACY# }"
+    if [[ -z "$LEGACY" && "$GLOBAL_VER" == "$LATEST" ]]; then
       echo "[agentteam] already latest ($LATEST)"
       exit 0
+    fi
+    # What to put back if the install fails after the uninstall (read NOW —
+    # the dirs are gone afterwards): corps-cli's own version, else the first legacy pkg.
+    FROM_LABEL="$GLOBAL_VER"; BACK_SPEC=""
+    if [[ "$GLOBAL_VER" != "none" ]]; then BACK_SPEC="$PKG@$GLOBAL_VER"
+    elif [[ -n "$LEGACY" ]]; then
+      first="${LEGACY%% *}"; BACK_SPEC="$first@$(pkg_version "$NPM_ROOT/$first")"; FROM_LABEL="$BACK_SPEC"
+    fi
+    if [[ -n "$LEGACY" ]]; then
+      # Remove first, install second — NOT `npm i -g --force` then uninstall:
+      # npm's uninstall unlinks the bin names the removed package declared, and
+      # those names now point at corps-cli, so the new install would end up with
+      # no `agentteam` / `wezard` on PATH at all (verified against npm 10).
+      # This is safe for the running script: bash has already parsed this whole
+      # `case` arm, and an unlinked file stays readable through its open fd; we
+      # only ever `exec` the NEW copy afterwards. corps-cli itself goes in the
+      # same uninstall when present, so the reinstall starts from a clean slate
+      # and re-creates the bin links (a same-version reinstall may skip them).
+      # Window of exposure: hooks/daemon files vanish until the install ends
+      # (seconds); if the install fails we put the primary previous package back.
+      RM_PKGS="$LEGACY"
+      [[ "$GLOBAL_VER" != "none" ]] && RM_PKGS="$PKG $RM_PKGS"
+      echo "[agentteam] old global package(s) found ($LEGACY) — they share bin names with $PKG; removing: npm uninstall -g $RM_PKGS"
+      # shellcheck disable=SC2086
+      npm uninstall -g $RM_PKGS \
+        || { echo "[agentteam] npm uninstall -g $RM_PKGS failed — nothing was installed; fix it by hand and rerun 'wezard update'" >&2; exit 1; }
     fi
     # Install the version we just RESOLVED, online — never the bare `latest`
     # tag off npm's cached metadata. `npm view` forces a network read
@@ -436,16 +477,25 @@ case "$cmd" in
     # for 5 minutes: right after a release the install could still resolve the
     # previous version's tag entry and die on a tarball 404 for a version
     # nobody asked for, while the line above happily printed the new one.
-    echo "[agentteam] global $GLOBAL_VER → $LATEST: npm i -g wezard@$LATEST ..."
-    npm i -g "wezard@$LATEST" --prefer-online --no-audit --no-fund \
-      || { echo "[agentteam] npm install failed ($LATEST) — if it was just published the registry may still be propagating, rerun 'wezard update'" >&2; exit 1; }
-    [[ -f "$NPM_WEZARD/cli/wezard.sh" ]] \
-      || { echo "[agentteam] $NPM_WEZARD/cli/wezard.sh missing after install" >&2; exit 1; }
+    echo "[agentteam] global $FROM_LABEL → $LATEST: npm i -g $PKG@$LATEST ..."
+    if ! npm i -g "$PKG@$LATEST" --prefer-online --no-audit --no-fund; then
+      echo "[agentteam] npm install failed ($LATEST) — if it was just published the registry may still be propagating, rerun 'wezard update'" >&2
+      if [[ -n "$LEGACY" ]]; then
+        # Best effort: bring back ONE previous package (corps-cli > wezard > …) so
+        # the machine isn't left without any install; the others share its bins.
+        echo "[agentteam] restoring previous install: npm i -g $BACK_SPEC" >&2
+        npm i -g "$BACK_SPEC" --no-audit --no-fund >/dev/null 2>&1 \
+          || echo "[agentteam] restore failed — run 'npm i -g $PKG' by hand" >&2
+      fi
+      exit 1
+    fi
+    [[ -f "$NPM_PKG/cli/wezard.sh" ]] \
+      || { echo "[agentteam] $NPM_PKG/cli/wezard.sh missing after install" >&2; exit 1; }
     # postinstall (run by npm above) refreshed the Claude plugin marketplace
     # copy — hook/MCP/commands in ~/.claude/plugins are already on the new tag.
-    grep -qE '^[[:space:]]*__update-finish\)' "$NPM_WEZARD/cli/wezard.sh" \
+    grep -qE '^[[:space:]]*__update-finish\)' "$NPM_PKG/cli/wezard.sh" \
       || { echo "[agentteam] installed copy missing __update-finish" >&2; exit 1; }
-    exec bash "$NPM_WEZARD/cli/wezard.sh" __update-finish "$GLOBAL_VER"
+    exec bash "$NPM_PKG/cli/wezard.sh" __update-finish "$FROM_LABEL"
     ;;
   __update-finish)
     # Internal tail of `update` — always runs from the freshly installed npm
@@ -460,6 +510,8 @@ case "$cmd" in
     #                  npm update doesn't touch it; reload only, skip sync too
     #                  (a dev setup's sync targets must keep pointing at the
     #                  dev repo, not the npm copy)
+    #   legacy pkg   → <prefix>/lib/node_modules/{wezard,agentcorps,squadchat}
+    #                  (pre-rename npm name; `update` just uninstalled it) → repoint
     #   other path   → stale npm prefix (e.g. nvm node switch) → repoint via
     #                  install.sh; same path → plist regen + restart
     daemon_home() {
@@ -470,6 +522,11 @@ case "$cmd" in
       esac
     }
     is_dev_checkout() { [[ -d "$1/.git" || -f "$1/tsconfig.json" ]]; }
+    # A global-package dir of a pre-rename name. Judged by path shape, not existence:
+    # the dir is already gone by now, and must never be mistaken for a dev checkout.
+    is_legacy_pkg_dir() {
+      local n; for n in $LEGACY_PKGS; do [[ "$1" == */node_modules/"$n" ]] && return 0; done; return 1
+    }
     svr_registered() {
       case "$OS" in
         Darwin) [[ -f "$HOME_DIR/Library/LaunchAgents/com.agentteam.svr.plist" || -f "$HOME_DIR/Library/LaunchAgents/com.wezard.svr.plist" ]] ;;
@@ -480,7 +537,7 @@ case "$cmd" in
     HOME_NOW="$(daemon_home)"
     if [[ -z "$HOME_NOW" ]]; then
       echo "[agentteam] daemon not installed — skipping daemon restart ('wezard init' to install)"
-    elif is_dev_checkout "$HOME_NOW"; then
+    elif ! is_legacy_pkg_dir "$HOME_NOW" && is_dev_checkout "$HOME_NOW"; then
       echo "[agentteam] daemon runs from source ($HOME_NOW) — npm update doesn't touch it; reloading as-is"
       old_pid="$(daemon_pid)"
       graceful_stop >/dev/null 2>&1 || true
@@ -490,8 +547,11 @@ case "$cmd" in
       echo "[agentteam] update done."
       exit 0
     else
-      [[ "$HOME_NOW" != "$REPO_ROOT" ]] \
-        && echo "[agentteam] daemon points at a stale install ($HOME_NOW) — repointing via install.sh"
+      if is_legacy_pkg_dir "$HOME_NOW"; then
+        echo "[agentteam] daemon still points at the pre-rename package ($HOME_NOW) — repointing to $REPO_ROOT via install.sh"
+      elif [[ "$HOME_NOW" != "$REPO_ROOT" ]]; then
+        echo "[agentteam] daemon points at a stale install ($HOME_NOW) — repointing via install.sh"
+      fi
       # NEVER bootout a live daemon: its SIGTERM handler awaits http.close(),
       # which blocks forever on a hung long-poll and wedges launchctl. Die via
       # HTTP first so install.sh's bootout finds a corpse, instant and clean.
@@ -509,6 +569,17 @@ case "$cmd" in
       "$(command -v node)" "$REPO_ROOT/dist/cli/sync.js" \
         || echo "[agentteam] sync failed — run 'wezard sync' manually" >&2
     fi
+    # Claude's `wezard-local` marketplace is a DIRECTORY source (an absolute path
+    # into the package, see init.ts) — if it still names a pre-rename dir, the
+    # plugin's commands/* can no longer refresh. Hint only: re-adding a marketplace
+    # under the same name is the claude CLI's call, not something to automate blind.
+    for d in "$HOME_DIR/.claude" "$HOME_DIR/.claude-internal"; do
+      for n in $LEGACY_PKGS; do
+        grep -qs "/node_modules/$n\"" "$d/plugins/known_marketplaces.json" && {
+          echo "[agentteam] $d: marketplace wezard-local still points at the old package dir — run 'wezard init' (re-registers it) or: claude plugin marketplace remove wezard-local && claude plugin marketplace add $REPO_ROOT && claude plugin install wezard@wezard-local --scope user" >&2
+          break; }
+      done
+    done
     echo "[agentteam] update done. Hook code refreshes per tool call; restart running sessions to pick up the new MCP server & commands."
     ;;
   uninstall)
@@ -536,7 +607,7 @@ case "$cmd" in
     else
       echo "[agentteam] cleaned. state kept at $AT_HOME — remove with 'wezard uninstall --purge' or 'rm -rf $AT_HOME'"
     fi
-    echo "[agentteam] safe to 'npm uninstall -g wezard' now"
+    echo "[agentteam] safe to 'npm uninstall -g corps-cli' now"
     ;;
   mirror-status)
     http_get /mirror/status | jq . 2>/dev/null || http_get /mirror/status
