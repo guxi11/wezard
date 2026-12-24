@@ -6,7 +6,7 @@ import type { WSClient } from "@wecom/aibot-node-sdk";
 import type { Logger } from "pino";
 import { baseOfKey } from "../shared/session-label.js";
 import { errText } from "./last-response.js";
-import { planMedia, type MediaKind, type MediaSpec, type SendMedia } from "./media.js";
+import { inboxName, planMedia, saveToInbox, sniffExt, type MediaKind, type MediaSpec, type SendMedia } from "./media.js";
 
 // SDK 1.0.7 把每个回执的等待写死 5s (aibot-node-sdk #27), 大文件分片的回执常 6–8s 才到,
 // 被误判失败、重传又被服务端拒。上传期间放宽, 最后一个上传结束时还原 —— 期间别的发送
@@ -29,7 +29,7 @@ const widenAck = (client: WSClient): (() => void) => {
 const ackState = new WeakMap<AckKnob, { n: number; orig: number }>();
 
 /** `chat:wr…#slot` → `wr…`: SDK 只认裸 chatid / userid。 */
-const chatIdOf = (target: string): string => baseOfKey(target).replace(/^(user|chat|group):/, "");
+export const chatIdOf = (target: string): string => baseOfKey(target).replace(/^(user|chat|group):/, "");
 
 /** 上传一份本地媒体, 换 media_id —— 频道帖子 / 评论的 image_list · inline_file_list 要它
  *  (那条路不能走 sendMediaMessage: 频道没有群 chatid)。校验与 sendMedia 共用 planMedia。 */
@@ -67,5 +67,24 @@ export const aibotSendMedia = (face: WSClient, log: Logger): SendMedia => async 
   } catch (e) {
     log.warn({ chatId, kind: up.kind, name: up.name, bytes: up.bytes, err: errText(e) }, "tx media failed");
     return { ok: false, reason: `企微拒收 (${up.kind} ${up.name}): ${errText(e)}` };
+  }
+};
+
+/** 下载并解密一份入站企微媒体到 inbox (图片 / 文件 / 视频): 落盘名留原文件名 (没有就按魔数补扩展名), 瞬时失败重试一次。
+ *  与 inbound.ts 的 downloadToInbox 同一份行为 (那份是模块私有的, 本节点不动 inbound), 给 Transport.download 用。 */
+export const downloadAibotMedia = async (
+  client: Pick<WSClient, "downloadFile">, log: Logger, inboxDir: string,
+  a: { url: string; aesKey?: string; msgid: string; index: number },
+  attempt = 0,
+): Promise<{ ok: true; path: string; bytes: number } | { ok: false; reason: string }> => {
+  try {
+    const { buffer, filename } = await client.downloadFile(a.url, a.aesKey);
+    const saved = saveToInbox(inboxDir, inboxName(a.msgid, a.index, filename || `media${sniffExt(buffer)}`), buffer);
+    if ("reason" in saved) { log.warn({ bytes: buffer.length, reason: saved.reason }, "media not saved"); return { ok: false, reason: saved.reason }; }
+    log.info({ url: a.url.slice(0, 80), bytes: buffer.length, abs: saved.path }, "media saved");
+    return { ok: true, path: saved.path, bytes: buffer.length };
+  } catch (e) {
+    log.error({ err: errText(e), attempt }, "media download failed");
+    return attempt < 1 ? downloadAibotMedia(client, log, inboxDir, a, attempt + 1) : { ok: false, reason: errText(e) };
   }
 };
