@@ -12,8 +12,8 @@ import type { Addr, Card, CardAction, HumanLine, InboundSink, OutMsg, SendResult
 /** 一次出站的上下文: 中间件据此决定要不要动手。 */
 export interface OutCtx { room: string; addr: Addr; transport: TransportId; what: "text" | "card" }
 
-/** before 的裁决: 原样 / 改写后的消息 / 丢弃 (带原因, 出站方收到 ok:true + reason, 不当失败)。 */
-export type BeforeVerdict = OutMsg | { drop: string };
+/** before 的裁决: 原样 / 改写后的消息 / 拆成依次发出的几条 (每条自带头尾, 如超长正文按传输上限分页) / 丢弃 (带原因, 出站方收到 ok:true + reason, 不当失败)。 */
+export type BeforeVerdict = OutMsg | readonly OutMsg[] | { drop: string };
 
 export interface OutboundMiddleware {
   name: string;
@@ -24,6 +24,7 @@ export interface OutboundMiddleware {
 }
 
 const isDrop = (v: BeforeVerdict): v is { drop: string } => typeof (v as { drop?: unknown }).drop === "string";
+const asList = (v: OutMsg | readonly OutMsg[]): readonly OutMsg[] => (Array.isArray(v) ? v : [v as OutMsg]);
 
 export interface TransportRegistry {
   register(t: Transport): void;
@@ -65,18 +66,30 @@ export const createTransportRegistry = (): TransportRegistry => {
     const addr = t?.addrOf(room);
     if (!t || !addr) return noTransport(room);
     const ctx: OutCtx = { room, addr, transport: t.id, what: "text" };
-    let cur: OutMsg = m;
+    let cur: readonly OutMsg[] = [m];
     for (const mw of middleware) {
       if (!mw.before) continue;
-      const v = await mw.before(ctx, cur);
-      if (isDrop(v)) {
-        const r: SendResult = { ok: true, reason: `dropped by ${mw.name}: ${v.drop}` };
-        await runAfter(ctx, r);
-        return r;
+      const next: OutMsg[] = [];
+      for (const one of cur) {
+        const v = await mw.before(ctx, one);
+        if (isDrop(v)) {
+          const r: SendResult = { ok: true, reason: `dropped by ${mw.name}: ${v.drop}` };
+          await runAfter(ctx, r);
+          return r;
+        }
+        next.push(...asList(v));
       }
-      cur = v;
+      cur = next;
     }
-    const r = await t.send(addr, cur);
+    // 几条依次发; 第一条失败就停 (后面的发出去也是缺了头的残篇), 回那条的失败。
+    const sent: SendResult[] = [];
+    for (const one of cur) {
+      const r = await t.send(addr, one);
+      if (!r.ok) { await runAfter(ctx, r); return r; }
+      sent.push(r);
+    }
+    const ids = sent.flatMap((r) => r.msgIds ?? (r.msgId ? [r.msgId] : []));
+    const r: SendResult = { ok: true, ...(sent[0]?.msgId ? { msgId: sent[0].msgId } : {}), ...(ids.length > 1 ? { msgIds: ids } : {}) };
     await runAfter(ctx, r);
     return r;
   };

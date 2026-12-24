@@ -118,7 +118,8 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
 
   const sendThread = async (container: string, root: string, md: string, files: readonly OutFile[]): Promise<SendResult> => {
     const { media, lost } = await uploadTopicMedia(container, files);
-    const chunks = splitMarkdown(md, caps.maxTextBytes);
+    // splitMarkdown("") === [""]: 空文本不能当一条评论发 (企微拒收, 且素材跟着丢)。
+    const chunks = md.trim() ? splitMarkdown(md, caps.maxTextBytes) : [];
     // 只有素材没有正文也要发一条 (企微评论 content 不能缺): 用空串的话会被拒, 给一个最小占位。
     const parts = chunks.length ? chunks : media ? [" "] : [];
     for (const [i, c] of parts.entries()) {
@@ -129,7 +130,8 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
   };
 
   const sendChat = async (chat: string, md: string, files: readonly OutFile[]): Promise<SendResult> => {
-    for (const c of splitMarkdown(md, caps.maxTextBytes)) await client.sendMessage(chat, { msgtype: "markdown", markdown: { content: c } });
+    // 同上: 没有正文就不发文本, 直接走素材 (空 markdown 被拒时抛错会让后面的文件一个都发不出去)。
+    for (const c of md.trim() ? splitMarkdown(md, caps.maxTextBytes) : []) await client.sendMessage(chat, { msgtype: "markdown", markdown: { content: c } });
     const lost: string[] = [];
     const sendMedia = aibotSendMedia(client, log);
     for (const f of files) {
@@ -277,7 +279,11 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
       offs.push(() => (client as unknown as { off(e: string, f: unknown): void }).off(ev, fn));
     };
     // 只订 `message` 一个事件: SDK 对每条消息先 emit "message" 再按 msgtype 分发, 订 message.<type> 会重复。
-    on("message", guard("message", (frame: Frame) => { const l = humanLineOf(frame, { ...mentionCtx(), now }); if (l) sink.message(l); }));
+    on("message", guard("message", (frame: Frame) => {
+      const l = humanLineOf(frame, { ...mentionCtx(), now });
+      if (l) sink.message(l);
+      else log.debug({ msgid: (frame.body as { msgid?: string } | undefined)?.msgid, msgtype: (frame.body as { msgtype?: string } | undefined)?.msgtype }, "wecom: 帧没有可归一的人话 (缺 msgid / 发话人, 或非人话类 msgtype), 不进 sink");
+    }));
     on("event.template_card_event", guard("action", (frame: Frame) => { const a = cardActionOf(frame, now()); if (a) sink.action(a); }));
     on("authenticated", guard("up", () => sink.lifecycle({ transport: "wecom", state: "up" })));
     on("disconnected", guard("down", (reason?: string) => sink.lifecycle({ transport: "wecom", state: "down", ...(reason ? { reason: String(reason) } : {}) })));

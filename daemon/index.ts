@@ -51,7 +51,7 @@ import { installApprovalEventListener, makeApproveHandler, releaseForSkipAll, re
 import { initDetailPersistence, makeDetailHandler, chatHandlers, configureRemoteForward, chatUrlFor, chatUrlsFor, detailRoots, publicBaseOf, setViewPort, linksDead, setRoomReader, setWorldFactsProvider, recordCharter, backfillCharter, lastChannelOf, setChannelRef } from "./detail.js";
 import { EMPTY_FACTS, type WorldFacts, type WorldFactWizard } from "../shared/world.js";
 import { clearAutoWindow, initAutoWindowPersistence, setAutoWindow } from "./session-cache.js";
-import { chatOutboundMiddleware, makeMessageHandler, mayCoverPlaceholder, planOutbound, registryRoomOf, topicOutboundSource } from "./outbound.js";
+import { chatOutboundMiddleware, fileRouteOf, makeMessageHandler, mayCoverPlaceholder, planOutbound, registryRoomOf, topicOutboundSource } from "./outbound.js";
 import { createTransportRegistry } from "./transports.js";
 import { createWecomTransport, type TopicRoomFacts } from "./transport/wecom/index.js";
 import { resolveInboundRoom } from "./inbound-room.js";
@@ -378,6 +378,7 @@ const main = async (): Promise<void> => {
     policy: (chatid) => responseFormatPolicy(cfg, { chatid }, (target) => chatUrlFor(cfg.daemon, target)),
     up: () => ws.client.isConnected,
     log: log.child({ mod: "chat-gate" }),
+    maxBytes: () => cfg.wrc.mirror.chunkBytes,
   }));
   const mirrorStore = loadMirrorStore(cfg.wrc.mirror.attachmentsFile);
   // 定时任务表 —— 每条任务是 ~/.wezard/tasks/<id>.task.mjs 一份可注入代码的配置
@@ -1584,7 +1585,7 @@ const main = async (): Promise<void> => {
       // 直接用 sendMediaMessage 发到那里只会被频道出站补丁当「不支持的 msgtype」丢掉 (channel.ts)。
       // 帖子 (post) 的素材由适配器自己上传 (随 registry.send 的 files 带), 群 / 微信照旧逐个 sendMedia。
       let topicMedia: TopicMedia | undefined;
-      if (row.files?.length && plan.via === "channel") {
+      if (row.files?.length && fileRouteOf(plan) === "topic-media") {
         const imageIds: string[] = [];
         const inline: Array<{ mediaId: string; name: string }> = [];
         for (const f of row.files) {
@@ -1597,7 +1598,7 @@ const main = async (): Promise<void> => {
           topicMedia = { ...(imageIds.length ? { imageIds } : {}), ...(inline.length ? { files: inline } : {}) };
         }
         if (!body && !topicMedia) return false;
-      } else if (row.files?.length) {
+      } else if (row.files?.length && fileRouteOf(plan) === "send-media") {
         let filesOk = true;
         for (const f of row.files) {
           const r = await sendMedia(out, { path: f.path, kind: f.kind, name: f.name, ...(row.text.trim() ? { description: row.text } : {}) });

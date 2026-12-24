@@ -5,7 +5,9 @@ import type { Handler } from "./http.js";
 import { json, readBody } from "./http.js";
 import { reachable } from "./reach.js";
 import { baseOfKey, withTagHeader } from "../shared/session-label.js";
-import { withMessageFooter, type MessageFooterPolicy } from "../shared/message-footer.js";
+import { withMessageFooter, withoutMessageFooter, type MessageFooterPolicy } from "../shared/message-footer.js";
+import { splitMarkdown } from "../shared/md-chunk.js";
+import { headed, rawTagHeader } from "../shared/session-label.js";
 import { parseTopicRoomId, topicRoomId } from "../shared/topic-room.js";
 import type { MsgRow } from "../shared/room.js";
 import type { OutboundMiddleware, TransportRegistry } from "./transports.js";
@@ -104,7 +106,31 @@ export interface ChatGateDeps {
   up: () => boolean;
   log?: Logger;
   waitMs?: number;
+  /** 单条文本上限 (字节; = 传输的 caps.maxTextBytes, 热配置所以是函数)。超过就在这里分页, 每页各带头尾。缺省 = 不分页。 */
+  maxBytes?: () => number;
 }
+
+const bytesOf = (s: string): number => Buffer.byteLength(s, "utf8");
+/** 序号 ` 12/34` 最坏占的字节 (头里补页码用)。 */
+const SEQ_SLACK = 8;
+
+/** 超长正文按页拆: 页页以作者头开头 (带 `i/n` 页码)、以 footer 收尾。
+ *  footer 在适配器分块**之前**加的话只有最后一块有尾、只有第一块有头 —— 同群里别的 wezard 机器人认「以 footer 收尾」丢掉机器人气泡
+ *  (`endsWithBotFooter`), 中间几页会被当成人话唤醒它的 wizard。所以拆页必须在这里 (知道头与尾), 适配器的分块对已经放得下的页是空操作。
+ *  `footer` = 对一段「头 + 正文」补尾 (群: withMessageFooter 的 policy; 帖子: 以 room 为 principal)。 */
+export const paginate = (md: string, maxBytes: number, footer: (raw: string) => string): string[] => {
+  const whole = footer(md);
+  if (!(maxBytes > 0) || bytesOf(whole) <= maxBytes) return [whole];
+  const clean = withoutMessageFooter(md);
+  const h = rawTagHeader(clean);
+  const head = h?.header.trimEnd() ?? "";
+  const body = h ? h.body : clean;
+  // 每页的固定开销 = 头 + footer: 拿一页最小正文过一遍实际的补尾函数量出来。
+  const overhead = bytesOf(footer(headed(head, "x"))) - 1 + SEQ_SLACK;
+  const pieces = splitMarkdown(body, Math.max(200, maxBytes - overhead)).filter((p) => p.trim());
+  if (pieces.length <= 1) return [whole];
+  return pieces.map((p, i) => footer(headed(head ? `${head} ${i + 1}/${pieces.length}` : "", p)));
+};
 
 export const chatOutboundMiddleware = (d: ChatGateDeps): OutboundMiddleware => {
   /** 出站的最终正文: before 算好、after 记账时取回 (after 拿不到正文; 同一次 send 的 ctx 是同一个对象)。 */
@@ -115,10 +141,13 @@ export const chatOutboundMiddleware = (d: ChatGateDeps): OutboundMiddleware => {
       if (ctx.transport === "wecom") await untilUp(d.up, d.waitMs);
       // 帖子出站 = send_reply / send_post 直连, 一直没经过 SDK footer: 署名收尾以 room 为 principal 补一遍 (无头的正文原样放过);
       // 群 / 单聊与 tracker 同口径。
-      const md = ctx.addr.kind === "thread" ? withBubbleFooter(m.md, ctx.room) : withMessageFooter(m.md, d.policy(ctx.addr.chat));
+      const footer = (raw: string): string => (ctx.addr.kind === "thread" ? withBubbleFooter(raw, ctx.room) : withMessageFooter(raw, d.policy(ctx.addr.chat)));
+      const md = footer(m.md);
       if (md.trim() && hasVisibleBody(md)) {
-        finals.set(ctx, md);
-        return { ...m, md };
+        // 文件只随第一页发出 (其余页是纯文本续页)。
+        const pages = paginate(m.md, d.maxBytes?.() ?? 0, footer);
+        finals.set(ctx, pages.at(-1) ?? md);
+        return pages.length <= 1 ? { ...m, md } : pages.map((p, i) => ({ ...m, md: p, ...(i === 0 ? {} : { files: [] }) }));
       }
       // 正文是空 / 只剩一个光秃秃的头: 文本不发; 随行的文件仍照发 (tracker 的 gate 只管 markdown 推送, 媒体另走)。
       if (m.files?.length) return { ...m, md: "" };
@@ -185,6 +214,14 @@ export const mayCoverPlaceholder = (plan: OutboundPlan): boolean =>
  *  残留一条 `🧙 tpmt-100: …`)。入站决定挂不挂占位气泡时按它判。 */
 export const topicOutboundSource = (source: string, d: Pick<OutboundDeps, "isTopic" | "postRefOf" | "topicRefOf">): boolean =>
   !!(d.topicRefOf?.(source) ?? parseTopicRoomId(source)) || !!d.postRefOf(source) || d.isTopic(source);
+
+/** 一行带的文件走哪条路 (每个文件只许发一次):
+ *  - topic-media: 存档频道 —— 素材先换 media_id, 随 send_post / send_reply 一起带 (旧路);
+ *  - with-text:  帖子 —— 文件随 registry.send 的 files 交给适配器 (它自己上传、挂在第一条评论上), 不得再另走 sendMedia
+ *                (topic: / 旧 chat:<opk> 帖子房上 sendMediaMessage 要么被拒要么落进帖子原生会话「[不支持的内容]」);
+ *  - send-media: 群 / 微信 —— 逐个 sendMedia, 之后才是文本。 */
+export const fileRouteOf = (plan: OutboundPlan): "topic-media" | "with-text" | "send-media" =>
+  plan.via === "channel" ? "topic-media" : plan.via === "post" ? "with-text" : "send-media";
 
 /** plan → 交给 registry 的 room id: 帖子 (含旧 chat:<opk> 配对) 统一成 `topic:<T>/<P>` —— 适配器认它是 thread 地址、评论根帖;
  *  群 / 单聊就是源本身。wx / 存档频道 (评论某条老帖需要 post 级定位, 契约没有) 返回 undefined, 由调用方走旧路。 */

@@ -317,7 +317,7 @@ export const createRoomHub = (p: HubPorts) => {
       const h8 = roomHash(room);
       // 房头: 默认 #hash8 + 一个字标记 (群 / 单 / 私 / 临) —— 全 id 47 字符太贵; 只在 hash 撞车时
       // 退回全 id (反查、寻址、账本一律仍用全 id, 这里只是渲染)。
-      const ref = p.store.hashAmbiguous(h8) ? "(" + room + ")" : "#" + h8 + " " + roomMark(room);
+      const ref = p.store.hashAmbiguous(h8) ? "(" + room + ")" : "#" + h8 + " " + roomMark(room, s.kind);
       // 频道帖子 room: 头上补 topic=<频道 id> —— read_channel 翻频道历史要它 (频道没有 room, id 里才有)。
       const topicTag = parseTopicRoomId(room) ? " · topic=" + parseTopicRoomId(room)!.channel : "";
       const head = "【" + label + "】" + ref + topicTag + (again?.has(room) ? " · 上次投递不确定, 下面可能有你已读过的" : "") + (u.more ? " · 更早还有 " + u.more + " 条没列, 用 room_read 翻" : "");
