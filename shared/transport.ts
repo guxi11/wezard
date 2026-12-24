@@ -40,7 +40,7 @@
 //   approval.ts buildPlanCard / …Resolved  ExitPlanMode 计划审批   title subtitle body=计划正文 buttons[✏️ 继续改 · ✅ 同意(danger 色, 沿用今天的 style 3)] / 终态 inert
 //   approval.ts buildConfirmCard           config_set 放权确认卡   from title quote buttons[❌ 不改 · ✅ 确认写入] / 终态 inert (✅ 已确认写入 / ❌ 已拒绝 / ⌛ 已失效)
 //   ask.ts /ask                            ask_user    title subtitle(detail) buttons(tone 取调用方给的 style, 缺省 primary); key=ASK|<reqId>|<choice>; 点击只 resolve, 不改卡
-//   ask.ts /card                           MCP send_card 把**原始 TemplateCard** 直接转发 —— 无法无损进中立 Card; 接线时该入口改收 Card (原始卡片只能留给企微适配器内部)
+//   ask.ts /card                           MCP send_card 把**原始 TemplateCard** 直接转发 —— 无法无损进中立 Card; /card 保留企微专有 (原始 TemplateCard 只给企微适配器, 不进中立 Card)
 //   mirror-bridge.ts detailCardFor         本轮工具调用  title subtitle buttons[primary「查看详情」 key=TOOL_DETAIL|<turnId>]; 点击只回 markdown, 不改卡
 //   mirror-bridge.ts renderHookReviewCard  Codex hook 信任审查  from(无 emoji) title choice{name:"action", single, options[review|trust|skip]} choice.submit.label=状态文案 (key codex-hook-review:<id>:submit); 点 review 后原卡重置 → updateCard
 //   mirror-bridge.ts renderHookReviewProgress  处理中卡  choice{name:"status", options[pending「请稍候」]} choice.submit{「处理中…」}

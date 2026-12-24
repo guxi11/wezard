@@ -178,8 +178,8 @@ export const createWeixinTransport = (opts: WeixinTransportOpts): Transport => {
       wx.send(m.chatId, `${target.code}: 选项不对, 请回菜单里的编号${menu.kind === "vote" && menu.multi ? " (可多个, 空格隔开)" : ""}`);
       return true;
     }
-    // 投票卡提交后不会再有改卡 —— 这里先摘; 按钮卡等 updateCard 回执时摘。
-    if (menu.kind === "vote") open.drop(m.chatId, target);
+    // 不在这里摘: 点击可能被 approvers 闸拒掉 (卡保持原样、不会有 updateCard), 摘早了人再回编号就成了普通消息。
+    // 作答成功 → updateCard(take) 摘; 已登记待决的卡 → 待决表里没了即了结; 其余只剩 24h TTL。
     log.info({ chatId: m.chatId, code: target.code, key: act.key }, "weixin menu reply → card action");
     sink?.action({
       transport: "weixin",

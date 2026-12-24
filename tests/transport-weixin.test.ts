@@ -180,10 +180,15 @@ ok("caps 自洽");
   v.fx.deliver({ text: "1 3" });
   assert.deepEqual(v.actions[0]!.selections, [{ question: "q", ids: ["a", "c"] }]);
   assert.equal(v.actions[0]!.key, "submit|v1");
+  // 被 approvers 闸拒 (sink.action 之后没有 updateCard, 卡保持原样) → 短码还在, 再回编号仍算答卡
+  v.fx.deliver({ text: "2" });
+  assert.equal(v.actions.length, 2, "未被 updateCard 摘掉的投票卡, 再回编号仍算答卡");
+  assert.equal(v.lines.length, 0, "不当普通消息转发");
+  assert.equal(await v.t.updateCard(v.actions[1]!, { id: "v1", title: "已提交" }), true);
   v.fx.deliver({ text: "1" });
-  assert.equal(v.actions.length, 1, "投票提交后卡已摘");
+  assert.equal(v.actions.length, 2, "改卡回执摘掉之后这张卡已了结");
   assert.equal(v.lines.length, 1);
-  ok("投票卡: 多选 selections / 越界提示 / 提交即摘");
+  ok("投票卡: 多选 selections / 越界提示 / 被拒后仍算答卡 / 改卡回执才摘");
 
   // 多张待答: 不带短码不吞 (提示一次), 带短码精确命中
   const m = harness();
