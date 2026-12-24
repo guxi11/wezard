@@ -288,7 +288,7 @@ const Approval = z.object({
   // hook 一律回 ask 交回本地 CLI 的权限流; skip_all 是 wezard 主动放行 (allow)。
   mode: z.enum(["all", "danger", "skip_all"]).default("danger").describe("审批粒度: danger (默认) = 只有危险名单命中才发卡, 其余自动放行 (按 windowMinutes 窗口记账); all = 每个命中 matcher 的调用都发卡; skip_all = 一律放行不发权限卡 (denyRules 仍拒, AskUserQuestion/ExitPlanMode 交互卡与原生权限代按照常)"),
   matcher: z.string().default(".*").describe("哪些工具名进入审批 (正则)"),
-  approvers: z.array(z.string()).default([]).describe("可以点审批卡的人; 空 = 不限"),
+  approvers: z.array(z.string()).default([]).describe("可以点审批 / 提问 / 计划 / 确认卡的人; 空 = 不限 (点击人不在名单里: 点击不生效、卡不变、回一句拒绝)。值带传输前缀: 企微 `user:<userid>` (裸 userid / `wecom:` 视同), 飞书 `feishu:<open_id>`, Slack `slack:<U…>`; `chat:` 之类群目的地不是人, 名单里一个「人」都没有也算不限。名单第一项同时是没有镜像会话时的卡片去处; 注意: 它既是发卡目的地也是点击名单, 旧配置里只当目的地写的值升级后会拦掉别的人"),
   // 必须严格大于 longPollSec, 否则 daemon 还在等点击时 hook 已经返回 ask。
   hookTimeoutSec: knob(z.number().int().positive().default(43210).describe("hook curl 的超时 (s), 须大于 longPollSec; 由 `wezard sync` 写进 hook 环境"), { apply: "reload" }),
   longPollSec: z.number().int().positive().default(43200).describe("审批卡等待点击的上限 (s)"),

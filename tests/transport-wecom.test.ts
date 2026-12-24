@@ -411,7 +411,9 @@ await runTransportContract("wecom", makeRig);
 // ── 5. 卡片金标准 ───────────────────────────────────────────────────────────
 // 用 approval.ts / ask.ts 现有 builder 的**真实产物** (经假 client 驱动它们的真实流程抓下来: 发卡 → 点击 → 改卡 → 再点) 作参照,
 // 每张卡手写对应的中立 Card, 断言 renderTemplateCard(Card) 与它逐字段相等 (按 JSON 线上形态比: undefined 字段不上线)。
-// builder 全是模块私有的 (只有 buildAskqCard / buildAskqMarkdown 导出), 本节点又不许动 approval.ts, 所以走「驱动真实流程抓卡」而不是 import builder。
+// builder 大多是模块私有的 (只有 buildAskqCard / buildAskqMarkdown 导出), 所以走「驱动真实流程抓卡」而不是 import builder。
+// (P2-cut-cards 之后 approval.ts / ask.ts 的 builder 直接产出中立 Card、发卡经适配器渲染: 这里的真实流程走的就是 CardPort → createWecomTransport,
+//  所以本节的比对同时钉住「手写 Card 的渲染」与「线上真实发出的 template_card」逐字段一致 = 线上形态不变。)
 // 文本值 (标题 / 命令 / 详情页 URL) 取自 builder 产物 —— 它们是数据; 结构 (哪个字段、key、style、tone、inert、前置 markdown) 全部手写。
 {
   const { createServer } = await import("node:http");
@@ -505,7 +507,8 @@ await runTransportContract("wecom", makeRig);
   same(askqCard, tpl, "askq 单选 vote 卡");
   assert.equal(pre.endsWith(cardPrelude(askqCard)!), true, "前置 markdown ≡ buildAskqMarkdown (真实消息只多一个 withTagHeader 头)");
   assert.equal(cardPrelude(askqCard), buildAskqMarkdown(q as never), "前置 markdown 与导出的 buildAskqMarkdown 逐字相等");
-  same(askqCard, buildAskqCard(id, q as never, "user:tester#probe"), "askq vote 卡 ≡ 导出的 buildAskqCard");
+  // cut-cards 之后 buildAskqCard 直接产出中立 Card (不再是 TemplateCard): 与手写 Card 逐字段相等, 再经适配器渲染 ≡ 线上那张卡。
+  assert.deepEqual(J(buildAskqCard(id, q as never, "user:tester#probe")), J(askqCard), "askq 选择卡 ≡ 导出的 buildAskqCard (中立 Card)");
   // 多选 / 分页前缀: mode 1; prefix `(1/2) ` 进 body
   const qm = { ...q, multiSelect: true };
   assert.equal(J((renderTemplateCard({ ...askqCard, id: "m1", body: `**🤔 (1/2) ${q.question}**`, choice: { ...askqCard.choice!, multi: true, submit: { key: "ASKQ|m1|submit", label: "提交" } } }) as any).checkbox).mode, 1);
@@ -600,7 +603,7 @@ await runTransportContract("wecom", makeRig);
   const review = (hooks: number, status: string): Card => hookReviewCard("h1", hooks, status);
   assert.equal(cardPrelude(review(2, "x")), undefined, "没有 body / hint 的卡没有前置 markdown");
 
-  // ⑩ /card (MCP send_card) 把调用方给的**原始 TemplateCard** 直接转发 —— 无损进不了中立 Card, 契约表达不了, 见交付说明; 这里只钉「中立 Card 的渲染不改写已是企微形态的值」:
+  // ⑩ /card 把调用方给的**原始 TemplateCard** 直接转发 —— 无损进不了中立 Card: cut-cards 决定保留为企微专有逃生口 (ask.ts makeCardHandler 原样不动); 这里只钉「中立 Card 的渲染不改写已是企微形态的值」:
   //    截断口径 (今天各 builder 自己截) 的单测
   assert.equal(J(renderTemplateCard({ id: "x", title: "一二三四五六七八九十".repeat(4), buttons: [{ key: "k", label: "按钮文案超过十个字符的按钮" }] }, { buttonMax: 10 }) as any).main_title.title.length, 26);
   assert.equal(J(renderTemplateCard({ id: "x", title: "t", subtitle: "字".repeat(500) }) as any).sub_title_text.length, 480, "副标题 480");

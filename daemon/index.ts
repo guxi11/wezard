@@ -552,7 +552,7 @@ const main = async (): Promise<void> => {
   );
   http.register("POST /message", makeMessageHandler(ws.client, log.child({ mod: "outbound" })));
   http.register("POST /card", makeCardHandler(ws.client, log.child({ mod: "outbound" })));
-  http.register("POST /ask", makeAskHandler(ws.client, log.child({ mod: "ask" })));
+  http.register("POST /ask", makeAskHandler(ws.client, log.child({ mod: "ask" }), cfg));
   // 写敏感状态的路由只认出示口令的 —— wezard 的 MCP server 与 CLI 读得到 0600 的口令文件
   // (见 shared/daemon-token.ts), 本机别的进程 curl 不进来: 写配置、改 allowFrom 的认领
   // 口令、落一份 daemon 会执行其 gate 的任务文件, 都不该是谁连上 127.0.0.1 就能做的。
@@ -582,7 +582,7 @@ const main = async (): Promise<void> => {
     const to = wxAdmins(cfg)[0];
     if (!to) throw new Error("没有审批人 (approval.approvers / defaultChat / allowFrom 里都没有 user:)");
     const { decided } = await requestConfirm({
-      client: ws.client, principal: to, who: "wezard",
+      client: ws.client, cfg, principal: to, who: "wezard",
       title: "微信绑定待确认",
       body: `本机有进程 (终端或持 daemon 口令的 wizard) 要绑定一个新微信${name ? ` (群名「${name}」)` : ""}: 同意才会出二维码, 扫码的那个微信将能驱动本机。`,
       timeoutMs: 180_000,
@@ -591,7 +591,7 @@ const main = async (): Promise<void> => {
   };
   for (const [key, handler] of Object.entries(wxRoutes({ cfg, wx, sourcePath, confirmBind }))) http.register(key, guarded(handler));
   bindWxCommands(makeWxCommands({ cfg, sourcePath, wx, ...wxPush }));
-  installAskEventListener(ws.client, log.child({ mod: "ask" }));
+  installAskEventListener(ws.client, log.child({ mod: "ask" }), cfg);
   // 入站监听 (inbound / approval / ask) 都装好了才开收: 首轮 getupdates 会立刻带回 reload 期间
   // 人发的话 (含回菜单的数字), 游标随即前移 —— 早了就是永久丢。
   wx.start();
@@ -5190,7 +5190,7 @@ const main = async (): Promise<void> => {
           applyHot(cfg, now);
           // 切到 skip_all 的那一刻, 切换前就挂着的卡 / hook 长轮询要一并放行 (见 releaseForSkipAll)。
           if (!wasSkipAll && cfg.approval.mode === "skip_all") {
-            void releaseForSkipAll({ client: ws.client, log }).catch((e: unknown) => log.warn({ err: errText(e) }, "skip_all release failed"));
+            void releaseForSkipAll({ client: ws.client, cfg, log }).catch((e: unknown) => log.warn({ err: errText(e) }, "skip_all release failed"));
           }
           // 新加的调用方在第一次调用之前就要有口令文件可读 (agent 拿不到口令就发不出请求)。
           external.syncTokens();
@@ -5212,7 +5212,7 @@ const main = async (): Promise<void> => {
       let decided: Promise<boolean>;
       try {
         ({ decided } = await requestConfirm({
-          client: ws.client, principal: self, who: displayName(self),
+          client: ws.client, cfg, principal: self, who: displayName(self),
           title: `配置变更待确认 · ${pl.path.join(".")}`,
           body: `${displayName(self)} 要改配置:\n${renderPlan(pl)}`,
           timeoutMs: CONFIRM_TIMEOUT_MS,

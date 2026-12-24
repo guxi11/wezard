@@ -101,7 +101,7 @@
     // 长命令是否在发卡前**无条件**先推一条完整命令的文本消息。0 = 关闭(默认,
     // 靠上面两条按需路径)。设正数可启用, 值为前置消息总字数上限。
     "fullCommandPreludeChars": 0,
-    "approvers": [],             // ["user:zhangsan"] empty → defaultChat
+    "approvers": [],             // ["user:zhangsan", "weixin:wx_x", "feishu:ou_x", "slack:U1"]; 既是发卡目的地 (第一项) 也是「允许点卡的人」: 配了只有名单里的人点卡才生效 (旧配置升级要留意); empty → 不限 (卡发 defaultChat)
     "hookTimeoutSec": 43210,     // hook curl --max-time (12h + 10s)
     "longPollSec": 43200,        // daemon long-poll (12h)
     "sessionCacheMinutes": 30,   // (session_id, tool, cmd_prefix_hash) → decision
