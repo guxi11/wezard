@@ -186,7 +186,7 @@ export const QUIET = "QUIET";
  * 新任务的源码。头上那段注释是 wizard 唯一的说明书 —— 它 Read 这个文件时看到的
  * 就是这些, 所以写全: 能改什么、gate 拿得到什么、改完要不要重启 (不要)。
  */
-export const renderTaskFile = (d: TaskDraft): string => `// wezard 定时任务 · ${d.id}
+export const renderTaskFile = (d: TaskDraft): string => `// agentteam 定时任务 · ${d.id}
 // 这份文件**就是配置**: 直接改, 存盘即生效 (守护进程盯着这个目录, 不用 reload)。
 //
 //   when   何时放枪。人话 ("每个工作日晚上9:30") 或组合:

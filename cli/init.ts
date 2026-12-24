@@ -231,7 +231,7 @@ const waitDaemonReady = async (timeoutMs: number): Promise<void> => {
 const importClaudePerms = async (settingsPath: string, interactive: boolean): Promise<void> => {
   const perms = readClaudePermissions(settingsPath);
   if (!perms) {
-    log(c.dim(`  未读到 ${settingsPath} 的 permissions，跳过导入（保持 wezard 自己的规则配置）`));
+    log(c.dim(`  未读到 ${settingsPath} 的 permissions，跳过导入（保持 agentteam 自己的规则配置）`));
     return;
   }
   const m = mapClaudePermissions(perms);
@@ -244,7 +244,7 @@ const importClaudePerms = async (settingsPath: string, interactive: boolean): Pr
     + (m.skipped.length ? c.dim(`（${m.skipped.length} 条引擎不支持将跳过）`) : ""));
   if (interactive) {
     const ok = await confirm({
-      message: "导入到企微审批规则？(allow→免审直行, ask→强制发卡, deny→直接拒绝；导入后由 wezard 自管)",
+      message: "导入到企微审批规则？(allow→免审直行, ask→强制发卡, deny→直接拒绝；导入后由 agentteam 自管)",
       default: true,
     });
     if (!ok) return;
@@ -265,7 +265,7 @@ const main = async (): Promise<void> => {
   log(c.dim("  目标：3 步内完成 → IM 授权转发 + 远程 CC 控制可用。\n"));
 
   if (!hasTmux()) {
-    log(c.red("  ✗ 未找到 tmux —— wezard 的会话都跑在 tmux pane 里, 请先安装 (macOS: `brew install tmux`; Debian/Ubuntu: `apt install tmux`) 再重跑 `wezard init`。"));
+    log(c.red("  ✗ 未找到 tmux —— agentteam 的会话都跑在 tmux pane 里, 请先安装 (macOS: `brew install tmux`; Debian/Ubuntu: `apt install tmux`) 再重跑 `agentteam init`。"));
     process.exit(1);
   }
 
@@ -384,7 +384,7 @@ const installBundledSkills = (): void => {
   const reports = ensureBundledSkills(stateDir);
   for (const r of reports) {
     if (r.error) log(c.yellow("  ⚠ skill " + r.name + ": " + r.error + " (跳过)"));
-    else if (r.mode === "foreign") log(c.yellow("  ⚠ skill " + r.name + ": 已有你自己的版本, 保持不变 (wezard skills install --force 可覆盖)"));
+    else if (r.mode === "foreign") log(c.yellow("  ⚠ skill " + r.name + ": 已有你自己的版本, 保持不变 (agentteam skills install --force 可覆盖)"));
     else if (r.mode === "held") log(c.dim("  skill " + r.name + ": 已按你的设置跳过"));
     else if (r.mode === "gone") log(c.dim("  skill " + r.name + ": 目录已删除, 不再自动安装"));
     else if (r.mode !== "current") {
@@ -431,7 +431,7 @@ const installBundledSkills = (): void => {
   // ── Step 3: spin up mirror pane ────────────────────────────────
   step(3, "拉起 mirror 会话");
   if (!enableHook) {
-    log(c.green("\n✅ 引导完成。后续可用 `wezard status` / `wezard logs -f` 观察。"));
+    log(c.green("\n✅ 引导完成。后续可用 `agentteam status` / `agentteam logs -f` 观察。"));
     return;
   }
   // 拉起 tmux+claude pane,然后让用户在 WeCom 发首条消息。
@@ -450,7 +450,7 @@ const installBundledSkills = (): void => {
   log(c.dim(`  附加: tmux attach -t ${r.tmuxSession ?? "wezard"}`));
   log(`\n  ${c.bold("→ 现在去 WeCom 给机器人发一条消息(比如 \"hi\"):")}`);
   log(c.dim("    inbound → openStream → 注入 tmux pane → 输出回流为打字机气泡"));
-  log(c.green("\n✅ 引导完成。后续可用 `wezard status` / `wezard logs -f` 观察。"));
+  log(c.green("\n✅ 引导完成。后续可用 `agentteam status` / `agentteam logs -f` 观察。"));
 };
 
 const pollClaim = async (timeoutMs: number): Promise<string | undefined> => {
@@ -477,7 +477,7 @@ const entry = importFlagIdx >= 0
 
 entry.catch((e) => {
   // eslint-disable-next-line no-console
-  console.error(c.red(`\n[wezard-init] ${(e as Error).message}`));
+  console.error(c.red(`\n[agentteam-init] ${(e as Error).message}`));
   process.exit(1);
 });
 

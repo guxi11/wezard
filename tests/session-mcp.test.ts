@@ -21,7 +21,7 @@ try {
   assert.equal(spec.file, join(dir, "session-mcp-sock.json"), "新文件名 = 起于新控制面的判据");
   const raw = readFileSync(spec.file, "utf8");
   const cfg = JSON.parse(raw) as McpFile;
-  const entry = cfg.mcpServers.wezard!;
+  const entry = cfg.mcpServers.agentteam!;
   const args = entry.args as string[];
   assert.equal(entry.command, "node");
   assert.equal(args.length, 1);
@@ -34,7 +34,7 @@ try {
 
   // stdio: 入口是全量 server.js
   const stdio = prepareSessionMcp(dir, { socketPath: SOCK, transport: "stdio" });
-  const sargs = (JSON.parse(readFileSync(stdio.file, "utf8")) as McpFile).mcpServers.wezard!.args as string[];
+  const sargs = (JSON.parse(readFileSync(stdio.file, "utf8")) as McpFile).mcpServers.agentteam!.args as string[];
   assert.ok(sargs[0]!.endsWith("/mcp/server.js"), `stdio 入口应指向 mcp/server.js, 实际: ${sargs[0]}`);
   assert.equal(stdio.file, spec.file, "同一个文件名, 内容随传输换");
 

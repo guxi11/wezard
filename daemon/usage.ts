@@ -346,7 +346,7 @@ const fmtLocalDate = (ts: number): string => {
 };
 
 export const renderUsageReport = (r: UsageReport): string => {
-  const out: string[] = ["[wezard] 📊 Usage 概览"];
+  const out: string[] = ["[agentteam] 📊 Usage 概览"];
 
   if (r.active) {
     const b = r.active;

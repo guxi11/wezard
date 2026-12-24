@@ -103,7 +103,7 @@ const main = async (): Promise<void> => {
     const passthrough = !cfg.approval.enabled || readHookMode(cfg.daemon.stateDir) === "cli";
     console.log(JSON.stringify(passthrough ? {} : codexHookOutput(event, reply)));
   } catch (e) {
-    console.log(JSON.stringify(sessionStart ? { systemMessage: `wezard session registration failed: ${(e as Error).message}` } : codexHookOutput(event, { decision: "ask", reason: (e as Error).message })));
+    console.log(JSON.stringify(sessionStart ? { systemMessage: `agentteam session registration failed: ${(e as Error).message}` } : codexHookOutput(event, { decision: "ask", reason: (e as Error).message })));
   }
 };
 

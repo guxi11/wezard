@@ -119,7 +119,7 @@ const run = async (): Promise<void> => {
   });
   assert.equal(soloRows.find((r) => r.kind === "out")!.room, DM.id, "单块注入: 出消息的 room 归 dm, 不是 home 群");
   // ③ 账本全文带 <system-reminder> 信封时: 正文不外露原文, 折叠标签进 rems。
-  const REM = '<system-reminder wezard="roster">花名册 secret-roster-body</system-reminder>';
+  const REM = '<system-reminder agentteam="roster">花名册 secret-roster-body</system-reminder>';
   const dirty = (id: string) => { const r = ledgerRow(id); return r && id === reply.id ? { ...r, text: r.text + "\n" + REM } : r; };
   const dirtyRows = wizardStream([turn], "chat:wrG#guide", dir, now, {
     msgs: [], woke: [], roomLabel: NAMES.roomLabel, chatLabel: () => "", lookup: dirty,

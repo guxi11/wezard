@@ -504,7 +504,7 @@ export const guideHandoffOps = (
     // daemon trigger: 不镜像、不唤醒, 只把已处理掉的账关掉 (host 槽位的若留着会自动落到新 host 管家头上)。
     const seq = cur.seq + 1;
     push([{ op: "msg", at: a.now, room: cur.id, id: msgIdOf(cur.id, seq), seq, author: DAEMON, ord: 0, speak: "daemon",
-      kind: "trigger", text: "[wezard] 引导阶段已答掉 / 触发绑定的人话不再转给管家", re: dropped.map((d) => d.msg),
+      kind: "trigger", text: "[agentteam] 引导阶段已答掉 / 触发绑定的人话不再转给管家", re: dropped.map((d) => d.msg),
       closes: dropped.map((d) => d.key), wake: [], origin: "daemon", sys: "onboard-drop" }]);
   }
   push(leaveOps(cur, a.guide, a.guide, a.now, "引导完成, 管家接手"));
@@ -525,12 +525,12 @@ export const guideHandoffOps = (
 
 // ── 话术 ──────────────────────────────────────────────────────────────
 // 注入指令 (自包含: 它就是引导化身的宪章, reload / 重生换了一份也能接上) 与完成确认 (daemon
-// 系统行, 以 [wezard] 起头 —— 镜像时不再补前缀)。指令里不写点号名字示例, 免得被
+// 系统行, 以 [agentteam] 起头 —— 镜像时不再补前缀)。指令里不写点号名字示例, 免得被
 // peerMentions 当成点名标注。
 
 export const renderGuideOpening = (): string =>
-  "你是这个新群的引导者 (wezard 被拉进新群后的初始化流程)。你只有三件工具: chat_reply / chat_say (只在本群 room) 和 onboard_bind"
-  + " —— 代码执行外壳 (CodeBuddy 的 REPL) 里也只调这三件 (写 mcp.wezard.chat_reply / mcp.wezard.onboard_bind, 入参直接写对象字面量); Bash / Read / 别的工具一律被拒。\n"
+  "你是这个新群的引导者 (agentteam 被拉进新群后的初始化流程)。你只有三件工具: chat_reply / chat_say (只在本群 room) 和 onboard_bind"
+  + " —— 代码执行外壳 (CodeBuddy 的 REPL) 里也只调这三件 (写 mcp.agentteam.chat_reply / mcp.agentteam.onboard_bind, 入参直接写对象字面量); Bash / Read / 别的工具一律被拒。\n"
   + "这一轮要做的事只有一件 —— 定下本群管家的工作目录; 人顺带给的管家名 / 群名在同一次调用里一起办完, 不要留给后来的管家。\n"
   + "- 人话里点名了目录 (例如「在 X 下建 Y」「工作区设为 X」): 直接 onboard_bind({workspace:\"X/Y\", create:true}); 目录已存在就别带 create; 只是让你用某个已有管家: onboard_bind({name:\"…\"}).\n"
   + "- 人同时给了新管家的名字 (例如「给管家起名 tpm」「新 host 叫 tpm」): 在同一个调用里加 name:\"tpm\" —— 跟 workspace 一起给才是给**新**管家起名 (只给 name 是绑已有管家); 名字全机唯一, 撞名 / 不合法会 400/409, 如实回报人让他换一个。\n"
@@ -550,9 +550,9 @@ export const renderGuideRetry = (reason: string): string =>
 
 export const renderOnboardingDone = (b: OnboardingBound): string =>
   b.fresh
-    ? "[wezard] ✅ 引导完成: 本群管家 ." + b.name + " 已就位 (工作区 " + b.workspace + ")。之后直接在群里说话就是找它; 想改名 / 改职责对它说一声即可。"
+    ? "[agentteam] ✅ 引导完成: 本群管家 ." + b.name + " 已就位 (工作区 " + b.workspace + ")。之后直接在群里说话就是找它; 想改名 / 改职责对它说一声即可。"
     // 绑的是类: 说清本 room 用的是哪个实例, 以及它是不是这次新开的 —— 同一个类在别的 room 是别的实例,
     // 别让人以为「绑定的是别处那个」。「已有的」只用于本 room 本来就有这个身份的化身。
-    : "[wezard] ✅ 引导完成: 本群管家 ." + (b.instance || b.name)
+    : "[agentteam] ✅ 引导完成: 本群管家 ." + (b.instance || b.name)
       + (b.classId ? " (." + b.name + " 类在本群" + (b.instanceOpened ? "新建的实例" : "已有的实例") + ")" : "")
       + " (工作区跟身份走: " + (b.workspace || "身份未记录工作区") + ")。之后直接在群里说话就是找它。";

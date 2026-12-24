@@ -3,8 +3,9 @@
 // 真正的工具调用写在 code 脚本里), 所以对脚本**每一次调用**都要求是给定白名单里的一件
 // (另加纯计算 / REPL 自己的工具发现), 认不出的、new、import、解析失败一律 fail-closed。
 import { parse } from "acorn";
+import { canonicalToolName } from "../shared/brand-ids.js";
 
-/** mcp__wezard__chat_reply → chat_reply (内置工具名原样)。 */
+/** mcp__agentteam__chat_reply (旧 pane: mcp__wezard__…) → chat_reply (内置工具名原样)。 */
 export const shortToolOf = (action: string): string => {
   const i = action.lastIndexOf("__");
   return i >= 0 ? action.slice(i + 2) : action;
@@ -24,7 +25,7 @@ const SHELL_META: ReadonlySet<string> = new Set(["REPL.searchTools", "REPL.descr
 
 type Ast = { type: string; [k: string]: any };
 
-/** 静态成员链 (`mcp.wezard.chat_reply` / `mcp["wezard"].x`); 调用结果 / 下标变量认不出 → undefined。 */
+/** 静态成员链 (`mcp.agentteam.chat_reply` / `mcp["agentteam"].x`); 调用结果 / 下标变量认不出 → undefined。 */
 const memberPath = (n: Ast | undefined): string | undefined => {
   if (!n) return undefined;
   if (n.type === "Identifier") return n.name as string;
@@ -36,12 +37,8 @@ const memberPath = (n: Ast | undefined): string | undefined => {
   return head === undefined || key === undefined ? undefined : head + "." + key;
 };
 /** 记进脚本的工具调用拼写 → 归一 (与 shared/tool-hints.ts 同一组拼写)。 */
-const TOOL_SPELLINGS = ["mcp__wezard__", "mcp_wezard.", "mcp.wezard."] as const;
-const toolNameOfPath = (path: string): string | undefined => {
-  if (path.startsWith("tools.")) return path.slice("tools.".length);
-  const spelling = TOOL_SPELLINGS.find((s) => path.startsWith(s));
-  return spelling === undefined ? undefined : "mcp__wezard__" + path.slice(spelling.length);
-};
+const toolNameOfPath = (path: string): string | undefined =>
+  path.startsWith("tools.") ? path.slice("tools.".length) : canonicalToolName(path);
 
 /** 下钻一个 REPL 脚本: 所有调用都必须在 `tools` 白名单里 (纯计算 / 工具发现除外)。
  *  "" = 放行; 否则 = `refuse(what)` 给出的拒绝理由。 */

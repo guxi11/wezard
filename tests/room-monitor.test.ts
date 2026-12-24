@@ -176,9 +176,9 @@ const withMonitor = () => {
 
   const wakeRow: MsgRow = {
     op: "msg", at: 1, room: s.id, id: "chat:wrG#99", seq: 99, author: DAEMON, ord: 0, speak: "daemon",
-    kind: "trigger", text: "[wezard] 到点了", wake: [], origin: "daemon", sys: "after-wake",
+    kind: "trigger", text: "[agentteam] 到点了", wake: [], origin: "daemon", sys: "after-wake",
   };
-  assert.equal(renderMsgLine(wakeRow, names), "[chat:wrG#99] wezard: [wezard] 到点了", "其他 trigger 原样");
+  assert.equal(renderMsgLine(wakeRow, names), "[chat:wrG#99] wezard: [agentteam] 到点了", "其他 trigger 原样");
 }
 
 // ⑫ re 原话查不到时 asker 回落行作者 (旧账乱序保护); msg / slot / kind 不变

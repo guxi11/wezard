@@ -42,7 +42,7 @@ const rec = (over: Partial<ExtRequest> = {}): ExtRequest =>
   const need = foldRoom(ROOM, [...base(), row({ id: "1234abcd.3", seq: 2, author: W, kind: "reply", status: "need", re: [REQ], text: "哪台机器?" })]);
   assert.deepEqual(deriveOutcome(need, rec()), { state: "need", answer: "哪台机器?", holderUid: UID });
 
-  const byDaemon = foldRoom(ROOM, [...base(), row({ id: "1234abcd.4", seq: 2, author: DAEMON, speak: "daemon", kind: "reply", status: "canceled", re: [REQ], closes: [DUTY], text: "[wezard] recv 已离开, 这条没有答案了" })]);
+  const byDaemon = foldRoom(ROOM, [...base(), row({ id: "1234abcd.4", seq: 2, author: DAEMON, speak: "daemon", kind: "reply", status: "canceled", re: [REQ], closes: [DUTY], text: "[agentteam] recv 已离开, 这条没有答案了" })]);
   assert.equal(deriveOutcome(byDaemon, rec()).state, "failed");
 
   const byCancel = foldRoom(ROOM, [...base(), row({ id: "1234abcd.5", seq: 2, author: W, kind: "reply", status: "canceled", re: [REQ], closes: [DUTY], text: "做不了" })]);

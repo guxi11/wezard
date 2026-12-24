@@ -89,7 +89,7 @@ const ensureRegistered = async (name: string): Promise<void> => {
   const r = await enrollOnce(name);
   if (!(r.status >= 200 && r.status < 300)) { report(r); return; }
   if (tokenOpt(name)) return;
-  die("已登记, 但口令文件还没出现 (再试一次; 仍没有就用 wezard ext rotate " + name + ")", 1);
+  die("已登记, 但口令文件还没出现 (再试一次; 仍没有就用 agentteam ext rotate " + name + ")", 1);
 };
 
 interface Resp { status: number; json: unknown; text: string }
@@ -132,7 +132,7 @@ const main = async (): Promise<void> => {
   const [cmd, tail] = splitCommand(process.argv.slice(2));
   if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
     process.stdout.write([
-      "wezard ext <子命令>",
+      "agentteam ext <子命令>",
       "  enroll [--as <名字>]                                           登记 (幂等): 首次落接待 wizard ext-<名字> + 口令, 不需要人点",
       "  ask [--re <id>] [--wait <秒<=60>] [--thread <t>] <正文 | ->   发一条请求, 有 re = 接着那条续问 (还没登记会自动登记)",
       "  wait <req> [--timeout <秒<=60>]                               等它离开 open",
@@ -233,7 +233,7 @@ const main = async (): Promise<void> => {
     return;
   }
 
-  die("未知子命令: " + cmd + " (wezard ext help)", 2);
+  die("未知子命令: " + cmd + " (agentteam ext help)", 2);
 };
 
 main().catch((e: unknown) => {

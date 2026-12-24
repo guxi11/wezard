@@ -38,7 +38,7 @@ export const createRotatingSink = (file: string, opts: RotateOpts): RotatingSink
     // 同步 open 拿 fd 再交给流: 异步 open 还没落地时文件可能不存在, 紧跟着的 rename 会 ENOENT (突发写 + 轮转实测踩到)。
     const s = createWriteStream(file, { fd: openSync(file, "a") });
     // 与原来一样不吞写错误, 但别让一个流错误直接拖垮进程: 报到 stderr (service manager 的 stderr.log 能看到)。
-    s.on("error", (e) => console.error(`[wezard-daemon] log stream error (${file}): ${e.message}`));
+    s.on("error", (e) => console.error(`[agentteam-daemon] log stream error (${file}): ${e.message}`));
     return s;
   };
   const due = (n: number): boolean => opts.maxBytes > 0 && n >= opts.maxBytes;
@@ -49,7 +49,7 @@ export const createRotatingSink = (file: string, opts: RotateOpts): RotatingSink
   let cur = open();
   const rotate = (): void => {
     try { rotateFiles(file, opts.keep); }
-    catch (e) { retryAt = bytes + 1048576; console.error(`[wezard-daemon] log rotate failed (${file}): ${(e as Error).message}`); return; }
+    catch (e) { retryAt = bytes + 1048576; console.error(`[agentteam-daemon] log rotate failed (${file}): ${(e as Error).message}`); return; }
     const old = cur;
     cur = open();
     bytes = 0; retryAt = 0;

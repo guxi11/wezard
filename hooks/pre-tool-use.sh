@@ -36,13 +36,13 @@ emit() {
   # printf 直接拼会漏出内层 " 把 JSON 撕烂, Claude Code 解析失败 fallback
   # 弹原生 picker → askq 失效。updated = daemon 给的替换入参 (askq 的 answers)。
   if command -v jq >/dev/null 2>&1; then
-    jq -cn --arg d "$decision" --arg r "wezard: $reason" --arg u "$updated" \
+    jq -cn --arg d "$decision" --arg r "agentteam: $reason" --arg u "$updated" \
       '{hookSpecificOutput:({hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}
         + (if $u == "" then {} else {updatedInput:($u | fromjson)} end))}'
   else
     # jq 缺失兜底: 手动转义 \ 和 " (足够覆盖 reason 里的字面引号)。
     local esc="${reason//\\/\\\\}"; esc="${esc//\"/\\\"}"
-    printf '%s\n' "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"${decision}\",\"permissionDecisionReason\":\"wezard: ${esc}\"}}"
+    printf '%s\n' "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"${decision}\",\"permissionDecisionReason\":\"agentteam: ${esc}\"}}"
   fi
   exit 0
 }
@@ -81,7 +81,12 @@ is_managed_session() {
   [[ "${AGENTTEAM_MANAGED:-${WEZARD_MANAGED:-}}" == "1" ]] && return 0
   [[ -n "${TMUX_PANE:-}" ]] || return 1
   command -v tmux >/dev/null 2>&1 || return 1
-  [[ "$(tmux show-options -pqv -t "$TMUX_PANE" @wezard_managed 2>/dev/null || true)" == "1" ]]
+  # 新旧两个 pane 标记任一为 1 即算 (daemon 两个都写; 旧 daemon 只写 @wezard_managed)。
+  local opt
+  for opt in @agentteam_managed @wezard_managed; do
+    [[ "$(tmux show-options -pqv -t "$TMUX_PANE" "$opt" 2>/dev/null || true)" == "1" ]] && return 0
+  done
+  return 1
 }
 is_managed_session || passthrough
 
@@ -226,32 +231,32 @@ if [[ "$TOOL_NAME" == "ExitPlanMode" ]]; then
   emit "allow" "ExitPlanMode passthrough"
 fi
 
-# wezard 自家 MCP 工具全部走 loopback 到本 daemon, 自审会把首次绑定卡死
+# agentteam (旧名 wezard) 自家 MCP 工具全部走 loopback 到本 daemon, 自审会把首次绑定卡死
 # (还没 defaultChat, 卡片无处可推 → 鸡生蛋), 直接放行。
 # 命名两条路径:
-#   1. cli/sync.ts (legacy claude-internal): mcp__wezard__<tool>
-#   2. .claude-plugin/plugin.json:           mcp__plugin_wezard_wezard__<tool>
-# 用 *wezard__* 同时覆盖两种前缀。
+#   1. 按会话注入的 --mcp-config: mcp__agentteam__<tool>; 旧 pane (respawn 前) 与老 sync 写的: mcp__wezard__<tool>
+#   2. .claude-plugin/plugin.json (老版本):  mcp__plugin_wezard_wezard__<tool>
+# 用 *agentteam__* / *wezard__* 同时覆盖这几种前缀 (shared/brand-ids.ts 同口径)。
 # 例外: 改全机设置的「写」不在白名单 —— set_model scope:"default" (改 CLI 全局设置)。
 # 它落回下面的正常审批; 首次绑定不受影响: 绑定走 IM 魔法短语 (claim.ts), 不经这个工具,
 # 而绑定前没有审批人时 daemon 回 ask, 由本地 CLI 的原生确认框兜住, 不会卡死。
 # config_set 放行: 它按路径分级, 放权项 (allowFrom / approval.* …) 由守护进程自己推确认卡,
 # 那张卡不经 hook, danger.skipAll 也压不过; 在这里再拦一道就是一次改动两张卡。
-if [[ "$TOOL_NAME" == mcp__*wezard__* ]]; then
-  case "${TOOL_NAME##*wezard__}" in
+if [[ "$TOOL_NAME" == mcp__*agentteam__* || "$TOOL_NAME" == mcp__*wezard__* ]]; then
+  case "${TOOL_NAME##*__}" in
     # 任意深度找: DeferExecuteTool 剥包装失败时真实入参可能还套着一层, 只看顶层就失败开放。
     set_model)  WRITES=$(printf '%s' "$TOOL_INPUT" | jq -r '[.. | objects | .scope?] | index("default") != null') ;;
     *)          WRITES=false ;;
   esac
-  [[ "$WRITES" == "false" ]] && emit "allow" "wezard mcp self-call bypass"
+  [[ "$WRITES" == "false" ]] && emit "allow" "agentteam mcp self-call bypass"
 fi
 
-# wezard 自家 Skill (slash commands like /wezard:audit) 也是本地插件代码, 无须审批。
-# tool_input.skill 形如 "wezard:audit"; plugin 命名空间用冒号分隔。
+# agentteam / wezard 自家 Skill (slash commands like /wezard:audit) 也是本地插件代码, 无须审批。
+# tool_input.skill 形如 "wezard:audit" (插件名还没改) / "agentteam:audit"; plugin 命名空间用冒号分隔。
 if [[ "$TOOL_NAME" == "Skill" ]]; then
   SKILL_NAME=$(printf '%s' "$TOOL_INPUT" | jq -r '.skill // ""')
-  if [[ "$SKILL_NAME" == wezard:* ]]; then
-    emit "allow" "wezard skill self-call bypass"
+  if [[ "$SKILL_NAME" == wezard:* || "$SKILL_NAME" == agentteam:* ]]; then
+    emit "allow" "agentteam skill self-call bypass"
   fi
 fi
 

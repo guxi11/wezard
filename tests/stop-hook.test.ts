@@ -31,10 +31,10 @@ const run = (env: Record<string, string>, input = JSON.stringify({ session_id: "
 const env = { WEZARD_MANAGED: "1", WEZARD_DAEMON_SOCK: sock, WEZARD_DAEMON_URL: "http://127.0.0.1:9/approve" };
 
 assert.equal(spawnSync("bash", ["-n", script]).status, 0, "语法");
-reply = JSON.stringify({ decision: "block", reason: "[wezard] 先 chat_reply x.1" });
+reply = JSON.stringify({ decision: "block", reason: "[agentteam] 先 chat_reply x.1" });
 let r = await run(env);
 assert.equal(r.code, 0);
-assert.deepEqual(JSON.parse(r.out), { decision: "block", reason: "[wezard] 先 chat_reply x.1" });
+assert.deepEqual(JSON.parse(r.out), { decision: "block", reason: "[agentteam] 先 chat_reply x.1" });
 assert.deepEqual(seen, { url: "/room/stop-check", body: { sessionId: "s1", tmuxPane: "%9", stopHookActive: false } });
 reply = "{}";
 r = await run(env);

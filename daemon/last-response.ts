@@ -15,6 +15,7 @@
 // reloads); in dev just avoid reloading mid-conversation when testing.
 import type { WSClient, WsFrame, BaseMessage, WsFrameHeaders } from "@wecom/aibot-node-sdk";
 import type { Logger } from "pino";
+import { SYSTEM_AUTHOR } from "../shared/brand-ids.js";
 import { rawTagHeader, parseTagHeader, resolveTagTarget, targetOfTagUrl } from "../shared/session-label.js";
 /** 聊天键的规范形 (原 chat-records.ts, 随其退役搬来): 裸 chatid → base principal。 */
 const chatPrincipalOf = (chatid: string): string => {
@@ -112,7 +113,7 @@ export interface OutboundNote {
   /** 流 id / 终句合成 id; 空串 = 由记录侧分配。 */
   id: string;
   kind: "wizard" | "system";
-  /** wizard = 裸名; system = "wezard" / ""。 */
+  /** wizard = 裸名; system = "agentteam" (旧行 "wezard") / ""。 */
   author: string;
   text: string;
 }
@@ -126,13 +127,13 @@ export const installResponseTracker = (client: WSClient, log?: Logger, ownTransp
   const origSendMessage = client.sendMessage.bind(client);
 
   // P7-S1 出站记录: 终句/推送落一行到聊天账本。只读 content, 不动它。
-  // 作者反解: 头认得出 = wizard 裸名; 剥头后 [wezard]/[mirror] 前缀与认不出头的 = 系统。
-  const SYS_PREFIX = /^\[(wezard|mirror)\]/;
+  // 作者反解: 头认得出 = wizard 裸名; 剥头后 [agentteam]/[mirror] 前缀与认不出头的 = 系统。
+  const SYS_PREFIX = /^\[(agentteam|wezard|mirror)\]/;
   const classify = (content: string): { kind: "wizard" | "system"; author: string; text: string } => {
     const t = content.trim();
     const h = parseTagHeader(t);
     const body = (h.fromBot ? h.body : t).trim();
-    if (SYS_PREFIX.test(body)) return { kind: "system", author: "wezard", text: body };
+    if (SYS_PREFIX.test(body)) return { kind: "system", author: SYSTEM_AUTHOR, text: body };
     return h.fromBot && h.tag ? { kind: "wizard", author: h.tag, text: body } : { kind: "system", author: "", text: body };
   };
   const emit = (chatid: string, id: string, line: { kind: "wizard" | "system"; author: string; text: string }): void => {
@@ -170,7 +171,7 @@ export const installResponseTracker = (client: WSClient, log?: Logger, ownTransp
     if (finish) record(chatKey, content);
     // 附卡终句: 卡片才是载荷 —— 记成卡片类系统行 (sliceBatch 剔除的那类); 无卡照常反解作者。
     if (finish) emit(chatKey, streamId, options?.templateCard
-      ? { kind: "system", author: "wezard", text: `[卡片] ${options.templateCard.card_type ?? ""}` }
+      ? { kind: "system", author: SYSTEM_AUTHOR, text: `[卡片] ${options.templateCard.card_type ?? ""}` }
       : classify(content));
     return r;
   };
@@ -196,7 +197,7 @@ export const installResponseTracker = (client: WSClient, log?: Logger, ownTransp
     }
     // P7-S1: 卡片与媒体出站也各记一行系统行 —— 账本完整 (卡片行带 [卡片] 标记, 供 sliceBatch 剔除)。
     emit(chatid, "", body.msgtype === "template_card"
-      ? { kind: "system", author: "wezard", text: `[卡片] ${(body as { template_card?: { card_type?: string } }).template_card?.card_type ?? ""}` }
+      ? { kind: "system", author: SYSTEM_AUTHOR, text: `[卡片] ${(body as { template_card?: { card_type?: string } }).template_card?.card_type ?? ""}` }
       : { kind: "system", author: "", text: `[媒体] ${body.msgtype}` });
     return origSendMessage(chatid, body);
   };

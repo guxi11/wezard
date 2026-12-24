@@ -129,7 +129,7 @@ try {
   assert.equal(needsOnboarding(cfg, store, B), false, "绑定后不再引导");
   assert.equal(stewardRoute(cfg, store, B).target, B, "裸消息落管家锚点");
   assert.equal(identityWorkspaceOf(store, B), ws, "管家会话将起在给的目录");
-  assert.match(renderOnboardingDone(bound), /^\[wezard\] ✅ 引导完成/, "完成确认是 daemon 系统行 (严格门放行)");
+  assert.match(renderOnboardingDone(bound), /^\[agentteam\] ✅ 引导完成/, "完成确认是 daemon 系统行 (严格门放行)");
 
   // 已有管家名入口: 不新建、工作区跟身份走。
   const C = "chat:wrNAME";

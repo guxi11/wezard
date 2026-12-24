@@ -159,7 +159,7 @@ try {
   const err = await down.next();
   assert.equal(err.id, 9);
   assert.equal(err.error.code, -32000);
-  assert.ok(err.error.message.includes(`wezard daemon unreachable via ${sock}`), err.error.message);
+  assert.ok(err.error.message.includes(`agentteam daemon unreachable via ${sock}`), err.error.message);
   assert.ok(Date.now() - t0 < 15_000, "不挂起");
   await down.none(300); // 通知没有 id, 不回 error
   await down.close();

@@ -14,6 +14,7 @@ import {
   clearAutoWindow,
   getWindowMeta,
 } from "./session-cache.js";
+import { SYSTEM_AUTHOR } from "../shared/brand-ids.js";
 import { evaluateAllow, isWezardMcpTool, ruleMatchesAny, alwaysAllowRulesFor, splitSegments, NEVER_RULE_ALLOW, type DenyReason } from "../shared/allow-rules.js";
 import { EXEC_SHELLS, shortToolOf } from "./exec-surface.js";
 import { replToolNames } from "../shared/repl-script.js";
@@ -152,7 +153,7 @@ const SOURCE_MAX = 13;
 const buildSource = (danger?: string, who?: string): NonNullable<Card["from"]> => {
   const name = (who ?? "").trim().replace(/^[#.]/, "");
   return {
-    label: TRUNC(name ? `🧙 .${name}` : "🧙 wezard", SOURCE_MAX),
+    label: TRUNC(name ? `🧙 .${name}` : "🧙 agentteam", SOURCE_MAX),
     tone: danger ? "alert" : "normal",
   };
 };
@@ -1058,7 +1059,7 @@ const handleExitPlanMode = async ({ cfg, log, cards, body, getMirrorTarget, flus
     return {
       decision: "deny",
       reason:
-        "✅ 用户已在企业微信批准此计划。这不是拒绝——ExitPlanMode 返回 deny 只是 wezard 的远程批准信号。请视为计划已通过,立即开始执行计划内容,不要再次调用 ExitPlanMode,也不要重新规划。",
+        "✅ 用户已在企业微信批准此计划。这不是拒绝——ExitPlanMode 返回 deny 只是 agentteam 的远程批准信号。请视为计划已通过,立即开始执行计划内容,不要再次调用 ExitPlanMode,也不要重新规划。",
     };
   }
   if (raw === `${PLAN_PICKED_PREFIX}revise`) {
@@ -2016,7 +2017,7 @@ export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, 
     const cancelled = await nm.cancel(sessionId);
     // Esc 之后 TUI 要一拍才回到输入框; 注入本身还有 modal 守卫兜底(框没退就拒绝注入)。
     if (cancelled.ok) await new Promise((res) => setTimeout(res, 800));
-    const why = `⚠️ 刚才那步（写 \`${hit.path}\`）被 wezard 取消了：`
+    const why = `⚠️ 刚才那步（写 \`${hit.path}\`）被 agentteam 取消了：`
       + `改动 \`.claude/**\` 会让 Claude Code 弹它自己的原生确认框，那个框不经过 PreToolUse hook、`
       + `企微端点不到，我这次也没能安全代按（${r.status}）。`
       + `请改用实体真实路径（例如把 skill 实体放在别处再软链回 \`.claude/skills/\`），`
@@ -2837,7 +2838,7 @@ export const makeApprovalActionHandler = ({ cards, log, cfg, onApproved }: {
       const ok = resolvePending(confirmClick.reqId, `${CONFIRM_PICKED_PREFIX}${confirmClick.action}` as never);
       log.info({ reqId: confirmClick.reqId, action: confirmClick.action, ok }, "confirm event resolved");
       await refresh(
-        buildConfirmCard(cbTaskId || confirmClick.reqId, c ?? { who: "wezard", title: "确认卡", body: "" }, ok ? confirmClick.action : "stale"),
+        buildConfirmCard(cbTaskId || confirmClick.reqId, c ?? { who: SYSTEM_AUTHOR, title: "确认卡", body: "" }, ok ? confirmClick.action : "stale"),
         "confirm", { reqId: confirmClick.reqId },
       );
       return;

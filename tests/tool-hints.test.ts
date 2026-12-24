@@ -86,7 +86,7 @@ const replSource = 'const r = await mcp_wezard.chat_ask({to:".router-check", tex
 const envelope = JSON.stringify({ result: JSON.stringify(tellReply), stdout: "", stderr: "" });
 assert.deepEqual(toolReplies(envelope), [tellReply]);
 assert.deepEqual(toolReplies(JSON.stringify({ stdout: "ls output", stderr: "" })), []);
-assert.deepEqual(execHintCalls(replSource, envelope), [{ toolName: "mcp__wezard__chat_ask", toolInput: { to: ".router-check", text: "check model" }, reply: tellReply }]);
+assert.deepEqual(execHintCalls(replSource, envelope), [{ toolName: "mcp__agentteam__chat_ask", toolInput: { to: ".router-check", text: "check model" }, reply: tellReply }]);
 const replUse: Extract<TurnItem, { t: "tool_use" }> = { t: "tool_use", toolUseId: "rc", toolName: "REPL", toolInput: { code: replSource }, ts: 1 };
 assert.equal(hintsOf(replUse, { t: "tool_result", toolUseId: "rc", body: envelope, ts: 2 })[0]?.name, "router-check");
 assert.equal(hintsOf(replUse, undefined).length, 0);
@@ -103,10 +103,10 @@ assert.deepEqual(toolReplies(JSON.stringify({ stdout: JSON.stringify(tellReply) 
 // 同一个调用还有别的静态写法: 沙箱把命名空间拆成两段 (`mcp.wezard.x`), 也有人先把工具或
 // 命名空间存进一个名字再调 (`const tp = mcp.wezard.tell_peer` / 解构)。认不出就等于 hint 丢了。
 const dotted = 'const r = await mcp.wezard.chat_ask({ to: ".router-check", text: "check model" }); return r;';
-assert.deepEqual(callsInExec(dotted), [{ toolName: "mcp__wezard__chat_ask",
+assert.deepEqual(callsInExec(dotted), [{ toolName: "mcp__agentteam__chat_ask",
   toolInput: { to: ".router-check", text: "check model" } }]);
 assert.equal(callsInExec('const { chat_ask: tp } = mcp.wezard; await tp({ to: ".a", text: "x" });').length, 1);
-assert.equal(callsInExec('const { chat_ask } = mcp.wezard; await chat_ask({ to: ".a", text: "x" });')[0]?.toolName, "mcp__wezard__chat_ask");
+assert.equal(callsInExec('const { chat_ask } = mcp.wezard; await chat_ask({ to: ".a", text: "x" });')[0]?.toolName, "mcp__agentteam__chat_ask");
 assert.equal(callsInExec('const tp = mcp.wezard.chat_ask; await tp({ to: ".a", text: "x" });').length, 1);
 assert.equal(callsInExec('const ns = mcp.wezard; await ns.chat_ask({ to: ".a", text: "x" });').length, 1);
 assert.equal(callsInExec('await mcp["wezard"].chat_ask?.({ to: ".a", text: "x" });').length, 1);

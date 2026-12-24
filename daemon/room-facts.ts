@@ -3,6 +3,7 @@
 // 纯读: 每个 room 一个文件, 坏文件 (RoomBroken) 跳过并留一行日志 —— 一个坏账本不该让整张
 // 关系图消失。名字在 daemon 侧现查 (wizards.json 的 uid → 名字), 独立 svr 用的是随快照带
 // 过来的那一份 (见 shared/world.ts 的 names / rooms)。
+import { SYSTEM_AUTHOR } from "../shared/brand-ids.js";
 import { uidOf, type RenderNames, type Who } from "../shared/room.js";
 import { buildRoomFacts, type ChannelOf, type RoomFact } from "../shared/room-view.js";
 import type { RoomStore } from "./rooms.js";
@@ -31,7 +32,7 @@ const namesFor = (wizards: readonly WizardLike[], opts: RoomFactsOpts): RenderNa
     nameOf: (w: Who) =>
       w.kind === "wizard" ? byUid.get(w.id) ?? w.id
       : w.kind === "human" ? opts.humanName?.(w.id) ?? w.id
-      : "wezard",
+      : SYSTEM_AUTHOR,
     roomLabel: (room) => (labelOf.get(room) ?? (opts.chatName?.(room) || room)),
   };
 };

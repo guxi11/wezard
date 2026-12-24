@@ -63,12 +63,12 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
   type Out = { remind: number; group: number; mirrored: number; closed?: number };
   const act = (room: string, s: RoomState, { duty, holder, level, idleMs, exhausted, final, reminds, parked, zombie }: OverdueHit, out: Out): void => {
     const holderName = p.nameOf(holder), askerName = p.nameOf(duty.asker), n = mins(idleMs);
-    const humanText = (where: string): string => `[wezard] ⏰ 第 ${reminds ?? 1} 次提醒: ${holderName} 有一条 ${askerName} 的提问 (${duty.msg}${where}) 已 ${n} 分钟没回${final ? " (这是最后一次提醒, 之后不再催)" : ""}`;
+    const humanText = (where: string): string => `[agentteam] ⏰ 第 ${reminds ?? 1} 次提醒: ${holderName} 有一条 ${askerName} 的提问 (${duty.msg}${where}) 已 ${n} 分钟没回${final ? " (这是最后一次提醒, 之后不再催)" : ""}`;
     if (level === "remind") {
       // 不走唤醒预算 (照 room-hub reconcileAfter): 预算用尽时 trigger 照写但 wake=[], 去重又认它给过 —— 提醒就静默丢了。
       const v = p.append(room, {
         author: DAEMON, kind: "trigger", origin: "daemon", sys: SYS_OVERDUE_REMIND, to: [holder], re: [duty.msg],
-        text: `[wezard] ${duty.msg} 已 ${n} 分钟没有动静 —— ${STATUS_GUIDE}`,
+        text: `[agentteam] ${duty.msg} 已 ${n} 分钟没有动静 —— ${STATUS_GUIDE}`,
       }, { budget: Number.MAX_SAFE_INTEGER });
       if (v.ok) out.remind++; else p.log?.warn({ room, msg: duty.msg, reason: v.reason }, "overdue: remind 写入被拒");
       return;
@@ -78,7 +78,7 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
     if (level === "close") {
       const v = p.append(room, {
         author: DAEMON, kind: "reply", re: [duty.msg], status: "canceled", statusGiven: true, origin: "daemon", sys: "human-timeout",
-        text: `[wezard] 收掉一条等人无果的账: ${askerName} 问 ${holderName} 的 ${duty.msg} 已提醒 ${reminds ?? 0} 次、${n} 分钟没有回应, 不再挂着; ${askerName} 请自行推进或重新确认。`,
+        text: `[agentteam] 收掉一条等人无果的账: ${askerName} 问 ${holderName} 的 ${duty.msg} 已提醒 ${reminds ?? 0} 次、${n} 分钟没有回应, 不再挂着; ${askerName} 请自行推进或重新确认。`,
       });
       if (v.ok) out.closed = (out.closed ?? 0) + 1; else p.log?.warn({ room, msg: duty.msg, reason: v.reason }, "overdue: 人名下 duty 自动收账被拒");
       return;
@@ -86,14 +86,14 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
     // 人名下的账: 叫不醒人, 话直接对人说 (镜像进企微); 非绑定 room 的转 home 群见下。
     const human = holder.kind === "human";
     const zombieText = (where: string): string =>
-      `[wezard] 🧟 疑似僵尸账: ${holderName} 名下 ${duty.msg} (来自 ${askerName}${where}) 已 ${n} 分钟没有任何活动 —— 处理人一直没回, 可用 room_duty_cancel 或 wezard rooms gc 收掉`;
+      `[agentteam] 🧟 疑似僵尸账: ${holderName} 名下 ${duty.msg} (来自 ${askerName}${where}) 已 ${n} 分钟没有任何活动 —— 处理人一直没回, 可用 room_duty_cancel 或 agentteam rooms gc 收掉`;
     const v = p.append(room, {
       author: DAEMON, kind: "system", origin: "daemon", sys: zombie ? zombieSysOf(holder.id) : groupSysOf(holder.id), re: [duty.msg],
       text: human ? humanText("")
         : zombie ? zombieText("")
-        : parked ? `[wezard] ⏰ ${holderName} 停在审批卡上 (${duty.msg}, 来自 ${askerName}) 已 ${n} 分钟没有进展 —— 卡在等人点同意/拒绝, 没人点它就永远不动`
-        : exhausted ? `[wezard] ⏰ 球可能不在 ${holderName} 手里: ${duty.msg} (来自 ${askerName}) 已提醒 ${reminds ?? 0} 次, 每次只回了 progress, ${n} 分钟没有实质进展`
-        : `[wezard] ⏰ ${holderName} 名下 ${duty.msg} (来自 ${askerName}) 已 ${n} 分钟没有动静`,
+        : parked ? `[agentteam] ⏰ ${holderName} 停在审批卡上 (${duty.msg}, 来自 ${askerName}) 已 ${n} 分钟没有进展 —— 卡在等人点同意/拒绝, 没人点它就永远不动`
+        : exhausted ? `[agentteam] ⏰ 球可能不在 ${holderName} 手里: ${duty.msg} (来自 ${askerName}) 已提醒 ${reminds ?? 0} 次, 每次只回了 progress, ${n} 分钟没有实质进展`
+        : `[agentteam] ⏰ ${holderName} 名下 ${duty.msg} (来自 ${askerName}) 已 ${n} 分钟没有动静`,
     });
     if (!v.ok) { p.log?.warn({ room, msg: duty.msg, reason: v.reason }, "overdue: group 记录被拒"); return; }
     out.group++;
@@ -110,7 +110,7 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
       try {
         const m = p.append(owner, {
           author: DAEMON, kind: "system", origin: "daemon", sys: SYS_OVERDUE_GROUP,
-          text: `[wezard] ⏰ 外部调用方 ${ext.name} 的请求 ${duty.msg} 已 ${n} 分钟没回 (接待 ${holderName}, 在 ${p.roomLabel(room)})`,
+          text: `[agentteam] ⏰ 外部调用方 ${ext.name} 的请求 ${duty.msg} 已 ${n} 分钟没回 (接待 ${holderName}, 在 ${p.roomLabel(room)})`,
         });
         if (m.ok) out.mirrored++; else p.log?.warn({ owner, msg: duty.msg, reason: m.reason }, "overdue: owner room 通知被拒");
       } catch (e) { p.log?.warn({ owner, msg: duty.msg, err: (e as Error).message }, "overdue: owner room 通知失败 (不补发)"); }
@@ -124,9 +124,9 @@ export const createOverdueScan = (p: OverdueDeps): { scan: () => Promise<{ remin
         author: DAEMON, kind: "system", origin: "daemon", sys: SYS_OVERDUE_GROUP,
         text: human ? humanText(", 在 " + p.roomLabel(room))
           : zombie ? zombieText(", 在 " + p.roomLabel(room))
-          : parked ? `[wezard] ⏰ ${holderName} 停在审批卡上 (${duty.msg}, 来自 ${askerName}, 在 ${p.roomLabel(room)}) 已 ${n} 分钟没有进展 —— 卡在等人点卡`
-          : exhausted ? `[wezard] ⏰ 球可能不在 ${holderName} 手里: ${duty.msg} (来自 ${askerName}, 在 ${p.roomLabel(room)}) 已提醒 ${reminds ?? 0} 次, 每次只回了 progress, ${n} 分钟没有实质进展`
-          : `[wezard] ⏰ ${holderName} 名下 ${duty.msg} (来自 ${askerName}, 在 ${p.roomLabel(room)}) 已 ${n} 分钟没有动静`,
+          : parked ? `[agentteam] ⏰ ${holderName} 停在审批卡上 (${duty.msg}, 来自 ${askerName}, 在 ${p.roomLabel(room)}) 已 ${n} 分钟没有进展 —— 卡在等人点卡`
+          : exhausted ? `[agentteam] ⏰ 球可能不在 ${holderName} 手里: ${duty.msg} (来自 ${askerName}, 在 ${p.roomLabel(room)}) 已提醒 ${reminds ?? 0} 次, 每次只回了 progress, ${n} 分钟没有实质进展`
+          : `[agentteam] ⏰ ${holderName} 名下 ${duty.msg} (来自 ${askerName}, 在 ${p.roomLabel(room)}) 已 ${n} 分钟没有动静`,
       });
       if (m.ok) out.mirrored++; else p.log?.warn({ home, msg: duty.msg, reason: m.reason }, "overdue: home 群通知被拒");
     } catch (e) { p.log?.warn({ home, msg: duty.msg, err: (e as Error).message }, "overdue: home 群通知失败 (不补发)"); }

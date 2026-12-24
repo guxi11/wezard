@@ -29,13 +29,13 @@ else
   [[ -e "$AT_HOME" || ! -d "$HOME_DIR/.wezard" ]] || AT_HOME="$HOME_DIR/.wezard"
 fi
 
-# 模板文件名沿用旧名 (package.json 的 files 清单按它列); 里面的 Label / 路径已是新名。
+# 模板文件名与 Label / unit 同名 (com.agentteam.* / agentteam*.service); OLD_* 是升级前装过的旧名, 只用来先停用 / 清掉。
 COMPONENT="${1:-daemon}"
 case "$COMPONENT" in
   daemon) LABEL="com.agentteam.daemon"; UNIT="agentteam.service";     ENTRY="dist/daemon/index.js"
-          OLD_LABEL="com.wezard.daemon"; OLD_UNIT="wezard.service";     TPL_PLIST="com.wezard.daemon.plist.template"; TPL_UNIT="wezard.service.template" ;;
+          OLD_LABEL="com.wezard.daemon"; OLD_UNIT="wezard.service";     TPL_PLIST="com.agentteam.daemon.plist.template"; TPL_UNIT="agentteam.service.template" ;;
   svr)    LABEL="com.agentteam.svr";    UNIT="agentteam-svr.service"; ENTRY="dist/svr/index.js"
-          OLD_LABEL="com.wezard.svr";    OLD_UNIT="wezard-svr.service"; TPL_PLIST="com.wezard.svr.plist.template";    TPL_UNIT="wezard-svr.service.template" ;;
+          OLD_LABEL="com.wezard.svr";    OLD_UNIT="wezard-svr.service"; TPL_PLIST="com.agentteam.svr.plist.template";    TPL_UNIT="agentteam-svr.service.template" ;;
   *) echo "usage: install.sh [daemon|svr]"; exit 2 ;;
 esac
 

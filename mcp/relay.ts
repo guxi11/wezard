@@ -1,4 +1,4 @@
-// MCP relay `wezard` — the default per-pane child (`daemon.mcpTransport:"relay"`).
+// MCP relay `agentteam` — the default per-pane child (`daemon.mcpTransport:"relay"`).
 //
 // Why it exists: a `type:"http"` MCP client can only dial a URL, and any TCP port left
 // open for MCP can be squatted while the daemon restarts — the squatter would collect the
@@ -116,7 +116,7 @@ const out = (value: unknown): void => { process.stdout.write(`${typeof value ===
 const handleLine = async (line: string): Promise<void> => {
   let msg: unknown;
   try { msg = JSON.parse(line); } catch {
-    out(rpcError(null, "wezard relay: invalid JSON on stdin"));
+    out(rpcError(null, "agentteam relay: invalid JSON on stdin"));
     return;
   }
   const ids = idsOf(msg);
@@ -129,14 +129,14 @@ const handleLine = async (line: string): Promise<void> => {
     if (isRpc(parsed)) out(JSON.stringify(parsed));
     else {
       const reason = (parsed as { reason?: unknown } | undefined)?.reason;
-      const why = `wezard daemon replied http ${r.status} via ${sock}: ${typeof reason === "string" ? reason : r.body.slice(0, 200)}`;
+      const why = `agentteam daemon replied http ${r.status} via ${sock}: ${typeof reason === "string" ? reason : r.body.slice(0, 200)}`;
       ids.forEach((id) => out(rpcError(id, why)));
     }
   } catch (e) {
     const why = e instanceof ConnectionLost
-      ? `wezard daemon connection lost mid-request via ${sock}; the call may or may not have run (not retried): ${e.message}`
-      : `wezard daemon unreachable via ${sock}`;
-    process.stderr.write(`[wezard-relay] ${why}: ${(e as Error).message}\n`);
+      ? `agentteam daemon connection lost mid-request via ${sock}; the call may or may not have run (not retried): ${e.message}`
+      : `agentteam daemon unreachable via ${sock}`;
+    process.stderr.write(`[agentteam-relay] ${why}: ${(e as Error).message}\n`);
     // 批量请求: 每个带 id 的各回一条; 通知不回。
     ids.forEach((id) => out(rpcError(id, why)));
   }

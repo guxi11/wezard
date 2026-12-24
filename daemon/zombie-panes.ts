@@ -5,7 +5,7 @@
 //
 // **宁漏勿错杀**: 判据是一串「且」, 任何一条拿不准就不动 (见 `skipReason`) ——
 //   · 在主 tmux session 里 (暖 shell 池 / 备用 CLI 住在 `<prefix>-warm`, 用户自己的 session 一概不碰);
-//   · 带 `@wezard_managed` (我们自己起的 pane; 用户手开的 pane 没有这个标记);
+//   · 带 `@agentteam_managed` / 旧 `@wezard_managed` (我们自己起的 pane; 用户手开的 pane 没有这个标记);
 //   · 前台是 shell 且 pane 进程**没有任何子进程** (没有 agent CLI, 也没有 vim / tail / 后台任务);
 //   · 窗口里只有这一个 pane、没有人 attach 着看;
 //   · 窗口 `window_activity` 已空闲 ≥ idleMin (默认 6h; 刚起的 pane 在 spawn 的几秒里也是裸 bash,
@@ -21,6 +21,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Logger } from "pino";
+import { PANE_MARK_FORMAT } from "../shared/brand-ids.js";
 
 const SHELL_RE = /^-?(zsh|bash|sh|fish|dash|ksh)$/;
 
@@ -43,7 +44,7 @@ export interface ZPane {
 
 /** list-panes / display-message 共用的格式串 (tab 分隔; 字段数不对的行整行丢弃 = fail closed)。 */
 export const PANE_FORMAT = [
-  "#{pane_id}", "#{pane_pid}", "#{pane_current_command}", "#{@wezard_managed}", "#{session_name}",
+  "#{pane_id}", "#{pane_pid}", "#{pane_current_command}", PANE_MARK_FORMAT, "#{session_name}",
   "#{window_name}", "#{window_panes}", "#{window_activity}", "#{pane_dead}", "#{session_attached}", "#{window_active}", "#{pane_current_path}",
 ].join("\t");
 

@@ -120,7 +120,7 @@ export const createStaleGc = (p: StaleGcDeps): { run: (o?: StaleGcOpts) => Promi
           skipped.push({ ...item, why: "处理人正忙 (跑着这一轮 / 停在审批卡), 加 includeBusy 才收" });
           continue;
         }
-        const text = "[wezard] 清理停滞的账: " + item.holder + " 名下 " + item.asker + " 的 " + item.kind
+        const text = "[agentteam] 清理停滞的账: " + item.holder + " 名下 " + item.asker + " 的 " + item.kind
           + " (" + h.duty.msg + ") 已 " + span(h.idleMs) + " 没有活动, 由清理流程关闭; 还需要就重新问一次。";
         let v: Verdict;
         try {
@@ -142,7 +142,7 @@ export const createStaleGc = (p: StaleGcDeps): { run: (o?: StaleGcOpts) => Promi
           if (!has) {
             p.append(h.room, {
               author: DAEMON, kind: "system", origin: "daemon", sys: "stale-gc", re: [h.duty.msg],
-              text: "[wezard] 已清理停滞的账 " + h.duty.msg + ": 这条 " + item.kind + " 开了 " + span(h.idleMs)
+              text: "[agentteam] 已清理停滞的账 " + h.duty.msg + ": 这条 " + item.kind + " 开了 " + span(h.idleMs)
                 + " 一直没人处理 (处理人 " + item.holder + "), 已经关掉; 还需要的话再问一次。",
             });
           }

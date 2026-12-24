@@ -24,7 +24,7 @@ const inject = (t: string, text: string, pre = "", ok = true): string => {
   if (ok) noticeCommitFor(t, full);
   return full;
 };
-const bulletinsIn = (s: string) => parseReminders(s).filter((r) => r.attrs.wezard === "bulletin");
+const bulletinsIn = (s: string) => parseReminders(s).filter((r) => r.attrs.agentteam === "bulletin");
 
 // ① 写入: 非类实例被拒, 类实例落一行 (正文里的闭合标签被中和)。
 assert.equal(board.post("worker", "worker", "x"), undefined, "非类实例不能发");

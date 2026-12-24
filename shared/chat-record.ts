@@ -2,9 +2,11 @@
 // 这里只有「怎么切一批上下文」与「怎么渲染」。
 //
 // 一行 = 一个聊天里的一句可见话: 人 (kind=human, author=userid) / wizard (裸名) /
-// 系统 ([wezard]·[mirror] 通知、卡片)。`chat` 是稳定聊天键 (base principal, `chat:wr…` /
+// 系统 ([agentteam]·[mirror] 通知、卡片)。`chat` 是稳定聊天键 (base principal, `chat:wr…` /
 // `user:xxx` —— 与 chatPolicy / 信封 chat-key 同一键空间); `seq` 每聊天单调递增,
 // 是成员游标 (members.cursor) 与 chatlog 信封 from/to 的度量单位。
+
+import { SYSTEM_AUTHOR } from "./brand-ids.js";
 
 export interface ChatLine {
   /** 稳定聊天键 (base principal, 带 `chat:` / `user:` 前缀)。 */
@@ -15,7 +17,7 @@ export interface ChatLine {
   at: number;
   /** 行 id: 人话 = 消息 msgid, 出站 = 流/终句 id, 系统 = 合成 id。全聊天唯一。 */
   id: string;
-  /** 人 = userid; wizard = 裸名 (不带记号); 系统 = "wezard" / ""。 */
+  /** 人 = userid; wizard = 裸名 (不带记号); 系统 = "agentteam" (旧行 "wezard") / ""。 */
   author: string;
   kind: "human" | "wizard" | "system";
   text: string;
@@ -39,7 +41,7 @@ const pointerOf = (l: ChatLine): string => `‹长文 ${l.id} · ${l.text.length
 
 /** 一行渲染成一行文本 (换行压平 —— 批里一行就是一句)。`full` = 触发消息全文。 */
 export const renderLine = (l: ChatLine, full = false): string => {
-  const who = l.author || "wezard";
+  const who = l.author || SYSTEM_AUTHOR;
   const head = `[${l.seq}] ${who}: `;
   const body = full || l.text.length <= CHAT_LINE_MAX ? l.text.replace(/\s+/g, " ").trim() : pointerOf(l);
   return head + body;

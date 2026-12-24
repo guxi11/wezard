@@ -7,7 +7,7 @@
 //   写: wizard_remember({scope:"class"}) → 每类一份 jsonl (`memory/classes/<类 id>.jsonl`),
 //       daemon 单写、每行 fsync, seq 进程内递增。
 //   读: 每个实例一个游标 (target → {cls, seq})。任何一次注入的尾巴 (noticeSuffixFor) 挂上
-//       游标之后、未过期、不是自己写的那些 (`<system-reminder wezard="bulletin">`);
+//       游标之后、未过期、不是自己写的那些 (`<system-reminder agentteam="bulletin">`);
 //       新会话的宪章带全部未过期公告。
 //   推进: 渲染时只「暂存」(stage), 注入确认成功 (injectText r.ok) 时看真正贴进去的文本里有没有
 //       那一段, 有才把游标推到它的 seq —— 贴失败 / 被丢弃的宪章 (resume 时上下文里已有) 下次照发。
@@ -71,7 +71,7 @@ const line = (b: Bulletin): string => `- [${new Date(b.at).toISOString().slice(0
 export const renderBulletinTail = (cls: string, rows: readonly Bulletin[], path: string): string => {
   const shown = rows.slice(-BULLETIN_TAIL_MAX);
   const more = rows.length - shown.length;
-  return renderReminder({ wezard: "bulletin" }, [
+  return renderReminder({ agentteam: "bulletin" }, [
     `类 \`${cls}\` 的其他实例发的公告 (FYI, 不用回; 要对方作答走 room):`,
     ...shown.map(line),
     ...(more > 0 ? [`…(+${more} 条更早的, 全文见 \`${path}\`)`] : []),

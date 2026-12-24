@@ -16,6 +16,6 @@ export const postNameDue = (s: RoomState): boolean =>
 
 /** 唤醒管家去起短名的 trigger 正文: 带完整 room id, 明确 auto:true 与「不要在频道发言」。 */
 export const postNameTriggerText = (room: string): string =>
-  "[wezard] 这是频道帖子 room, 还没有短名。读上面这个 room 的帖子与评论内容, 用不超过 16 个字的短名概括主题 "
+  "[agentteam] 这是频道帖子 room, 还没有短名。读上面这个 room 的帖子与评论内容, 用不超过 16 个字的短名概括主题 "
   + "(直接给短名, 不带频道名、不加引号), 调用一次 room_name({room:\"" + room + "\", name:\"<短名>\", auto:true}); "
   + "已有显式名字时会被忽略。只做这一次, 不要在频道里发言或回复。";

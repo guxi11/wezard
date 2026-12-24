@@ -70,8 +70,8 @@ const build = (home: string): void => {
   const lines = [
     { chat: WR_A, seq: 1, at: 1000, id: "m1", author: "u1", kind: "human", text: "早" },
     { chat: WR_A, seq: 2, at: 2000, id: "m2", author: "bob", kind: "wizard", text: "在" },
-    { chat: WR_A, seq: 3, at: 3000, id: "m3", author: "wezard", kind: "system", text: "[wezard] 入群" },
-    { chat: WR_A, seq: 3, at: 3000, id: "m3", author: "wezard", kind: "system", text: "[wezard] 入群" },
+    { chat: WR_A, seq: 3, at: 3000, id: "m3", author: "wezard", kind: "system", text: "[agentteam] 入群" },
+    { chat: WR_A, seq: 3, at: 3000, id: "m3", author: "wezard", kind: "system", text: "[agentteam] 入群" },
     { chat: WR_A, seq: 4, at: 4000, id: "m4", author: "", kind: "system", text: "卡片" },
   ];
   write(fileOfChat(home, WR_A), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");

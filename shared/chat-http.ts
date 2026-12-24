@@ -22,6 +22,7 @@
 // 「点一条消息就切到它的作者 / 对端」—— 对端可能住在任何一个 room 里, 所以任一有效
 // 票据可以看全部 role (单用户部署, 名册本来就对每个 wizard 敞开)。
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { SYSTEM_AUTHOR } from "./brand-ids.js";
 import { gzipSync } from "node:zlib";
 import type { URL } from "node:url";
 import { baseOfKey } from "./session-label.js";
@@ -186,7 +187,7 @@ const namesOf = (f: WorldFacts): RenderNames => {
   return {
     nameOf: (w) => w.kind === "wizard" ? byUid.get(w.id) ?? f.names?.[w.id] ?? w.id
       : w.kind === "human" ? f.humanNames?.["human:" + w.id] ?? f.names?.[w.id] ?? w.id
-      : "wezard",
+      : SYSTEM_AUTHOR,
     // host 起的名字 (title) 是显式别名, 优先于聊天名 —— 只影响显示, 寻址仍只认 id。
     roomLabel: (room) => titleOf.get(room) || f.chatNames[room] || labelOf.get(room) || room,
   };

@@ -6,16 +6,16 @@ import { envelopeAttrs, parseEnvelope, renderReminder } from "../shared/reminder
 assert.equal("human" in envelopeAttrs, false, "写侧: 没有人话信封的渲染器");
 assert.deepEqual(Object.keys(envelopeAttrs), ["task"], "信封只剩定时任务在写");
 
-const home = '<system-reminder wezard="envelope" kind="human" from="admin">\n</system-reminder>';
+const home = '<system-reminder agentteam="envelope" kind="human" from="admin">\n</system-reminder>';
 const h = parseEnvelope(home);
 assert.equal(h?.kind, "human", "老 home 群人话信封照读");
 assert.equal(h?.from, "admin");
 assert.equal(h?.chatKey, undefined);
 
-const away = '<system-reminder wezard="envelope" kind="human" from="admin" chat-key="chat:B">\n</system-reminder>';
+const away = '<system-reminder agentteam="envelope" kind="human" from="admin" chat-key="chat:B">\n</system-reminder>';
 assert.equal(parseEnvelope(away)?.chatKey, "chat:B", "老的非 home 群信封: chat-key 读回");
 
-const legacy = '<system-reminder wezard="envelope" kind="human" from="admin" chat="某群" chat-key="chat:wrX" msg="h1">\n</system-reminder>';
+const legacy = '<system-reminder agentteam="envelope" kind="human" from="admin" chat="某群" chat-key="chat:wrX" msg="h1">\n</system-reminder>';
 const env = parseEnvelope(legacy);
 assert.equal(env?.chatKey, "chat:wrX", "更老的信封 (带 chat 显示名) 的 chat-key 仍读回 (rolepage / 频道归属)");
 assert.equal(env?.eventId, "h1");

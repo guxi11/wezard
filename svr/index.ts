@@ -110,7 +110,7 @@ const parseArgs = (argv: readonly string[]): Args => {
 
 const printHelp = (): void => {
   // eslint-disable-next-line no-console
-  console.log(`wezard svr — standalone detail relay
+  console.log(`agentteam svr — standalone detail relay
 
 Defaults come from ~/.wezard/config.jsonc (svr.*) when present; CLI overrides.
 
@@ -305,7 +305,7 @@ const main = async (): Promise<void> => {
   if (!r.ok) {
     const last = Math.min(65535, args.port + Math.max(0, args.portSpan));
     // eslint-disable-next-line no-console
-    console.error(`[wezard-svr] cannot listen on ${args.host}:${args.port}${last > args.port ? `..${last}` : ""} (${r.code}: ${r.message}); free a port or change svr.port / svr.portSpan`);
+    console.error(`[agentteam-svr] cannot listen on ${args.host}:${args.port}${last > args.port ? `..${last}` : ""} (${r.code}: ${r.message}); free a port or change svr.port / svr.portSpan`);
     try { writePorts(portsFile, { svr: null }); } catch { /* 起不来时写不了也无妨 */ }
     process.exit(process.env.XPC_SERVICE_NAME && process.env.XPC_SERVICE_NAME !== "0" ? 0 : EXIT_CONFIG);
   }
@@ -317,11 +317,11 @@ const main = async (): Promise<void> => {
     const base = `http://${displayHost}:${port}`;
     if (port !== args.port) log.warn({ preferred: args.port, port }, "preferred port taken, listening on the next free one");
     // eslint-disable-next-line no-console
-    console.log(`[wezard-svr] listening on ${args.host}:${port}`);
+    console.log(`[agentteam-svr] listening on ${args.host}:${port}`);
     // eslint-disable-next-line no-console
-    console.log(`[wezard-svr] base URL: ${base}`);
+    console.log(`[agentteam-svr] base URL: ${base}`);
     // eslint-disable-next-line no-console
-    console.log(`[wezard-svr] token:    ${token}`);
+    console.log(`[agentteam-svr] token:    ${token}`);
     // eslint-disable-next-line no-console
     console.log(`\nAdd to ~/.wezard/config.jsonc on every daemon host:
   "daemon": {
@@ -342,6 +342,6 @@ const main = async (): Promise<void> => {
 
 main().catch((e) => {
   // eslint-disable-next-line no-console
-  console.error("[wezard-svr] fatal:", e);
+  console.error("[agentteam-svr] fatal:", e);
   process.exit(1);
 });

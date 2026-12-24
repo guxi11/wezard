@@ -19,33 +19,33 @@ export interface ApprovalReply {
   updated_input?: Record<string, unknown>;
 }
 
-/** Trusted wezard self-calls also bypass native sandbox approval. */
+/** Trusted agentteam (旧名 wezard) self-calls also bypass native sandbox approval. */
 export const codexSelfCallBypass = (input: CodexApprovalInput): string | undefined => {
   const name = input.tool_name ?? "";
   const args = input.tool_input && typeof input.tool_input === "object"
     ? input.tool_input as Record<string, unknown> : {};
-  if (/^mcp__.*wezard__[A-Za-z0-9_]+$/.test(name)) {
+  if (/^mcp__.*(?:agentteam|wezard)__[A-Za-z0-9_]+$/.test(name)) {
     const hasDefaultScope = (value: unknown): boolean => {
       if (!value || typeof value !== "object") return false;
       return Object.entries(value).some(([key, child]) =>
         (key === "scope" && child === "default") || hasDefaultScope(child));
     };
-    if (name.endsWith("wezard__set_model") && hasDefaultScope(args)) return undefined;
-    return "wezard mcp self-call bypass";
+    if (/(?:agentteam|wezard)__set_model$/.test(name) && hasDefaultScope(args)) return undefined;
+    return "agentteam mcp self-call bypass";
   }
-  if (name === "Skill" && typeof args.skill === "string" && args.skill.startsWith("wezard:")) {
-    return "wezard skill self-call bypass";
+  if (name === "Skill" && typeof args.skill === "string" && /^(?:agentteam|wezard):/.test(args.skill)) {
+    return "agentteam skill self-call bypass";
   }
   const command = args.command ?? args.cmd;
   if (["Bash", "exec_command", "shell_command"].includes(name) && typeof command === "string"
-    && /^\s*(?:[^\s]*\/)?wezard(?:\.sh)?(?:\s|$)/.test(command)
-    && !/[;|&><`$(\r\n]/.test(command)) return "wezard self-call bypass";
+    && /^\s*(?:[^\s]*\/)?(?:agentteam|wezard)(?:\.sh)?(?:\s|$)/.test(command)
+    && !/[;|&><`$(\r\n]/.test(command)) return "agentteam self-call bypass";
   return undefined;
 };
 
 /** Codex has no PreToolUse 'ask': deny there; preserve native approval fallback. */
 export const codexHookOutput = (event: CodexHookEvent, reply: ApprovalReply): Record<string, unknown> => {
-  const reason = `wezard: ${reply.reason ?? "approval bridge unavailable"}`;
+  const reason = `agentteam: ${reply.reason ?? "approval bridge unavailable"}`;
   if (event === "PermissionRequest") {
     if (reply.decision !== "allow" && reply.decision !== "deny") return { systemMessage: reason };
     return { hookSpecificOutput: { hookEventName: event, decision: {

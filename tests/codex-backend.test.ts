@@ -16,7 +16,7 @@ const environment = "<environment_context>cwd: /project</environment_context>";
 const userLine = (text: string) => wrap({ type: "message", role: "user", content: [{ type: "input_text", text }] });
 for (const context of [instructions, environment, `${instructions}\n${environment}`])
   assert.equal(normalizeCodex(userLine(context))?.isMeta, true);
-const peerPrompt = 'Check tiers\n<system-reminder wezard="envelope" kind="peer" from=".wezard-old" scope="private" turn="t123456">Task</system-reminder>';
+const peerPrompt = 'Check tiers\n<system-reminder agentteam="envelope" kind="peer" from=".wezard-old" scope="private" turn="t123456">Task</system-reminder>';
 for (const text of [peerPrompt, `${instructions}\n${peerPrompt}`, `Explain ${environment}`, `${environment}\nhello`])
   assert.notEqual(normalizeCodex(userLine(text))?.isMeta, true);
 assert.notEqual(normalizeCodex(wrap({ type: "message", role: "user", content: [{ type: "input_text", text: environment }, { type: "input_image" }] }))?.isMeta, true);

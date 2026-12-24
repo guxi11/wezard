@@ -38,7 +38,7 @@ export const syncCodexHooks = async (path: string, bin: string, cwd: string, com
       return hooks.length ? [{ ...group, hooks }] : [];
     });
     return { path: ["hooks", event], value: remove ? others : [...others, {
-      matcher: ".*", hooks: [{ type: "command", command, timeout: event === "SessionStart" ? 10 : timeout, statusMessage: event === "SessionStart" ? "登记 wezard 会话" : "等待企业微信审批" }],
+      matcher: ".*", hooks: [{ type: "command", command, timeout: event === "SessionStart" ? 10 : timeout, statusMessage: event === "SessionStart" ? "登记 agentteam 会话" : "等待企业微信审批" }],
     }] };
   });
   patchJsonc(path, [
@@ -48,12 +48,12 @@ export const syncCodexHooks = async (path: string, bin: string, cwd: string, com
   try {
     if (remove) { if (own.length) await writeTrust(cleanedState); return; }
     const added = (await inspectCodexHooks(bin, cwd, [], dirname(path))).filter((h) => h.sourcePath === canonicalPath && h.command === command);
-    if (added.length !== EVENTS.length) throw new Error("Codex did not load the wezard session/approval hooks");
+    if (added.length !== EVENTS.length) throw new Error("Codex did not load the agentteam session/approval hooks");
     // Trust state belongs in config.toml, not hooks.json; use Codex's writer to
     // preserve TOML and update only exact reviewed definitions, never all hooks.
     await writeTrust({ ...cleanedState, ...Object.fromEntries(added.map((h) => [h.key, { enabled: true, trusted_hash: h.currentHash }])) });
     const verified = (await inspectCodexHooks(bin, cwd, [], dirname(path))).filter((h) => h.sourcePath === canonicalPath && h.command === command);
-    if (verified.length !== EVENTS.length || verified.some((h) => h.trustStatus !== "trusted")) throw new Error("Codex did not trust the exact wezard hook definitions");
+    if (verified.length !== EVENTS.length || verified.some((h) => h.trustStatus !== "trusted")) throw new Error("Codex did not trust the exact agentteam hook definitions");
   } catch (err) {
     writeFileSync(path, original);
     throw err;

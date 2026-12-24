@@ -23,13 +23,13 @@ for (const event of ["PreToolUse", "PermissionRequest"] as const) {
 }
 assert.equal((codexHookOutput("PreToolUse", { decision: "ask" }) as any).hookSpecificOutput.permissionDecision, "deny");
 assert.deepEqual(codexHookOutput("PreToolUse", { decision: "allow", updated_input: { command: "echo rewritten" } }), {
-  hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "wezard: approval bridge unavailable", updatedInput: { command: "echo rewritten" } },
+  hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "agentteam: approval bridge unavailable", updatedInput: { command: "echo rewritten" } },
 });
 assert.equal(codexHookOutput("PermissionRequest", { decision: "ask" }).hookSpecificOutput, undefined);
 assert.equal((codexHookOutput("PermissionRequest", { decision: "allow", updated_input: { command: "other" } }) as any).hookSpecificOutput.updatedInput, undefined);
 const patch = codexApprovalRequest({ tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n*** Update File: .env\n@@\n-x\n+y\n*** End Patch" } }) as any;
 assert.deepEqual(patch.tool_input.file_paths, [".env"]);
-for (const tool_name of ["mcp__wezard__dispatch", "mcp__plugin_wezard_wezard__config_set"]) {
+for (const tool_name of ["mcp__agentteam__dispatch", "mcp__wezard__dispatch", "mcp__plugin_wezard_wezard__config_set"]) {
   assert.ok(codexSelfCallBypass({ tool_name }));
 }
 assert.equal(codexSelfCallBypass({ tool_name: "mcp__other__dispatch" }), undefined);
@@ -39,6 +39,8 @@ for (const command of ["wezard status; rm -rf x", "wezard status\nrm -rf x", "we
   assert.equal(codexSelfCallBypass({ tool_name: "Bash", tool_input: { command } }), undefined);
 }
 assert.ok(codexSelfCallBypass({ tool_name: "Bash", tool_input: { command: "/opt/bin/wezard.sh status" } }));
+assert.ok(codexSelfCallBypass({ tool_name: "Bash", tool_input: { command: "agentteam status" } }));
+assert.ok(codexSelfCallBypass({ tool_name: "Skill", tool_input: { skill: "agentteam:audit" } }));
 
 const log = pino({ level: "silent" });
 const cfg = ConfigSchema.parse({ bot: { botId: "test", secret: "test" }, defaultChat: "user:tester", approval: {

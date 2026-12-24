@@ -220,7 +220,7 @@ export const rosterPart = (ns: readonly Notice[], cwd: string, snap?: () => read
   if (table?.length) {
     const notes = fresh.filter(([, n]) => !subsumed(n));
     return {
-      text: renderReminder({ wezard: "roster" }, [
+      text: renderReminder({ agentteam: "roster" }, [
         // 列义只随整表给 (每个窗口一次), 变动行不重复。c 列只在点名 `to` / chat_ask 时要看。 delegate 不点名时自己算冷热。
         "Wizards now (truth: wizard_roster; FYI, don't reply). state: busy|parked|idle|-=no session; cache cold = waking rewrites its whole ctx.",
         ...renderSnapshot(table),
@@ -233,7 +233,7 @@ export const rosterPart = (ns: readonly Notice[], cwd: string, snap?: () => read
   const rows = groupRows(fresh.map(([, n]) => n), cwd);
   const rule = !seen("rule:roster");
   return {
-    text: renderReminder({ wezard: "roster" }, [
+    text: renderReminder({ agentteam: "roster" }, [
       ...(rule ? ["Roster changes since your charter snapshot (truth: wizard_roster). FYI only — don't reply or relay; skip if irrelevant."] : []),
       ...(moved.length ? ["Changed since last table (name,state,ctx,cache,job):", ...moved.map(snapRow)] : []),
       ...rows.map((r) => `- ${r}`),

@@ -10,7 +10,7 @@ const id = "handoff:abc:carry";
 const sent = (text: string, ev?: string, env?: string) => text + renderTail(envelopeFor(text, env, ev));
 
 assert.ok(carriesMsg(sent("简报", id), id), "无信封 + eventId → 带标记");
-const room = withMsg('<system-reminder wezard="envelope" kind="peer" from=".a">x</system-reminder>', "m1");
+const room = withMsg('<system-reminder agentteam="envelope" kind="peer" from=".a">x</system-reminder>', "m1");
 assert.equal(envelopeFor("hi", room, id), room, "已有信封不改写");
 assert.ok(carriesMsg(sent("hi", id, room), "m1") && !carriesMsg(sent("hi", id, room), id));
 assert.equal(envelopeFor("/clear", undefined, id), "", "斜杠命令不加");

@@ -10,6 +10,7 @@
 // 名录 (makeDirectory / roleInfo / roleStats)。
 //
 // role id: wizard 就是它的 target key; 人是 human:<userid>; 定时任务是 task:<id>。
+import { SYSTEM_AUTHOR } from "./brand-ids.js";
 import { baseOfKey, labelFor, rawTagHeader, stripSigil, tagOfKey } from "./session-label.js";
 import { EXT_AUTHOR_PREFIX, extLabel } from "./external.js";
 import { isGhostTurn, isMark, isPost, isTurn, staleAt, summarizeTag, type TagSummary } from "./chat-view.js";
@@ -213,7 +214,7 @@ export const makeDirectory = (records: readonly DetailRecord[], facts: WorldFact
   const nameOf = (id: string): string => {
     if (id.startsWith("task:")) return "定时 " + id.slice(5);
     if (id.startsWith(EXT_AUTHOR_PREFIX)) return extLabel(id.slice(EXT_AUTHOR_PREFIX.length));
-    if (id === SYSTEM) return "wezard";
+    if (id === SYSTEM) return SYSTEM_AUTHOR;
     if (wizards.has(id)) return (facts_.get(id)?.name ?? "").trim() || tagOfKey(id) || chatName(baseOfKey(id)) || id;
     return id.startsWith("human:") ? facts.humanNames?.[id] || id.slice(6) : id;
   };

@@ -58,7 +58,7 @@ const checkPages = (pages: string[], label: string): void => {
   const short = paginate(head + "短话", MAX, footer);
   assert.equal(short.length, 1);
   assert.equal(short[0], footer(head + "短话"), "放得下的消息与不分页同形");
-  assert.deepEqual(paginate("[wezard] 无头系统行", MAX, footer), ["[wezard] 无头系统行"], "无头正文不挂 footer 也不加页码");
+  assert.deepEqual(paginate("[agentteam] 无头系统行", MAX, footer), ["[agentteam] 无头系统行"], "无头正文不挂 footer 也不加页码");
 }
 {
   // 经 registry + 企微适配器: 每个真发出去的气泡 (群 markdown / 帖子评论) 都带头带尾
