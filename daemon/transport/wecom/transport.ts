@@ -175,17 +175,28 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
   // open 以入站帧开一条「…」流; cover 整条覆盖收口; close 到点 / reload 后只把流收掉。频道帖子里不做 stream
   // (帖下看不到、未收口就是永不消失的「…」, 见 channel.ts 的拦截): open 直接不开, cover 返回 false 让调用方走普通评论。
   const placeholder: Placeholder = {
-    open: async (h) => {
+    open: async (h, md) => {
       const d = dataOf(h);
       const frame = d?.frame;
       const streamId = (frame?.body as { msgid?: string } | undefined)?.msgid;
       if (!frame || !streamId || isChannelFrame(frame)) return undefined;
       try {
-        await client.replyStream(frame as Parameters<WSClient["replyStream"]>[0], streamId, "…", false);
+        await client.replyStream(frame as Parameters<WSClient["replyStream"]>[0], streamId, md ?? "…", false);
         return { transport: "wecom", data: { frame: clone(frame), streamId, expires: now() + WECOM_PLACEHOLDER_WINDOW_MS } };
       } catch (e) {
         log.warn({ streamId, err: errText(e) }, "wecom placeholder open failed");
         return undefined;
+      }
+    },
+    update: async (h, md) => {
+      const d = dataOf(h);
+      if (!d?.frame || !d.streamId || isChannelFrame(d.frame) || (d.expires ?? 0) <= now()) return false;
+      try {
+        await client.replyStream(d.frame as Parameters<WSClient["replyStream"]>[0], d.streamId, md, false);
+        return true;
+      } catch (e) {
+        log.warn({ streamId: d.streamId, err: errText(e) }, "wecom placeholder update failed");
+        return false;
       }
     },
     cover: async (h, md) => {

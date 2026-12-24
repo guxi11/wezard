@@ -1,6 +1,6 @@
 {
-  "name": "wezard",
-  "version": "3.0.21",
+  "name": "squadchat",
+  "version": "3.0.22",
   "description": "Bridge Claude Code and WeCom: PreToolUse approval cards + bidirectional tmux session mirror with image paste",
   "type": "module",
   "license": "MIT",
@@ -22,6 +22,11 @@
     "mcp"
   ],
   "bin": {
+    "agentteam": "cli/wezard.sh",
+    "agentteam-daemon": "dist/daemon/index.js",
+    "agentteam-mcp": "dist/mcp/server.js",
+    "agentteam-init": "dist/cli/init.js",
+    "agentteam-svr": "dist/svr/index.js",
     "wezard": "cli/wezard.sh",
     "wezard-daemon": "dist/daemon/index.js",
     "wezard-mcp": "dist/mcp/server.js",
@@ -92,6 +97,8 @@
     "@inquirer/prompts": "^7.2.0",
     "@larksuiteoapi/node-sdk": "^1.78.0",
     "@modelcontextprotocol/sdk": "^1.0.0",
+    "@slack/socket-mode": "^3.2.1",
+    "@slack/web-api": "^8.10.0",
     "@wecom/aibot-node-sdk": "^1.0.6",
     "acorn": "^8.19.0",
     "diff": "^9.0.0",
