@@ -11,7 +11,8 @@ import { join } from "node:path";
 import pino from "pino";
 import { ConfigSchema } from "../shared/config.js";
 import { isTopicRoomId, parseTopicRoomId, topicRoomId, topicRoomLabel } from "../shared/topic-room.js";
-import { planOutbound, type MsgRow } from "../shared/room.js";
+import type { MsgRow } from "../shared/room.js";
+import { planOutbound } from "../daemon/outbound.js";
 import {
   channelOf, channelRefOf, knownChannels, learnChannel, learnChannelPost, markChannelPostGhost, postBaseOf, postRefOf, topicRoomOf, topicRoomsOf,
 } from "../daemon/channel-posts.js";

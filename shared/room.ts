@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { expandHome } from "./paths.js";
 import { stripLegacyTail } from "./reminder.js";
 import { parseTopicRoomId } from "./topic-room.js";
+import { isBoundId, kindOf, specOf } from "./room-kind.js";
 import { stripSigil } from "./session-label.js";
 
 // ── 身份 ───────────────────────────────────────────────────────────────
@@ -72,7 +73,8 @@ export const adhocRoomId = (randomHex: string): string => {
   return "adhoc:" + h;
 };
 /** 绑定传输的 room = base principal 原样 (\`chat:…\` / \`user:…\`, 含 \`~bot\`); 无绑定的是 dm: / adhoc:。 */
-export const isBoundRoom = (room: string): boolean => !!room && !room.startsWith("dm:") && !room.startsWith("adhoc:");
+/** 绑定与否只看 id (room-kind 的 isBoundId): 从来不看 open 行, 也不认传输 —— 新传输的 room (`feishu:…` / `slack:…`) 同样 ≠ dm: / adhoc:。 */
+export const isBoundRoom = (room: string): boolean => isBoundId(room);
 /** 这个 room 有没有人看得见 (send_file 的落点判据): 绑定 room 的每条 msg 都镜像进企微 / 帖子, 人看得到;
  *  非绑定 room (dm / adhoc) 只存在于 rolepage, 只有成员里真有人 (kind === "human") 时文件才到得了人手上。
  *  state 缺席 (room 还没建) 时按 id 判 —— 绑定 room 由入站懒建, 概念上仍有人可见。 */
@@ -96,11 +98,8 @@ export const parseMsgId = (id: string): { hash: string; seq: number } | undefine
 export const ROOM_MARKS = ["群", "单", "私", "临"] as const;
 export type RoomMark = (typeof ROOM_MARKS)[number];
 export const isRoomMark = (s: string | undefined): s is RoomMark => !!s && (ROOM_MARKS as readonly string[]).includes(s);
-export const roomMark = (room: string): RoomMark =>
-  room.startsWith("dm:") ? "私"
-  : room.startsWith("adhoc:") ? "临"
-  : room.startsWith("user:") || room.startsWith("me:") ? "单"
-  : "群";
+/** 注入头标记读 room 的语义 kind (room-kind 的表): open 行写了 kind 就听它的 (`openKind`), 否则按 id 推断。 */
+export const roomMark = (room: string, openKind?: string): RoomMark => specOf(kindOf(room, openKind)).mark;
 /** 标记 → 这一行真的进不进企微 (与 isBoundRoom 同口径, 但读的是注入头里的标记)。 */
 export const markIsBound = (m: RoomMark): boolean => m === "群" || m === "单";
 
@@ -588,56 +587,6 @@ export const outboundSourceOf = (row: Pick<MsgRow, "kind" | "re" | "room">, rowO
 /** 人话行的发生源 (src, 缺省主源): 占位气泡盖在哪条流上。cover 机制本身不动, 只拿它确认
  *  盖的流与这行的目标源是同一个 —— 不是就别盖, 免得把回复塞进另一个源的流里。 */
 export const bubbleSourceOf = (row: Pick<MsgRow, "src" | "room">): string => row.src || row.room;
-
-export type OutboundPlan =
-  | { via: "wx"; chatId: string }
-  | { via: "channel"; topicId: string; action: "post" | "reply"; post?: string }
-  | { via: "post"; channel: string; post: string }
-  | { via: "group"; chatId: string };
-
-export interface OutboundDeps {
-  /** 自管道 (wx) 是否接管这个裸 chat id。 */
-  wxOwns: (chatId: string) => boolean;
-  /** 该 base 是不是频道 (chat:<topic_id>)。 */
-  isTopic: (base: string) => boolean;
-  /** 帖子 base 的 {频道, 根帖} (channel-posts 映射); 没配对 = undefined。 */
-  postRefOf: (base: string) => { channel: string; post: string } | undefined;
-  /** 频道 room 里这行该评论哪条帖 (现行 channelOutboundOf 口径); 缺省 = 发新帖。 */
-  channelAction?: (row: MsgRow) => { action: "post" } | { action: "reply"; post: string };
-  /** topic room id 的拆分 (频道 id 可能含 `/`, 需要已知频道表定界); 缺省 = parseTopicRoomId。 */
-  topicRefOf?: (room: string) => { channel: string; post: string } | undefined;
-}
-
-/** 目标源 → 传输 (设计稿 §4.2 表): topic room > wx > (存档) 频道 room > 旧帖子 (有配对) > 群。
- *  topic room (`topic:<T>/<P>`) 的企微侧地址就在 id 里: 一律评论根帖, 与 row.kind 无关 (回话 / 主动说 /
- *  文件 / notify 都是评论区的一条), 不查任何映射。旧帖子源仍查 channel-posts 的 {频道, 根帖}。 */
-export const planOutbound = (source: string, row: MsgRow, d: OutboundDeps): OutboundPlan => {
-  const topic = d.topicRefOf?.(source) ?? parseTopicRoomId(source);
-  if (topic) return { via: "post", channel: topic.channel, post: topic.post };
-  const chatId = source.replace(/^(user|chat|group):/, "");
-  if (d.wxOwns(chatId)) return { via: "wx", chatId };
-  if (d.isTopic(source)) {
-    const topicId = source.replace(/^chat:/, "");
-    const a = d.channelAction?.(row) ?? { action: "post" as const };
-    return a.action === "reply" ? { via: "channel", topicId, action: "reply", post: a.post } : { via: "channel", topicId, action: "post" };
-  }
-  const ref = d.postRefOf(source);
-  if (ref) return { via: "post", channel: ref.channel, post: ref.post };
-  return { via: "group", chatId };
-};
-
-/** 占位气泡只该被「答复就发在本聊天里」的源覆盖。帖子 / 频道 room 在企微侧的地址是评论区的
- *  一条: 覆盖走 replyStream 到帖子原生的 aibot 会话, 帖子下看不到答复, 而且这条 stream 回复
- *  会带上入站帧的整帖引用 —— 企微客户端画不出来, 正文尾部落一行「[不支持的内容]」。 */
-export const mayCoverPlaceholder = (plan: OutboundPlan): boolean =>
-  plan.via !== "post" && plan.via !== "channel";
-
-/** 这个源 (room id / 人话行的发生源) 的答复是否只能落进频道评论区 (帖子 / 频道 room)。
- *  这些源上的占位气泡**开不得**: 覆盖是唯一收口路径 (见 mayCoverPlaceholder), 它被禁掉之后
- *  那条 `…` 流气泡就永远没人 finish —— 企微里留一个不会消失的「…」(2026-12-05 人报: 频道里
- *  残留一条 `🧙 tpmt-100: …`)。入站决定挂不挂占位气泡时按它判。 */
-export const topicOutboundSource = (source: string, d: Pick<OutboundDeps, "isTopic" | "postRefOf" | "topicRefOf">): boolean =>
-  !!(d.topicRefOf?.(source) ?? parseTopicRoomId(source)) || !!d.postRefOf(source) || d.isTopic(source);
 
 /** 人话行的占位气泡由**第一条** re 它且带正文的 reply 覆盖; 之后的作为新消息。 */
 export const coversBubble = (s: RoomState, row: MsgRow): string | undefined => {

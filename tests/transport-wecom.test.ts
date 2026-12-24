@@ -612,5 +612,20 @@ await runTransportContract("wecom", makeRig);
   console.log("  ✓ [wecom] 卡片金标准: 审批 (待决 / 已决 / 时间窗 / 取消 / 再点 / 危险 / 必发) · 批量 · askq (vote ↔ button) · 计划 · 确认 · /ask · 工具详情 · Codex 审查, 逐字段 ≡ 现有 builder");
 }
 
+// ── 空文本: 不发空 markdown / 空评论 (splitMarkdown("") === [""]), 素材照发 ─────────────
+{
+  const client = new FakeWecomClient();
+  client.replyBody = () => ({});
+  const t = createWecomTransport({ client: client.asClient(), cfg: mkCfg(), log, channels: () => ["T1"] });
+  await t.send({ kind: "group", chat: "wrG" }, { md: "", files: [{ path: "/nonexistent/a.png", kind: "image", name: "a.png" }] });
+  assert.equal(client.sent.some((s) => s.body.msgtype === "markdown"), false, "md 空 → 不发 markdown");
+  await t.send({ kind: "group", chat: "wrG" }, { md: " \n " });
+  assert.equal(client.sent.some((s) => s.body.msgtype === "markdown"), false, "全空白同样不发");
+  const r = await t.send({ kind: "thread", container: "T1", root: "P1" }, { md: "" });
+  assert.equal(r.ok, true);
+  assert.equal(client.replies.length, 0, "帖子: 空文本且无素材不发空评论");
+  console.log("  ✓ [wecom] 空文本不发空 markdown / 空评论");
+}
+
 console.log("transport-wecom: all ok");
 process.exit(0);

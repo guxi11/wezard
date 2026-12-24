@@ -69,6 +69,8 @@ const record = (bareId: string, content: string): void => {
   if (!bareId || !content) return;
   lastByBareId.set(bareId, content);
 };
+/** 出站记账的公开口 (registry 出站中间件用; tracker 自己仍直接调 record) —— 同一张表, 入站 quote 去重读它。 */
+export const recordLastResponse = record;
 
 // ── 空消息门控 (最后一道防线) ─────────────────────────────────────────────
 // 任何通道都不下发"正文为空"的消息。空 = 剥掉当前可路由头 (`.name: …` / signed or linked `.name`, optionally `2/5`)
@@ -81,13 +83,22 @@ const record = (bareId: string, content: string): void => {
 //     暂时只有头, 下一帧会覆盖;
 //   • 附带 templateCard 的 finish —— 卡片才是载荷, 文本只是搭车, 丢卡片会
 //     卡死审批流。
-const hasVisibleBody = (content: string): boolean => {
+export const hasVisibleBody = (content: string): boolean => {
   const clean = withoutMessageFooter(content);
   const header = rawTagHeader(clean);
   const footer = /\[✦\]\(([^\n)]*)\)\s*$/.exec(content)?.[1];
   const sender = footer && targetOfTagUrl(footer);
   const ownHeader = header && (!sender || (!header.url && resolveTagTarget(header.tag, sender) === sender));
   return (ownHeader ? header.body : clean).trim().length > 0;
+};
+
+/** 主动推送前等连接 (reload 窗口 / 断线重连): 最多 CONNECT_WAIT_MS, 等不到就放行 (由发送自己照常失败)。
+ *  tracker 的 SDK 包装层与 registry 的出站中间件共用这一份。 */
+export const CONNECT_WAIT_MS = 30_000;
+export const untilUp = async (isUp: () => boolean, maxMs = CONNECT_WAIT_MS, pollMs = 500): Promise<void> => {
+  for (const t0 = Date.now(); !isUp() && Date.now() - t0 < maxMs; ) {
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
 };
 
 // Wrap replyStream + replyStreamWithCard (live stream finalize) AND
@@ -167,12 +178,7 @@ export const installResponseTracker = (client: WSClient, log?: Logger, ownTransp
   // reload 窗口: 新进程恢复 mirror 后立刻有终句要推, 而 WS 还没鉴权完 —— SDK 直接抛
   // "WebSocket not connected", 那条消息就永久丢了 (近两天十几条都是这么没的)。主动推送
   // 不赶这几秒: 先等连上再发, 等不到再照常失败。
-  const CONNECT_WAIT_MS = 30_000;
-  const untilConnected = async (): Promise<void> => {
-    for (const t0 = Date.now(); !client.isConnected && Date.now() - t0 < CONNECT_WAIT_MS; ) {
-      await new Promise((r) => setTimeout(r, 500));
-    }
-  };
+  const untilConnected = (): Promise<void> => untilUp(() => client.isConnected);
 
   client.sendMessage = async (chatid, body) => {
     if (!ownTransport(chatid)) await untilConnected();

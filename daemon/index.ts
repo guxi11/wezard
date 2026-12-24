@@ -35,7 +35,7 @@ import { applyHot, patchedTop, pinChatKeys, configGet, planSet, renderPlan, tier
 import { computeUsage, costOf, fmtCost, fmtTokens, sumTotal, type ModelTotals } from "./usage.js";
 import { humanWakeTail, wakeInjectOpts, wakeTailPorts } from "./wake-tail.js";
 import { newStewardSpec } from "./steward-model.js";
-import { installInboundRouter, type GuideInbound, type InboundOpts } from "./inbound.js";
+import { inboundLine, installInboundRouter, type GuideInbound, type InboundOpts } from "./inbound.js";
 import { installChannelTransport, installChannelEvents, rawReplyStream, readChannel, isTopicChat, channelOutboundOf, sendTopicPost, sendTopicPostRaw, sendTopicReply, sendTopicReplyOrPost, dedupNativeChannelFrame, noteNativeRow, takeNativeRowForFallback, noteChannelFallbackRow, type ChannelHuman, type TopicMedia } from "./channel.js";
 import { channelNewPost, createSelfPostLog, newPostSeatOps, newPostTopicOfRef } from "./channel-newpost.js";
 import { channelNameOf, channelNameOfBase, channelOf, channelRefOf, knownChannels, learnChannel, markChannelPostGhost, postRefOf, postsOfChannel, topicRoomOf, topicRoomsOf } from "./channel-posts.js";
@@ -51,7 +51,10 @@ import { installApprovalEventListener, makeApproveHandler, releaseForSkipAll, re
 import { initDetailPersistence, makeDetailHandler, chatHandlers, configureRemoteForward, chatUrlFor, chatUrlsFor, detailRoots, publicBaseOf, setViewPort, linksDead, setRoomReader, setWorldFactsProvider, recordCharter, backfillCharter, lastChannelOf, setChannelRef } from "./detail.js";
 import { EMPTY_FACTS, type WorldFacts, type WorldFactWizard } from "../shared/world.js";
 import { clearAutoWindow, initAutoWindowPersistence, setAutoWindow } from "./session-cache.js";
-import { makeMessageHandler } from "./outbound.js";
+import { chatOutboundMiddleware, fileRouteOf, makeMessageHandler, mayCoverPlaceholder, planOutbound, registryRoomOf, topicOutboundSource } from "./outbound.js";
+import { createTransportRegistry } from "./transports.js";
+import { createWecomTransport, type TopicRoomFacts } from "./transport/wecom/index.js";
+import { resolveInboundRoom } from "./inbound-room.js";
 import { makeCardHandler, makeAskHandler, installAskEventListener } from "./ask.js";
 import { drainForReload, listPending } from "./pending.js";
 import {
@@ -84,7 +87,7 @@ import { ensureMeRoom, isMeRoom, meChannelSay, meRoomId, meRowMirror, meUserOf, 
 import { autoAdhocTarget } from "./room-auto-adhoc.js";
 import { checkRoomTarget, seatThenAppend, type SeatResult } from "./room-spawn.js";
 import {
-  DAEMON, activateRefOf, adhocRoomId, bubbleSourceOf, canRename, dmPeers, dmRoomId, expandMsgRefs as sharedExpandRefs, findPairAdhoc, hasHumanAudience, hasMonitor, holderOf, idList, isUid, judgeActivate, judgeNotice, leaveOps, dutiesHeldBy, mayCoverPlaceholder, outboundSourceOf, perceptronCandidates, planDm, planOutbound, quotedRowIds, seatSeenOps, openDuties, roomHost, roomsArchiveDirOf, roomsDirOf, sameWho, topicOutboundSource, whoKey,
+  DAEMON, activateRefOf, adhocRoomId, bubbleSourceOf, canRename, dmPeers, dmRoomId, expandMsgRefs as sharedExpandRefs, findPairAdhoc, hasHumanAudience, hasMonitor, holderOf, idList, isUid, judgeActivate, judgeNotice, leaveOps, dutiesHeldBy, outboundSourceOf, perceptronCandidates, planDm, quotedRowIds, seatSeenOps, openDuties, roomHost, roomsArchiveDirOf, roomsDirOf, sameWho, whoKey,
   type Duty, type MsgRow, type ReplyStatus, type RoomOp, type RoomState, type Verdict, type Who,
 } from "../shared/room.js";
 import { CLASS_NAME_MAX, loadClassMerges, loadClassStore, migrateClasses, parseInstanceName, planClasses, renderClassReport, validClassName, type ClassMigration } from "./classes.js";
@@ -349,8 +352,34 @@ const main = async (): Promise<void> => {
   // last-response tracker enables inbound's `quote` dedup of bot self-replies,
   // and its chat-gate drops header-only pushes (empty messages) daemon-wide.
   // 微信出站不走企微长连接, 不必等它连上。
+  // registry 出站 (企微适配器) 不过 tracker: footer / 空消息 gate / 记账 / 等连接由 registry 的 chat-gate 中间件做 (见 outbound.ts),
+  // 否则同一条消息会被两层各做一遍。所以在 tracker 包上去**之前**抓下 sendMessage (它已含微信 / 频道分流补丁)。
+  const preTrackerSend = ws.client.sendMessage.bind(ws.client);
   const responseTracker = installResponseTracker(ws.client, log.child({ mod: "chat-gate" }), (c) => wx.owns(c),
     (context) => responseFormatPolicy(cfg, context, (target) => chatUrlFor(cfg.daemon, target)));
+  // ── Transport registry (agentteam 阶段 2): 目前只注册企微; 飞书 / Slack / 微信由 integrate 注册 ──
+  const registry = createTransportRegistry();
+  // 适配器要的账本事实 (帖子落哪个 room): room 块建好之后回填, 之前一律「都不存在」(新口径) —— 与 channelRoomFor 的启动竞态同口径。
+  let topicFactsReady: Required<TopicRoomFacts> | undefined;
+  const topicFacts: TopicRoomFacts = {
+    roomOfSource: (src) => topicFactsReady?.roomOfSource(src),
+    roomExists: (r) => topicFactsReady?.roomExists(r) ?? false,
+    roomKind: (r) => topicFactsReady?.roomKind(r),
+  };
+  registry.register(createWecomTransport({
+    // 只换 sendMessage: 其余 (replyStream / uploadMedia / updateTemplateCard / on / isConnected …) 原样透传给真 client。
+    client: new Proxy(ws.client, { get: (t, k) => (k === "sendMessage" ? preTrackerSend : Reflect.get(t, k, t)) }),
+    cfg, log: log.child({ mod: "wecom" }), ws,
+    // 「已知频道」事实: 存量 `chat:<topic_id>` 与 topic_id 含 `/` 的帖子 room 靠它认出来 (不注入 = 当普通群 / 帖子 room 分家)。
+    channels: () => knownChannels(cfg),
+    topicFacts,
+  }));
+  registry.use(chatOutboundMiddleware({
+    policy: (chatid) => responseFormatPolicy(cfg, { chatid }, (target) => chatUrlFor(cfg.daemon, target)),
+    up: () => ws.client.isConnected,
+    log: log.child({ mod: "chat-gate" }),
+    maxBytes: () => cfg.wrc.mirror.chunkBytes,
+  }));
   const mirrorStore = loadMirrorStore(cfg.wrc.mirror.attachmentsFile);
   // 定时任务表 —— 每条任务是 ~/.wezard/tasks/<id>.task.mjs 一份可注入代码的配置
   // (见 shared/task-file.ts)。目录是热加载的: wizard 改完文件不用 reload 守护进程。
@@ -406,7 +435,7 @@ const main = async (): Promise<void> => {
   // 重开的空档里 resume 回旧 sid。
   // 宪章守卫 (见「改配置会不会动到宪章」): 要等下面宪章渲染那一块立起来才有; 之前 (启动时那次自动补名) 只写不比对。
   let guardCharter: CharterGuard = (write) => ({ r: write(), note: Promise.resolve("") });
-  installInboundRouter(ws.client, cfg, log, { ...bridge, dispatch: async (a) => {
+  const inboundPort = installInboundRouter(ws.client, cfg, log, { ...bridge, dispatch: async (a) => {
     // slash 是会话控制 (/new /clear ...), 不落账本, 照旧直接进 pane。
     if (a.text.trimStart().startsWith("/")) { await handedOff(a.principal); await bridge.dispatch(a); return; }
     // 人话进 room 账本 (wiring B): 绑定 room = 本聊天的 base principal, 原样作 room id (契约 §1)。
@@ -480,7 +509,7 @@ const main = async (): Promise<void> => {
       if (store) void bridge.newSession(a.principal, settleName(store, chatNameOf(cfg, a.principal), a.principal) || a.principal, { silent: true })
         .catch(() => undefined);
     }
-  }   }, sourcePath, (w, c) => guardCharter(w, c), { onboarding,
+  }   }, sourcePath, (w, c) => guardCharter(w, c), { onboarding, viaSink: true,
     sourceRoute: (base) => sourceRouteHook?.(base),
     channelRoom: (base) => { const r = postRefOf(cfg, base); return r?.post ? channelRoomFor?.(r.channel, r.post, base) : undefined; },
     guideInbound: (a) => (guideInboundHook ? guideInboundHook(a) : Promise.resolve({ ok: false, reason: "room 接线还没就绪" })),
@@ -494,6 +523,14 @@ const main = async (): Promise<void> => {
     paired: (opk, topicId, postId) => channelPairedHook?.(opk, topicId, postId),
     ingest: (e) => (channelIngest ? channelIngest(e) : log.warn({ room: e.room, msgid: e.msgid }, "channel: room wiring not ready, 人话没落账本")),
     roomFor: (t, p, opk) => (channelRoomFor ? channelRoomFor(t, p, opk) : topicRoomOf({ cfg, topic: t, post: p, ...(opk ? { opk } : {}), roomOfSource: () => undefined, roomExists: () => false })),
+  });
+  // 入站: 企微帧经适配器 humanLineOf 归一成 HumanLine → sink → inbound 的各路 gate / route / 落 room。必须在 inbound / 频道事件都装好之后才订阅
+  // (installInboundRouter 的 `message` 诊断监听先于适配器的订阅 → 「rx frame」日志与 noteNativeChannelFrame 仍先于分发)。
+  await registry.start({
+    message: (l) => inboundPort.message(l),
+    // 卡片点击仍由 approval / ask / mirror-bridge 各自的 `event.template_card_event` 监听处理 (cut-cards / cut-bridge 才改走 sink)。
+    action: () => undefined,
+    lifecycle: (e) => log.info({ mod: "transport", transport: e.transport, state: e.state, ...(e.reason ? { reason: e.reason } : {}) }, "transport lifecycle"),
   });
   // approval click → finalize 当前 liveStream, 后续 tool/text 落到 standalone。
   // 规则 2: 用户点击授权那一刻就是"上一段对话"的边界, 截断 stream 让授权后的
@@ -550,7 +587,7 @@ const main = async (): Promise<void> => {
     makeApproveHandler({ cfg, log: log.child({ mod: "approval" }), client: ws.client, sourcePath, getMirrorTarget, flushBeforeCard, nativeModal,
       externalPrincipals: () => externalPrincipalsNow() }),
   );
-  http.register("POST /message", makeMessageHandler(ws.client, log.child({ mod: "outbound" })));
+  http.register("POST /message", makeMessageHandler(ws.client, log.child({ mod: "outbound" }), registry));
   http.register("POST /card", makeCardHandler(ws.client, log.child({ mod: "outbound" })));
   http.register("POST /ask", makeAskHandler(ws.client, log.child({ mod: "ask" }), cfg));
   // 写敏感状态的路由只认出示口令的 —— wezard 的 MCP server 与 CLI 读得到 0600 的口令文件
@@ -829,12 +866,21 @@ const main = async (): Promise<void> => {
     // 绑定过的微信群聊走微信 (上限不同, 校验也跟着各通道走 —— planFor)。
     const media = routeSendMedia(wx, weixinSendMedia(wx), aibotSendMedia(ws.client, log.child({ mod: "media" })));
     const sendMedia: SendMedia = media.send;
-    const notifyChat = (base: string, markdown: string): void => {
+    /** 一段 markdown 发进 `base` 这个聊天, 返回送出与否。registry 认得出地址的 (企微群 / 单聊 / 帖子) 走 of(room).send ——
+     *  footer / 空消息 gate / 记账 / 等连接都在它的 chat-gate 中间件里; 认不出的 (微信 chat:wx_…, 没有适配器) 退回 client (微信分流补丁在它里面)。 */
+    const sendChatText = async (base: string, markdown: string): Promise<boolean> => {
+      const room = baseOfKey(base);
+      const md = linkTags(base, markdown);
+      if (registry.of(room)?.addrOf(room)) {
+        const r = await registry.send(room, { md });
+        if (!r.ok) log.warn({ room, reason: r.reason }, "chat notify failed");
+        return r.ok;
+      }
       const chatId = chatIdOf(base);
-      void ws.client
-        .sendMessage(chatId, { msgtype: "markdown", markdown: { content: linkTags(base, markdown) } })
-        .catch((e: unknown) => log.warn({ chatId, err: errText(e) }, "chat notify failed"));
+      try { await ws.client.sendMessage(chatId, { msgtype: "markdown", markdown: { content: md } }); return true; }
+      catch (e) { log.warn({ chatId, err: errText(e) }, "chat notify failed"); return false; }
     };
+    const notifyChat = (base: string, markdown: string): void => { void sendChatText(base, markdown); };
     // 新群引导化身没有工具面 (onboarding.ts guideRefusal)。审批层已全拒, 但审批关掉或
     // wezard use cli 时 hook 不问 daemon —— 改运行形态 / 另起会话 / 驱动别人的路由在这里再兜
     // 一道。撞上即按引导异常收尸: 拒掉这次调用, 杀 pane + drop 记录, 群里不留一个「等指令」
@@ -890,12 +936,6 @@ const main = async (): Promise<void> => {
       const full = linkTags(dest, withBubbleFooter(headed(ownHead(self), text, "\n\n"), self));
       void sendTopicReplyOrPost(ws.client, log.child({ mod: "channel" }), topicId, post, full, quote ? quote + full : full, media)
         .catch((e: unknown) => log.warn({ topicId, post, err: errText(e) }, "channel post reply failed"));
-    };
-    /** 帖子 room (chat:<opk…>) —— 一律评论到根帖 (send_reply)。 */
-    const postAsReply = (self: string, dest: string, channel: string, post: string, text: string, media?: TopicMedia): void => {
-      void sendTopicReply(ws.client, log.child({ mod: "channel" }), channel, post,
-        linkTags(dest, withBubbleFooter(headed(ownHead(self), text, "\n\n"), self)), media)
-        .catch((e: unknown) => log.warn({ channel, post, err: errText(e) }, "channel post reply failed"));
     };
     const retiringWizardTargets = new Set<string>();
     const plans: PlanStore = (() => {
@@ -1541,12 +1581,11 @@ const main = async (): Promise<void> => {
       if (mayCoverPlaceholder(plan) && cover?.ext && body && bubbleSourceOf(cover) === out) {
         if (await coverBubble(cover.ext, md)) return true;
       }
-      // 频道 / 帖子没有群 chatid: 素材先换 media_id, 随 send_post / send_reply 的
-      // image_list (图片) / inline_file_list (其余) 一起带 —— 直接用 sendMediaMessage 发到
-      // 那里只会被频道出站补丁当「不支持的 msgtype」丢掉 (channel.ts)。
-      const toTopic = plan.via === "channel" || plan.via === "post";
+      // 存档频道没有群 chatid: 素材先换 media_id, 随 send_post 的 image_list (图片) / inline_file_list (其余) 一起带 ——
+      // 直接用 sendMediaMessage 发到那里只会被频道出站补丁当「不支持的 msgtype」丢掉 (channel.ts)。
+      // 帖子 (post) 的素材由适配器自己上传 (随 registry.send 的 files 带), 群 / 微信照旧逐个 sendMedia。
       let topicMedia: TopicMedia | undefined;
-      if (row.files?.length && toTopic) {
+      if (row.files?.length && fileRouteOf(plan) === "topic-media") {
         const imageIds: string[] = [];
         const inline: Array<{ mediaId: string; name: string }> = [];
         for (const f of row.files) {
@@ -1559,7 +1598,7 @@ const main = async (): Promise<void> => {
           topicMedia = { ...(imageIds.length ? { imageIds } : {}), ...(inline.length ? { files: inline } : {}) };
         }
         if (!body && !topicMedia) return false;
-      } else if (row.files?.length) {
+      } else if (row.files?.length && fileRouteOf(plan) === "send-media") {
         let filesOk = true;
         for (const f of row.files) {
           const r = await sendMedia(out, { path: f.path, kind: f.kind, name: f.name, ...(row.text.trim() ? { description: row.text } : {}) });
@@ -1591,16 +1630,19 @@ const main = async (): Promise<void> => {
           .catch((e) => log.warn({ mod: "room", room: chat, src: out, err: errText(e) }, "room: topic 镜像失败"));
         return true; // 已交给传输; 异步失败由上面的 catch 记 warn
       }
+      // 帖子 / 群: 交给 registry (of(room).send)。帖子一律评论到根帖 (副源帖子 = 绑进本 room 的那条帖, 企微侧地址仍查 channel-posts:
+      // registryRoomOf 把它换成 topic:<T>/<P> 这个适配器认得的 thread 房); 群 / 单聊照旧发源本身。正文怎么署名各路各有各的 principal
+      // (作者头 / 房间 / 作者本人), 在这里排好; 中间件再按房间补一道 (已带尾部的幂等放过)。
+      const dest = registryRoomOf(plan, out);
       if (plan.via === "post") {
-        // 帖子: 一律评论到根帖 (副源帖子 = 绑进本 room 的那条帖; 企微侧地址仍查 channel-posts)。
-        if (authorTarget) postAsReply(authorTarget, out, plan.channel, plan.post, body, topicMedia);
-        else void sendTopicReply(ws.client, log.child({ mod: "room" }), plan.channel, plan.post, withBubbleFooter(linkTags(out, md), out), topicMedia)
-          .catch((e) => log.warn({ mod: "room", room: chat, src: out, err: errText(e) }, "room: post 镜像失败"));
-        return true;
+        const text = authorTarget
+          ? linkTags(out, withBubbleFooter(headed(ownHead(authorTarget), body, "\n\n"), authorTarget))
+          : withBubbleFooter(linkTags(out, md), out);
+        const r = await registry.send(dest!, { md: text, ...(row.files?.length ? { files: row.files } : {}) });
+        if (!r.ok) log.warn({ mod: "room", room: chat, src: out, reason: r.reason }, "room: post 镜像失败");
+        return r.ok;
       }
-      if (authorTarget) postAs(authorTarget, out, body);
-      else notifyChat(out, md);
-      return true;
+      return sendChatText(out, authorTarget ? headed(ownHead(authorTarget), body, "\n\n") : md);
     };
     const roomLog = log.child({ mod: "room" });
     // 统计事件的只读旁路: hub 的每次落账先交给 statEventsOfOps (停滞类 sys 行 / 叫醒延迟), 落账成功后才记; 任何一步出错都不影响账本写入。
@@ -2751,6 +2793,12 @@ const main = async (): Promise<void> => {
       roomOfSource: (src) => roomStore.roomOfSource(src), roomExists: (r) => !!roomState(r),
       roomKind: (r) => { const s = roomState(r); return s ? roomKindOf(s) : undefined; },
     });
+    // 适配器的遗留钩子 (企微 opk 帖子配对 → topicRoomOf) 问账本要的三个事实: 与上面 channelRoomFor 同一口径。
+    topicFactsReady = {
+      roomOfSource: (src) => roomStore.roomOfSource(src),
+      roomExists: (r) => !!roomState(r),
+      roomKind: (r) => { const s = roomState(r); return s ? roomKindOf(s) : undefined; },
+    };
     /** 配对落定 → 收掉配对超时误生的引导幽灵房 (chat:<opk…> kind=wecom-group)。不做存量扫描。 */
     channelPairedHook = (opk) => {
       try {
@@ -2886,6 +2934,19 @@ const main = async (): Promise<void> => {
       if (!base.startsWith("chat:")) return undefined;
       const bound = roomStore.roomOfSource(base);
       const ref = postRefOf(cfg, base);
+      /** 正在处理的人话 (就是这个 base 发来的) → 经 registry 的统一解析落 room (bind > 适配器遗留钩子 > 源本身);
+       *  没有 (guideGate / resolve 拿别的 base 来问) 就按 base 直接算 —— 两条路用同一个 topicRoomOf 与同一批事实。 */
+      const landing = (): string | undefined => {
+        const line = inboundLine();
+        const hit = line && registry.byId(line.transport)?.roomOf(line.addr) === base
+          ? resolveInboundRoom(line, {
+              roomOfSource: (src) => roomStore.roomOfSource(src),
+              roomOfLine: (l) => registry.roomOfLine(l),
+              sourceOf: (l) => registry.byId(l.transport)?.roomOf(l.addr),
+            })
+          : undefined;
+        return hit && hit !== base ? hit : ref?.post ? channelRoomFor!(ref.channel, ref.post, base) : undefined;
+      };
       const hostTarget = (room: string): string | undefined => {
         const st = roomState(room);
         const host = st ? roomHost(st) : undefined;
@@ -2899,7 +2960,8 @@ const main = async (): Promise<void> => {
       if (!ref?.post) return undefined;
       const key = "chat:" + ref.channel;
       if (!channelMonitorWanted(cfg, wizardStore(), key)) return undefined; // 引导期: 人话归引导
-      const room = channelRoomFor!(ref.channel, ref.post, base);
+      const room = landing();
+      if (!room) return undefined;
       if (isTopicRoomId(room)) ensureTopicRoom(room);
       const target = hostTarget(room);
       return target ? { room, target } : undefined;

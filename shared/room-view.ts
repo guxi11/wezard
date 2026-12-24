@@ -15,6 +15,7 @@ import {
   type ReplyStatus, type RenderNames, type RoomKind, type RoomState, type SpeakBasis, type Who,
   isBoundRoom,
 } from "./room.js";
+import { kindOfId, transportOfRoomId, type RoomKindV2 } from "./room-kind.js";
 import { stripSigil } from "./session-label.js";
 import { clipLine } from "./std.js";
 
@@ -89,12 +90,15 @@ export interface ChannelHost { identity: string; name: string }
 export type ChannelRef = { channel: string; post: string; host?: ChannelHost };
 export type ChannelOf = (room: string) => ChannelRef | undefined;
 
+/** 语义 kind (room-kind 的表) → 账本里落盘的旧 RoomKind 值: rolepage / 幽灵房 / 帖子配对认的还是这套字面量。
+ *  me: 不在旧值里 (它的 open 行写的是 dm, 没有 open 行时一直落在 wecom-group), 沿用 wecom-group;
+ *  kindOf(id, 这个值) 必须还原成 kindOf(id) (tests/transport-contract.test.ts 钉住)。 */
+const LEGACY_OF: Readonly<Record<RoomKindV2, RoomKind>> = {
+  group: "wecom-group", direct: "wecom-dm", thread: "topic-post", container: "channel", me: "wecom-group", dm: "dm", adhoc: "adhoc",
+};
+/** 没有 open 行 (或 open 行没写 kind) 时的回落: 读 room-kind 的 kind 推断, 不再在这里解析 id 前缀; 微信按传输认 (`chat:wx_…` → wx)。 */
 const KIND_BY_PREFIX = (id: string): RoomKind =>
-  id.startsWith("dm:") ? "dm"
-  : id.startsWith("adhoc:") ? "adhoc"
-  : id.startsWith("user:") ? "wecom-dm"
-  : id.startsWith("chat:wx") ? "wx"
-  : "wecom-group";
+  transportOfRoomId(id) === "weixin" ? "wx" : LEGACY_OF[kindOfId(id)];
 
 export const roomKindOf = (s: RoomState): RoomKind => s.kind ?? KIND_BY_PREFIX(s.id);
 
