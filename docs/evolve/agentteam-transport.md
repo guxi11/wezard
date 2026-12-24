@@ -117,7 +117,8 @@ interface Transport {
   send(addr: Addr, m: OutMsg): Promise<SendResult>;
   createThread?(container: string, m: OutMsg): Promise<SendResult & { root?: string }>;
   placeholder?: {
-    open(h: ReplyHandle): Promise<ReplyHandle | undefined>;
+    open(h: ReplyHandle, md?: string): Promise<ReplyHandle | undefined>;  // md = 首帧文本, 缺省 "…" (mirror-bridge 的 brief 气泡 ack 要带详情链接头)
+    update?(h: ReplyHandle, md: string): Promise<boolean>;                 // 可选: 非终态刷新 (进度行); 缺省 = 调用方静默跳过, 不抛
     cover(h: ReplyHandle, md: string): Promise<boolean>;
     close(h: ReplyHandle): Promise<void>;     // 窗口到点 / reload 后收尾
   };
