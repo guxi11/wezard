@@ -140,6 +140,11 @@ export const createWeixinTransport = (opts: WeixinTransportOpts): Transport => {
       wx.typing(chat, true);
       return handleOf(chat);
     },
+    // 微信 typing 指示不是一条可改的消息: 没有「非终态刷新」可做, 报成功即可 (进度行本来就不会出现在微信里)。
+    update: async (h) => {
+      const chat = chatOfHandle(h);
+      return !!chat && owned(chat);
+    },
     cover: async (h, md) => {
       const chat = chatOfHandle(h);
       if (!chat || !owned(chat)) return false;

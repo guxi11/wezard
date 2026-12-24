@@ -26,7 +26,11 @@ import { randomUUID } from "node:crypto";
 import { pasteTmuxBuffer } from "./tmux-buffer.js";
 import { existsSync, readdirSync, readFileSync, statSync, watch, openSync, readSync, closeSync, type FSWatcher } from "node:fs";
 import { basename, join, dirname } from "node:path";
-import type { WSClient, WsFrame, WsFrameHeaders, EventMessageWith, TemplateCard, TemplateCardEventData } from "@wecom/aibot-node-sdk";
+import type { WSClient, WsFrameHeaders } from "@wecom/aibot-node-sdk";
+import type { Card, CardAction, ReplyHandle, SendResult, Transport } from "../shared/transport.js";
+import { pickedIds } from "../shared/transport.js";
+import type { TransportRegistry } from "./transports.js";
+import { cardActionOf, createWecomTransport, renderTemplateCard, type RenderLimits } from "./transport/wecom/index.js";
 import type { Logger } from "pino";
 import type { Config } from "../shared/config.js";
 import { newStewardSpec, resumedStewardSpec } from "./steward-model.js";
@@ -73,8 +77,8 @@ import type { CtxCut, TurnFrom, TurnUsage } from "./detail.js";
 import { errText } from "./last-response.js";
 import { labelFor, tagOfKey, baseOfKey, stripSigil, displayName, createdAck, windowLabel, withTagHeader, withLinkedTagHeader, chatHead, headed, tagBadge, parseTagHeader, MAX_BODY_LINKS, isInternalKey } from "../shared/session-label.js";
 import { splitMarkdown } from "../shared/md-chunk.js";
+import { transportOfRoomId } from "../shared/room-kind.js";
 import { readHookMode } from "../shared/hook-mode.js";
-import { isWxFrame } from "../shared/wx-text.js";
 import { chatNameOf, listChatNames, peerAddress } from "./chat-name.js";
 import { stripAnsi, paneIsBusy, lastRecordMs, codexTurnBusy, summarizeTail, lastAssistantText, lastReply, replyToPeer as replyToPeerIn, unwrapPasted, lastContextTokens, lastModel, lastUserTurn, talkRounds, openToolUses, turnClosed, renderDialog, type PeerInfo, type PeerReply } from "./peers.js";
 
@@ -392,6 +396,55 @@ const stripPrincipalPrefix = (s: string): string => {
   const h = rest.indexOf("#");
   return h >= 0 ? rest.slice(0, h) : rest;
 };
+
+// ── 中立卡片 builder (纯函数, 无 IO): 产出 shared/transport.ts 的 Card, 渲染成企微 template_card / 微信编号菜单等
+// 是传输适配器的事。字面与迁出前 MirrorBridge 闭包里的私有 builder 逐字一致 (tests/transport-wecom.test.ts 用真调用比对)。
+// 截断: 这几张卡今天都不自己截断 (标题 / 副标题天然很短, 唯独 tool 详情卡的标题带 `🧙 .name` 徽标), 所以 builder 不截;
+// 企微适配器的 RenderLimits 默认 titleMax=26 会截, 本文件自建的企微传输 (MIRROR_CARD_LIMITS) 放宽到不截以保持线上形态。
+
+/** 「查看详情」按钮的 key 前缀: `TOOL_DETAIL|<turnId>`。 */
+export const TOOL_DETAIL_PREFIX = "TOOL_DETAIL|";
+/** 本文件自建的企微传输的卡片截断口径: 这几张卡今天都不截断 (见上)。 */
+const MIRROR_CARD_LIMITS: Partial<RenderLimits> = { titleMax: Infinity, subtitleMax: Infinity, buttonMax: Infinity };
+
+/** 本轮工具调用卡: 一个「查看详情」按钮 (点击只回 markdown, 不改卡)。badge = tagBadge(target) (可空)。 */
+export const toolDetailCard = (turnId: string, toolCount: number, badge: string): Card => {
+  const b = badge.trim();
+  return {
+    id: turnId,
+    title: `${b ? `${b} · ` : ""}本轮工具调用`,
+    subtitle: `共 ${toolCount} 次调用，点击查看详情`,
+    buttons: [{ key: `${TOOL_DETAIL_PREFIX}${turnId}`, label: "查看详情", tone: "primary" }],
+  };
+};
+
+/** Codex hook 信任审查卡 (单选 + 提交); status 是提交按钮上的状态文案。 */
+export const hookReviewCard = (id: string, hookCount: number, status = "选择操作"): Card => ({
+  id,
+  from: { label: "Codex hook 信任审查" },
+  title: `${hookCount} 个 Codex hooks 需要审查`,
+  choice: {
+    name: "action", multi: false,
+    submit: { key: `codex-hook-review:${id}:submit`, label: status },
+    options: [
+      { id: "review", label: "查看 hooks" },
+      { id: "trust", label: "精确授信并继续" },
+      { id: "skip", label: "不授信并继续" },
+    ],
+  },
+});
+
+/** Codex hook 审查的「处理中」卡 (点击后原卡重置成它); status 是标题。 */
+export const hookReviewProgressCard = (id: string, status: string): Card => ({
+  id,
+  from: { label: "Codex hook 信任审查" },
+  title: status,
+  choice: {
+    name: "status", multi: false,
+    submit: { key: `codex-hook-review:${id}:pending`, label: "处理中…" },
+    options: [{ id: "pending", label: "请稍候" }],
+  },
+});
 
 // Claude Code wraps slash-command invocations into the user message as
 //   <command-message>name</command-message>
@@ -2615,7 +2668,11 @@ const enqueue = (key: string, job: Job): Promise<void> => {
 export interface MirrorDeps {
   cfg: Config;
   log: Logger;
+  /** 企微 client: 只剩两类过渡用法 —— ① 非 brief 的 typewriter 流 (replyStream 非终态 / replyStreamWithCard, 契约 Placeholder 表达不了),
+   *  ② 没注入 `transports` 时拿它包一个企微 Transport (接线前的企微路径)。integrate 接线后只剩 ①。 */
   client: WSClient;
+  /** 传输入口 (registry 的 of(room))。省略 = 接线前: 用 createWecomTransport 包上面的 client, 微信等企微不认的 room 退回 client 补丁栈。 */
+  transports?: Pick<TransportRegistry, "of">;
   store: MirrorStore;
   /** 轮终事件 (非 soft turn_end, 同 target 同轮一次): room 侧据此 hub.onIdle (wiring C)。 */
   onTurnEnd?: (target: string) => void;
@@ -2642,6 +2699,8 @@ export interface MirrorDispatchArgs {
   images?: string[];
   frame: WsFrameHeaders;
   streamId: string;
+  /** 入站句柄 (HumanLine.handle): 占位气泡由它 open。省略 = 由 frame 现推 (接线前 inbound 还只递帧, 见 legacyHandleOf)。 */
+  handle?: ReplyHandle;
   /** 人是在哪个公开频道 (群 / 单聊 base) 说的这句话。名字全局可达, 它不一定是
    *  target 的 home —— 本轮回复与卡片都回到这里。省略 = target 的 home。 */
   channel?: string;
@@ -2715,6 +2774,9 @@ export interface MirrorBridge {
    *  stable across `/clear` (which rotates sessionId), so MCP tools whose env
    *  sessionId went stale after a clear can still resolve their own chat. */
   targetForPane: (tmuxPane: string) => string | undefined;
+  /** 卡片点击 (neutral CardAction): 「查看详情」推工具详情 markdown; Codex hook 审查卡的 查看 / 授信 / 跳过。
+   *  不认的 key 直接忽略。接线后由 registry 的 sink.action 调; 接线前由 installMirrorEventListener 把企微点击帧翻成 CardAction 喂进来。 */
+  onCardAction: (a: CardAction) => Promise<void>;
   /** Returns full tool detail markdown for a turnId, or undefined if expired/unknown. */
   resolveToolDetail: (turnId: string) => { target: string; markdown: string[] } | undefined;
   /** Approval-click hook: finalize any open liveStream for this Claude sessionId
@@ -2980,15 +3042,18 @@ interface ToolEntry {
  *  所以从收消息那一刻起群里就有可点的详情页入口, 而不是一个纯文本占位。后续:
  *  正文到位 → 以 `链接 正文` 覆盖收口; 一直没正文 → hardTimer 兜底以
  *  `链接 仍在处理中…` 的中间结束语收口 (turn 已被顶替则纯链接)。
- *  hardTimer 兜底 WeCom ~6min stream 窗口, 到点强制 finish=true; 微信帧没有这个窗口, 不挂。 */
+ *  hardTimer 兜底传输的占位窗口 (caps.placeholder.windowMs: 企微 ~6min stream, 到点强制收口; 微信「不需要到点收口」由它的 24h 表达)。
+ *  气泡不再持有企微帧: `handle` 是传输 placeholder.open 回的可 JSON 往返句柄 (内容只有适配器懂); 开不了 (频道帖 / 窗口外 / 传输没有占位) = undefined,
+ *  此后的刷新静默跳过、收口退回普通消息。 */
 interface BriefBubble {
   /** The injected round that currently owns this reply stream (changes on transfer). */
   owner?: string;
   source?: ActiveStream;
   expires?: number;
   pending?: Promise<unknown>;
-  frame: WsFrameHeaders;
-  streamId: string;
+  handle?: ReplyHandle;
+  /** 开这个气泡的传输所在的 room (占位窗口 / cover / update 都问它的传输)。 */
+  room: string;
   hardTimer?: NodeJS.Timeout;
   done: boolean;
 }
@@ -3260,6 +3325,44 @@ type OutboundState =
 
 export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   const { cfg, log, client } = deps;
+  // ── 传输入口 ──────────────────────────────────────────────────────────
+  // 注入了 registry 就问它; 没有 (接线前) 就用企微适配器包 client。企微适配器 owns 宽松、addrOf 只认 chat:/user:/topic: —— 微信 (`chat:wx_…`)
+  // 与遗留 `group:` 前缀它回 undefined, 这类 room 在接线前退回 client 补丁栈 (weixin-port 把 client.sendMessage 改成走微信), 接线后由 registry 里的微信传输认领。
+  const wecomFallback: Transport | undefined = deps.transports ? undefined
+    : createWecomTransport({ client, cfg, log, cardLimits: MIRROR_CARD_LIMITS });
+  const transportOf = (room: string): Transport | undefined => (deps.transports ? deps.transports.of(room) : wecomFallback);
+  /** 一个 target / 频道 principal 对应的 room id (剥掉 `#slot`)。 */
+  const roomOfPrincipal = (p: string): string => baseOfKey(p);
+  /** 发一段中立 md 到 room。传输认不得这个 room: 接线前退回 client (过渡), 接线后就是 no transport。 */
+  const sendMd = async (room: string, md: string): Promise<SendResult> => {
+    const t = transportOf(room);
+    const addr = t?.addrOf(room);
+    if (t && addr) return t.send(addr, { md });
+    if (deps.transports) return { ok: false, reason: `no transport for room ${room}`, retryable: false };
+    try { await client.sendMessage(stripPrincipalPrefix(room), { msgtype: "markdown", markdown: { content: md } }); return { ok: true }; }
+    catch (e) { return { ok: false, reason: errText(e), retryable: true }; }
+  };
+  /** 在入站那条消息的气泡上答一句 (终态): open 再 cover; 传输没有占位 / 开不了 (频道帖 / 过窗口) 就当普通消息发到原 room。永不抛。 */
+  const replyOnInbound = async (inbound: ReplyHandle, room: string, md: string): Promise<void> => {
+    try {
+      const ph = transportOf(room)?.placeholder;
+      const h = await ph?.open(inbound, md);
+      if (h && ph && await ph.cover(h, md)) return;
+      const r = await sendMd(room, md);
+      if (!r.ok) log.warn({ room, reason: r.reason }, "reply on inbound failed");
+    } catch (e) {
+      log.warn({ room, err: errText(e) }, "reply on inbound failed");
+    }
+  };
+  /** 占位气泡窗口 (毫秒): 取传输的 caps (企微 350s, 微信 24h); 没有占位能力 / 传输不认 = 0 (不开气泡, 不挂收口计时器)。 */
+  const placeholderWindowOf = (room: string): number =>
+    // 接线前微信帧走 client 补丁栈 (weixin-port), 没有企微 stream 窗口: 取微信适配器 caps 同值 (24h), 「不需要到点收口」由它表达。
+    !deps.transports && transportOfRoomId(room) === "weixin" ? 24 * 3600_000 : (transportOf(room)?.caps.placeholder?.windowMs ?? 0);
+  /** 接线前 inbound 只递企微帧: 由帧 + room 现推入站句柄 (内容形状是适配器的, 与它们 HumanLine.handle 同形)。inbound 改传 handle 后这条退役。 */
+  const legacyHandleOf = (room: string, frame: WsFrameHeaders): ReplyHandle =>
+    deps.transports?.of(room)?.id === "weixin"
+      ? { transport: "weixin", data: { chatId: stripPrincipalPrefix(room) } }
+      : { transport: "wecom", data: { frame } };
   // Multi-mirror: each (sessionId, target) pair is one Attachment. Same
   // sessionId reattaches → replace. Same target with different sessionId →
   // replace too (one WeCom chat can only show one mirror at a time).
@@ -3393,7 +3496,6 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     for (const [k, v] of turnRegistry) if (v.expiresAt < now) turnRegistry.delete(k);
   };
 
-  const TOOL_DETAIL_PREFIX = "TOOL_DETAIL|";
   // ── 事件表已退役 (room 模型, wiring C): 这些判定只剩恒真桩, 保留调用点形状不动。 ──
   const eventOwned = (_id: string | undefined): boolean => true;
   const briefMode = (_a: AttachState): boolean => cfg.wrc.mirror.brief;
@@ -3401,7 +3503,8 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   const armBriefBubble = (a: AttachState, b: BriefBubble, turnId: string, channel?: string): void => {
     clearTimeout(b.hardTimer);
     const owner = b.owner;
-    if (!isWxFrame(b.frame)) b.hardTimer = setTimeout(() => {
+    // 没有占位窗口 (传输不开占位) = 没有要到点收的气泡。
+    if (placeholderWindowOf(b.room) > 0) b.hardTimer = setTimeout(() => {
       if (b.owner !== owner || !bubbleOwned(a, b)) return;
       const live = a.briefBubble === b && !a.briefConcluded;
       const rest = live ? STILL_WORKING : "";
@@ -3411,18 +3514,10 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   const newTurnId = (): string => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const newMarkId = (): string => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-  const detailCardFor = (s: ActiveStream, target: string): TemplateCard | undefined => {
-    if (s.tools.length === 0) return undefined;
-    const badge = tagBadge(target).trim();
-    const titlePrefix = badge ? `${badge} · ` : "";
-    return {
-      card_type: "button_interaction" as const,
-      main_title: { title: `${titlePrefix}本轮工具调用` },
-      sub_title_text: `共 ${s.tools.length} 次调用，点击查看详情`,
-      task_id: s.turnId,
-      button_list: [{ text: "查看详情", style: 1, key: `${TOOL_DETAIL_PREFIX}${s.turnId}` }],
-    };
-  };
+  // typewriter 流收口时随流带的卡 (replyStreamWithCard 的 templateCard): 流 + 卡一体的写法契约表达不了, 所以这里仍要企微形态 ——
+  // 但卡的内容与 brief 外一样由 toolDetailCard 产出, 经适配器的 renderTemplateCard 渲染, 不再有第二份字面。
+  const detailCardFor = (s: ActiveStream, target: string): ReturnType<typeof renderTemplateCard> | undefined =>
+    s.tools.length === 0 ? undefined : renderTemplateCard(toolDetailCard(s.turnId, s.tools.length, tagBadge(target)), MIRROR_CARD_LIMITS);
 
   const flushStream = async (s: ActiveStream): Promise<void> => {
     s.flushTimer = undefined;
@@ -3503,8 +3598,8 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       capped: false, closed: false, dead: false, cardSent: false,
       tools: [], sawTool: false,
     };
-    // 微信帧没有 stream 窗口: 到点收口只会多发一条「仍在处理中」, 白占它那几格出站额度。
-    if (!isWxFrame(frame)) s.hardTimer = setTimeout(() => void finalizeStream(a, s, true), HARD_TIMEOUT_MS);
+    // 微信没有 stream 窗口: 到点收口只会多发一条「仍在处理中」, 白占它那几格出站额度 —— 窗口取传输的 caps (微信 24h ≈ 不收); 传输不认的 room 按企微口径 HARD_TIMEOUT_MS。
+    s.hardTimer = setTimeout(() => void finalizeStream(a, s, true), placeholderWindowOf(roomOfPrincipal(a.channel || a.target)) || HARD_TIMEOUT_MS);
     log.info({ sessionId: a.sessionId, turnId: s.turnId, streamId }, "stream open");
     return s;
   };
@@ -3538,6 +3633,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     if (isPrivate(a) && !/^\[(mirror|wezard)\]/.test(content.trim())) return;
     // P7-S2 严格群: 系统提示照放, 模型正文一律走 chat_reply / chat_say。
     const chatId = replyChatId(a);
+    const room = roomOfPrincipal(a.channel || a.target);
     const turnId = a.briefTurnId ?? a.liveStream?.turnId; // 推送是排队异步的, 到发出时 turn 早已收口
     const pieces = splitMarkdown(content, Math.max(200, cfg.wrc.mirror.chunkBytes - TAG_HEADER_BUDGET));
     const chunks = pieces.map((p, i) =>
@@ -3547,8 +3643,9 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         for (const c of chunks) {
           if (!eventOwned(eventId) || stillWanted?.() === false) return;
           try {
-            const ack = await client.sendMessage(chatId, { msgtype: "markdown", markdown: { content: c } });
-            log.info({ sessionId: a.sessionId, turnId, chatId, len: c.length, ack: JSON.stringify(ack ?? null).slice(0, 300) }, "standalone pushed");
+            const r = await sendMd(room, c);
+            if (r.ok) log.info({ sessionId: a.sessionId, turnId, chatId, len: c.length }, "standalone pushed");
+            else log.warn({ sessionId: a.sessionId, chatId, err: r.reason }, "standalone push failed");
           } catch (e) {
             log.warn({ sessionId: a.sessionId, chatId, err: errText(e) }, "standalone push failed");
           }
@@ -3579,13 +3676,15 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     const eventId = a.activeEventId;
     if (!hasVisibleBody(content) || !eventOwned(eventId)) return;
     const chatId = replyChatId(a);
+    const room = roomOfPrincipal(a.channel || a.target);
     const turnId = a.briefTurnId ?? a.liveStream?.turnId;
     a.standalonePending = a.standalonePending
       .then(async () => {
         if (!eventOwned(eventId)) return;
         try {
-          await client.sendMessage(chatId, { msgtype: "markdown", markdown: { content } });
-          log.info({ sessionId: a.sessionId, turnId, chatId, len: content.length }, "raw pushed");
+          const r = await sendMd(room, content);
+          if (r.ok) log.info({ sessionId: a.sessionId, turnId, chatId, len: content.length }, "raw pushed");
+          else log.warn({ sessionId: a.sessionId, chatId, err: r.reason }, "raw push failed");
         } catch (e) {
           log.warn({ sessionId: a.sessionId, chatId, err: errText(e) }, "raw push failed");
         }
@@ -3899,7 +3998,8 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     try {
       await (b.pending = (b.pending ?? Promise.resolve()).catch(() => undefined).then(async () => {
         if (b.done || a.briefBubble !== b || a.briefTurnId !== turnId || !bubbleOwned(a, b) || !receiptProgress(a, text)) return;
-        await client.replyStream(b.frame, b.streamId, briefLine(a, turnId, text), false);
+        // 非终态刷新 (进度行): 传输没有 update / 气泡没开成 = 静默跳过, 不影响收口。
+        if (b.handle) await transportOf(b.room)?.placeholder?.update?.(b.handle, briefLine(a, turnId, text));
       }));
     } catch (e) {
       log.debug({ sessionId: a.sessionId, turnId, err: (e as Error).message }, "brief: cot refresh failed");
@@ -3950,7 +4050,9 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       try {
         await b.pending?.catch(() => undefined);
         if (b.owner !== owner || !bubbleOwned(a, b)) return;
-        await client.replyStream(b.frame, b.streamId, raw ? (content || " ") : withLinkedTag(a, content || " "), true);
+        // cover = finish=true 整条覆盖; 没成 (没句柄 / 过窗口 / 频道帖不做 stream / 被拒) 同样走下面的 standalone 兜底。
+        const ph = transportOf(b.room)?.placeholder;
+        if (!b.handle || !ph || !(await ph.cover(b.handle, raw ? (content || " ") : withLinkedTag(a, content || " ")))) throw new Error("placeholder cover refused");
         // 给 WeCom 客户端留一点时间完成打字机动画, 再放行 standalone 队列。
         await new Promise<void>((r) => setTimeout(r, BUBBLE_FINISH_SETTLE_MS));
       } catch (e) {
@@ -4155,10 +4257,10 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     return s;
   };
 
-  const startBriefTurn = async (a: AttachState, frame: WsFrameHeaders, streamId: string, isSlash = false, userQuery = "", channel?: string, speaker?: string, eventId?: string): Promise<void> => {
+  const startBriefTurn = async (a: AttachState, inbound: ReplyHandle, room: string, isSlash = false, userQuery = "", channel?: string, speaker?: string, eventId?: string): Promise<void> => {
     const turnId = newTurnId();
     // hardTimer 兜底: turn 若无终句 / turn_end 收口 (卡死/漏收), 到点仍收气泡。
-    const bubble: BriefBubble = { frame, streamId, done: false, owner: eventId, expires: Date.now() + HARD_TIMEOUT_MS };
+    const bubble: BriefBubble = { room, done: false, owner: eventId, expires: Date.now() + placeholderWindowOf(room) };
     const q: QueuedTurn = { turnId, bubble, isSlash };
     armBriefBubble(a, bubble, turnId, channel);
     const seal: Seal = { eventId, keys: sealKeys(userQuery), at: Date.now(), query: userQuery, channel, speaker, fresh: true, turn: q };
@@ -4175,7 +4277,9 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     // 也不必猜后端: codebuddy 那种几十秒后才落盘的轮, 入口从第一秒就在。
     // 尾随 `…` 表示"正文还没到", 正文到位时整条内容被 `链接 正文` 覆盖。
     try {
-      await (bubble.pending = client.replyStream(frame, streamId, briefLine(a, turnId, "…"), false));
+      // 句柄在 pending 链里就位: 后面的刷新 / 收口都先等 pending, 看到的一定是 open 之后的 handle。
+      const ph = transportOf(room)?.placeholder;
+      await (bubble.pending = (ph?.open(inbound, briefLine(a, turnId, "…")) ?? Promise.resolve(undefined)).then((h) => { bubble.handle = h; return h; }));
     } catch (e) {
       log.warn({ sessionId: a.sessionId, turnId, err: (e as Error).message }, "brief: turn ack failed");
     }
@@ -5597,6 +5701,30 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     return { target: r.target, markdown: renderToolDetails(r.tools) };
   };
 
+  // 「查看详情」: 把本轮工具调用的详情 markdown 逐条推回发起它的 chat (点击只回 markdown, 不改卡)。
+  const pushToolDetail = async (turnId: string): Promise<void> => {
+    const detail = resolveToolDetail(turnId);
+    if (!detail) {
+      log.warn({ turnId }, "tool detail expired or unknown");
+      return;
+    }
+    const room = roomOfPrincipal(detail.target);
+    const n = detail.markdown.length;
+    for (const [i, md] of detail.markdown.entries()) {
+      try {
+        const r = await sendMd(room, withTagHeader(detail.target, md, n > 1 ? `${i + 1}/${n}` : undefined));
+        if (!r.ok) log.warn({ err: r.reason, turnId }, "tool detail push failed");
+      } catch (e) {
+        log.warn({ err: (e as Error).message, turnId }, "tool detail push failed");
+      }
+    }
+  };
+  /** 卡片点击入口: 按 key 分发 (不认的忽略, 别家的卡也会经过这里)。 */
+  const onCardAction = async (act: CardAction): Promise<void> => {
+    if (act.key.startsWith(TOOL_DETAIL_PREFIX)) return pushToolDetail(act.key.slice(TOOL_DETAIL_PREFIX.length));
+    return onHookReviewAction(act);
+  };
+
   // ── /clear → session migration ──────────────────────────────────────
   // After `/clear` claude rotates to a fresh sessionId on the very next user
   // input. Detect the rotation by watching the project dir for a new .jsonl
@@ -6062,10 +6190,8 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     }
     // No attachment (rare — newSession always re-attaches before pushing).
     // Send via plain sendMessage so the user still gets the info.
-    const chatId = stripPrincipalPrefix(target);
-    void client
-      .sendMessage(chatId, { msgtype: "markdown", markdown: { content: withTagHeader(target, md) } })
-      .catch((e: unknown) => log.warn({ err: (e as Error).message, target }, "pushProjectInfo (no attach) failed"));
+    void sendMd(roomOfPrincipal(target), withTagHeader(target, md))
+      .then((r) => { if (!r.ok) log.warn({ err: r.reason, target }, "pushProjectInfo (no attach) failed"); });
   };
 
   // Cwd is CHAT-SCOPED, not session-scoped: all sessions in the same chat
@@ -7037,7 +7163,8 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   type HookReview = {
     id: string; a: AttachState; pane: string; sid: string; gen: number; pid: number; rootPid: number;
     fingerprint: string; screen: string; hooks: CodexHook[]; busy: boolean; resultPending?: boolean; active: boolean; signal: AbortSignal;
-    frame?: WsFrame<EventMessageWith<TemplateCardEventData>>; valid: () => boolean; canNotify: () => boolean;
+    /** 授信 / 跳过那一下的点击 (改卡的句柄, 企微 5s 内有效): 结果消息发不出去时用它把卡改成失败态。 */
+    click?: CardAction; valid: () => boolean; canNotify: () => boolean;
   };
   let hookReviewStopping = false;
   const hookReviews = new Map<string, HookReview>();
@@ -7058,47 +7185,38 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     ].join("\n")).join("\n\n");
     return `Codex 待审 hooks 清单（${allEnabled ? "以下 hooks 均已启用" : "逐项审查"}）：\n\n${items}`;
   };
-  const renderHookReviewCard = (id: string, hooks: CodexHook[], status = "选择操作"): TemplateCard => ({
-    card_type: "vote_interaction",
-    source: { desc: "Codex hook 信任审查" },
-    main_title: { title: `${hooks.length} 个 Codex hooks 需要审查` },
-    task_id: id,
-    checkbox: { question_key: "action", mode: 0, option_list: [
-      { id: "review", text: "查看 hooks" },
-      { id: "trust", text: "精确授信并继续" },
-      { id: "skip", text: "不授信并继续" },
-    ] },
-    submit_button: { text: status, key: `codex-hook-review:${id}:submit` },
-  } as TemplateCard);
-  const renderHookReviewProgress = (id: string, status: string): TemplateCard => ({
-    card_type: "vote_interaction", source: { desc: "Codex hook 信任审查" },
-    main_title: { title: status }, task_id: id,
-    checkbox: { question_key: "status", mode: 0, option_list: [{ id: "pending", text: "请稍候" }] },
-    submit_button: { text: "处理中…", key: `codex-hook-review:${id}:pending` },
-  } as TemplateCard);
+  /** 发失败当抛 (hook 审查的重试 / 退避都建立在「发不出就抛」上)。 */
+  const mustSend = async (room: string, md: string): Promise<void> => {
+    const r = await sendMd(room, md);
+    if (!r.ok) throw new Error(r.reason ?? "send failed");
+  };
+  const hookRoomOf = (review: HookReview): string => roomOfPrincipal(review.a.channel || review.a.target);
+  /** 点击改卡 (整张新卡换旧卡); 窗口外 / 传输不支持 = false。 */
+  const updateHookCard = async (review: HookReview, click: CardAction, card: Card): Promise<boolean> =>
+    (await transportOf(hookRoomOf(review))?.updateCard(click, card)) === true;
   const sendHookDetails = async (review: HookReview): Promise<void> => {
     const content = hookDetails(review.hooks);
-    const chatId = replyChatId(review.a);
     const chunks = splitMarkdown(withLinkedTag(review.a, content), Math.max(200, cfg.wrc.mirror.chunkBytes - TAG_HEADER_BUDGET));
     for (const chunk of chunks) {
       if (!review.valid()) return;
-      await client.sendMessage(chatId, { msgtype: "markdown", markdown: { content: chunk } });
+      await mustSend(hookRoomOf(review), chunk);
     }
   };
   const sendHookResult = async (review: HookReview, text: string): Promise<boolean> => {
     for (let attempt = 0; attempt <= 5; attempt++) {
       if (!review.canNotify()) return false;
       try {
-        await client.sendMessage(replyChatId(review.a), { msgtype: "markdown", markdown: { content: withLinkedTag(review.a, text) } });
+        await mustSend(hookRoomOf(review), withLinkedTag(review.a, text));
         return true;
       } catch (error) {
         log.warn({ err: errText(error), id: review.id, attempt }, "Codex hook result delivery failed; retrying");
         if (attempt < 5) await sleep(Math.min(60_000, 2_000 * 2 ** attempt));
       }
     }
-    if (review.canNotify() && review.frame) {
-      try { await client.updateTemplateCard(review.frame, renderHookReviewProgress(review.id, "结果消息发送失败，请查看本机 CLI")); }
-      catch (fallbackError) { log.error({ err: errText(fallbackError), id: review.id }, "Codex hook result and fallback card delivery failed"); }
+    if (review.canNotify() && review.click) {
+      try {
+        if (!(await updateHookCard(review, review.click, hookReviewProgressCard(review.id, "结果消息发送失败，请查看本机 CLI")))) throw new Error("card update refused");
+      } catch (fallbackError) { log.error({ err: errText(fallbackError), id: review.id }, "Codex hook result and fallback card delivery failed"); }
     }
     return false;
   };
@@ -7136,21 +7254,14 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     }
     return false;
   };
-  client.on("event.template_card_event", async (frame: WsFrame<EventMessageWith<TemplateCardEventData>>) => {
-    const ev = frame.body?.event as (TemplateCardEventData & { template_card_event?: { event_key?: string } }) | undefined;
-    const key = ev?.template_card_event?.event_key ?? ev?.event_key ?? "";
-    const match = /^codex-hook-review:([^:]+):submit$/u.exec(key);
+  // 审查卡的点击 (已拆平的中立 CardAction; 企微 XML→JSON 的双层包装由适配器拆)。由 bridge.onCardAction 按 key 分发进来。
+  const onHookReviewAction = async (click: CardAction): Promise<void> => {
+    const match = /^codex-hook-review:([^:]+):submit$/u.exec(click.key);
     const review = match ? hookReviews.get(match[1]!) : undefined;
     if (!review || !review.valid()) return;
-    const selected = (ev?.template_card_event as { selected_items?: unknown } | undefined)?.selected_items as
-      | Array<{ option_ids?: string[] | { option_id?: string[] } }>
-      | { selected_item?: Array<{ option_ids?: string[] | { option_id?: string[] } }> }
-      | undefined;
-    const first = Array.isArray(selected) ? selected[0] : selected?.selected_item?.[0];
-    const optionIds = first?.option_ids;
-    const action = (Array.isArray(optionIds) ? optionIds : optionIds?.option_id ?? [])[0];
+    const action = pickedIds(click)[0];
     if (action === "review") {
-      try { await client.updateTemplateCard(frame, renderHookReviewCard(review.id, review.hooks)); }
+      try { if (!(await updateHookCard(review, click, hookReviewCard(review.id, review.hooks.length)))) throw new Error("card update refused"); }
       catch (error) { log.warn({ err: errText(error), id: review.id }, "Codex hook review card reset failed"); }
       try { await sendHookDetails(review); }
       catch (error) {
@@ -7162,8 +7273,8 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     if (action !== "trust" && action !== "skip") return;
     if (review.busy) return;
     review.busy = true;
-    review.frame = frame;
-    try { await client.updateTemplateCard(frame, renderHookReviewProgress(review.id, "正在处理 Codex hooks")); }
+    review.click = click;
+    try { if (!(await updateHookCard(review, click, hookReviewProgressCard(review.id, "正在处理 Codex hooks")))) throw new Error("card update refused"); }
     catch (error) { log.warn({ err: errText(error), id: review.id }, "Codex hook processing card update failed"); }
     if (!review.valid()) { review.busy = false; return; }
     let status = "授权未完成；确认卡已失效";
@@ -7243,7 +7354,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       hookReviewBySession.delete(review.sid);
       review.valid = () => false;
     }
-  });
+  };
   const maintenanceValid = (a: AttachState, pane: string, sid: string, gen: number, signal: AbortSignal): boolean =>
     !signal.aborted && byTarget.get(a.target) === a && a.tmuxPane === pane && a.sessionId === sid
     && (a.injectGen ?? 0) === gen && !a.migrationWatcher;
@@ -7295,16 +7406,19 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       canNotify: () => !hookReviewStopping && !maintenance.signal.aborted && !signal.aborted,
     };
     try {
-      const chatId = replyChatId(a);
+      const room = hookRoomOf(review);
       const chunks = splitMarkdown(withLinkedTag(a, hookDetails(pending)), Math.max(200, cfg.wrc.mirror.chunkBytes - TAG_HEADER_BUDGET));
       for (const content of chunks) {
         if (!review.valid()) return;
-        await client.sendMessage(chatId, { msgtype: "markdown", markdown: { content } });
+        await mustSend(room, content);
       }
       if (!review.valid()) return;
       hookReviews.set(id, review);
       hookReviewBySession.set(sid, id);
-      await client.sendMessage(chatId, { msgtype: "template_card", template_card: renderHookReviewCard(id, pending) });
+      const t = transportOf(room);
+      const addr = t?.addrOf(room);
+      const sent = t && addr ? await t.sendCard(t.cardTarget?.(addr) ?? addr, hookReviewCard(id, pending.length)) : { ok: false, reason: `no transport for room ${room}` };
+      if (!sent.ok) throw new Error(sent.reason ?? "card send failed");
       hookCardFailures.delete(sid);
       a.pickerSentinelFp = v.screen;
       log.info({ target: a.target, sessionId: sid, id, count: pending.length }, "Codex hook review card sent");
@@ -7927,6 +8041,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       return { attached: list.length > 0, mirrors: list };
     },
     resolveToolDetail,
+    onCardAction,
     hasMirrorTarget: (principal) => {
       if (byTarget.has(principal)) return true;
       // 出生中 (newSession / clone 还没 attach): 已经有一个在路上了, 问的人别再起第二个 ——
@@ -8509,7 +8624,10 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       const a = byTarget.get(target);
       return a?.channel ?? baseOfKey(target);
     },
-    dispatch: async ({ principal, text, images, frame, streamId, channel, speaker, eventId, guard, onSubmitted }) => {
+    dispatch: async ({ principal, text, images, frame, streamId, handle, channel, speaker, eventId, guard, onSubmitted }) => {
+      // 这句人话说在哪个 room、用哪个入站句柄开占位 / 回话 (句柄缺省由帧现推)。
+      const inRoom = roomOfPrincipal(channel ?? principal);
+      const inbound = handle ?? legacyHandleOf(inRoom, frame);
       // Route by inbound principal — the WeCom chat the user just messaged us
       // from is the same string we registered as `target` on attach. After a
       // daemon reload the in-memory map is empty; restore from the persisted
@@ -8517,16 +8635,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       // claude session instead of getting "not attached".
       const a = await boundOrRestored(principal);
       if (!a) {
-        try {
-          await client.replyStream(
-            frame,
-            streamId,
-            withTagHeader(principal, "[wezard] 本聊天还没有会话 — 发 `/new` 开一个"),
-            true,
-          );
-        } catch {
-          /* ignore */
-        }
+        await replyOnInbound(inbound, inRoom, withTagHeader(principal, "[wezard] 本聊天还没有会话 — 发 `/new` 开一个"));
         return;
       }
       // 人说的普通消息不再问「你现在忙不忙」: 忙就贴进去, 顺序交给 CLI 自己的输入队列 ——
@@ -8575,7 +8684,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         // The wizard's global name is the tmux window name (matches /new).
         const r = await newSession(a.target, displayName(a.target) || a.target);
         if (!r.ok) {
-          try { await client.replyStream(frame, streamId, withTagHeader(a.target, `[mirror] 切换失败: ${r.reason ?? "unknown"}`), true); } catch { /* ignore */ }
+          await replyOnInbound(inbound, inRoom, withTagHeader(a.target, `[mirror] 切换失败: ${r.reason ?? "unknown"}`));
         }
         return;
       }
@@ -8634,7 +8743,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         // 挂 loading 气泡并起新 turn —— 上一 turn 若还在跑, startBriefTurn 内部
         // 会立刻把它收掉 (对话边界策略), 本轮直接成为活跃 turn。
         // 后续 onItem 走 handleBriefItem, 不再走 stream / defer 路径。
-        await startBriefTurn(a, frame, streamId, isSlash, effText, channel ?? baseOfKey(principal), speaker, eventId);
+        await startBriefTurn(a, inbound, inRoom, isSlash, effText, channel ?? baseOfKey(principal), speaker, eventId);
       } else if (!armMigration && !eagerOpen) {
         enterDeferred(a, frame, streamId);
       }
@@ -8804,7 +8913,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
           } else if (armMigration) {
             // /clear path has no live stream — surface failure as a one-shot
             // terse reply ("clean" per project convention).
-            try { await client.replyStream(frame, streamId, withTagHeader(a.target, "clean"), true); } catch { /* ignore */ }
+            await replyOnInbound(inbound, inRoom, withTagHeader(a.target, "clean"));
           } else {
             // Deferred path: tear down outbound, surface error as standalone.
             // promote* may have already cleared the slot if a tail item raced
@@ -8867,37 +8976,16 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   };
 };
 
-const TOOL_DETAIL_PREFIX_EXT = "TOOL_DETAIL|";
-
-// Install a click-handler for the "查看详情" button. On click, look up the
-// turn's tool entries and push them as standalone markdown messages to the
-// originating chat.
+// 接线前的过渡订阅: 把企微点击帧经适配器的 cardActionOf 拆成中立 CardAction 喂给 bridge.onCardAction。
+// 接线后 registry 的 sink.action 直接调 bridge.onCardAction, 这个函数连同 index.ts 里的那一行退役。
 export const installMirrorEventListener = (
   client: WSClient,
   bridge: MirrorBridge,
   log: Logger,
 ): void => {
-  client.on("event.template_card_event", (frame: WsFrame<EventMessageWith<TemplateCardEventData>>) => {
-    const ev = frame.body?.event;
-    const key = ev?.event_key ?? "";
-    if (!key.startsWith(TOOL_DETAIL_PREFIX_EXT)) return;
-    const turnId = key.slice(TOOL_DETAIL_PREFIX_EXT.length);
-    const detail = bridge.resolveToolDetail(turnId);
-    if (!detail) {
-      log.warn({ turnId }, "tool detail expired or unknown");
-      return;
-    }
-    const chatId = stripPrincipalPrefix(detail.target);
-    void (async () => {
-      const n = detail.markdown.length;
-      for (const [i, md] of detail.markdown.entries()) {
-        try {
-          const content = withTagHeader(detail.target, md, n > 1 ? `${i + 1}/${n}` : undefined);
-          await client.sendMessage(chatId, { msgtype: "markdown", markdown: { content } });
-        } catch (e) {
-          log.warn({ err: (e as Error).message, turnId }, "tool detail push failed");
-        }
-      }
-    })();
+  client.on("event.template_card_event", (frame) => {
+    const act = cardActionOf(frame as Parameters<typeof cardActionOf>[0], Date.now());
+    if (!act) return;
+    void bridge.onCardAction(act).catch((e: unknown) => log.warn({ err: errText(e), key: act.key }, "mirror card action failed"));
   });
 };

@@ -79,6 +79,7 @@ export const createFakeTransport = (opts: FakeOpts = {}): ContractRig & { outbox
 
   const placeholder: Placeholder | undefined = caps.placeholder ? {
     open: async (h) => ({ ...h, data: { ...(h.data as object), placeholder: true } }),
+    update: async () => true,
     cover: async () => true,
     close: async () => undefined,
   } : undefined;

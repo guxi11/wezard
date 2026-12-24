@@ -110,9 +110,10 @@ export const runTransportContract = async (name: string, make: () => ContractRig
       assert.deepEqual(revived, l.handle, "ReplyHandle JSON 往返相等");
       assert.equal(revived.transport, t.id);
       if (t.placeholder) {
-        const h2 = await t.placeholder.open(revived);
+        const h2 = await t.placeholder.open(revived, "首帧文本");
         if (h2) {
           assert.deepEqual(roundTrip(h2), h2, "占位句柄也可 JSON 往返");
+          if (t.placeholder.update) assert.equal(typeof (await t.placeholder.update(h2, "进度")), "boolean", "update 返回 boolean");
           assert.equal(typeof (await t.placeholder.cover(h2, "done")), "boolean");
         }
         await t.placeholder.close(revived); // 不抛
