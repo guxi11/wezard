@@ -61,7 +61,7 @@
 **1. 安装并初始化**
 
 ```bash
-npm install -g squadchat
+npm install -g agentcorps
 wezard init
 ```
 
@@ -468,7 +468,7 @@ wezard version
 
 > ⬆️ **升级**：`wezard update`。升级前就在跑的会话要 respawn 才会带上按会话注入的 hook 与 MCP——空闲的会被 daemon 自动回收，下一句话 `--resume` 重起。
 >
-> ⚠️ **卸载顺序**：先 `wezard uninstall` 再 `npm uninstall -g squadchat`。否则 launchd / systemd 会一直尝试拉起已删除的二进制。`~/.wezard/` 下的 config / secrets 默认不会被清，二次安装可无缝复用。
+> ⚠️ **卸载顺序**：先 `wezard uninstall` 再 `npm uninstall -g agentcorps`。否则 launchd / systemd 会一直尝试拉起已删除的二进制。`~/.wezard/` 下的 config / secrets 默认不会被清，二次安装可无缝复用。
 
 ---
 
