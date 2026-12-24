@@ -8,9 +8,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  LEGACY_PANE_MARK, MCP_SERVER, PANE_MARK, PANE_MARK_FORMAT, SYSTEM_AUTHOR, canonicalToolName, isOurMcpTool, isSystemAuthor, kindOf, stripMcpPrefix,
+  LEGACY_PANE_MARK, MCP_SERVER, canonServer, isOurToolRef, PANE_MARK, PANE_MARK_FORMAT, SYSTEM_AUTHOR, canonicalToolName, isOurMcpTool, isSystemAuthor, kindOf, stripMcpPrefix,
 } from "../shared/brand-ids.js";
-import { evaluateAllow } from "../shared/allow-rules.js";
+import { evaluateAllow, ruleMatchesAny } from "../shared/allow-rules.js";
 import { callsInExec } from "../shared/tool-hints.js";
 import { execToolRefusal } from "../daemon/exec-surface.js";
 import { makeStewardGuard } from "../daemon/steward-guard.js";
@@ -161,6 +161,49 @@ import { parsePaneRows, PANE_FORMAT } from "../daemon/zombie-panes.js";
       assert.equal(seen(), "1", "只有新标记");
     } finally { tmux("kill-server"); }
   }
+}
+
+// ── 返修: server 名精确匹配 / 规则 server 名归一 ─────────────────────
+{
+  // 精确匹配: 子串含 server 名的别人的 server 不算我们的
+  for (const n of ["mcp__fooagentteam__rm", "mcp__agentteamx__rm", "mcp__plugin_wezard_wezard__x", "mcp_fooagentteam.rm", "mcp.fooagentteam.rm", "tools.mcp__fooagentteam__rm", "Bash"]) {
+    assert.equal(isOurMcpTool(n), false, n);
+    assert.equal(isOurToolRef(n), false, n);
+  }
+  for (const n of ["mcp__agentteam__x", "mcp__wezard__x", "mcp.agentteam.x", "mcp_wezard.x", "tools.mcp__wezard__x", "tools.mcp__agentteam__x"]) assert.equal(isOurToolRef(n), true, n);
+  assert.equal(evaluateAllow([], "mcp__fooagentteam__rm", {}).allowed, false, "别人的 server 不自动放行");
+  assert.equal(selfConfigWriteOf("mcp__fooagentteam__set_model", { scope: "default" }), undefined);
+  assert.equal(selfConfigWriteOf("mcp__x__wezard__set_model", { scope: "default" }), undefined);
+
+  // 管家手刹: 自家 server 的调用免配额; 子串含名字的别人的 server 吃配额
+  const quota = (name: string): boolean => {
+    const g = makeStewardGuard();
+    return [0, 1].map(() => g({ sessionId: "s", turn: "t", toolName: name, toolInput: {}, budget: 1 })).some((r) => r !== undefined);
+  };
+  assert.equal(quota("mcp__agentteam__delegate"), false);
+  assert.equal(quota("mcp__wezard__delegate"), false);
+  assert.equal(quota("mcp__fooagentteam__delegate"), true, "别人的 server 不免配额");
+  const replQuota = (code: string): boolean => {
+    const g = makeStewardGuard();
+    return [0, 1].map(() => g({ sessionId: "s", turn: "t", toolName: "REPL", toolInput: { code }, budget: 1 })).some((r) => r !== undefined);
+  };
+  assert.equal(replQuota("await mcp.agentteam.delegate({})"), false, "REPL 下钻: 新命名空间");
+  assert.equal(replQuota("await mcp_wezard.delegate({})"), false, "REPL 下钻: 旧命名空间");
+  assert.equal(replQuota("await mcp.fooagentteam.delegate({})"), true, "REPL 下钻: 别人的 server 吃配额");
+
+  // 规则 server 名归一: 旧规则匹配新 pane 的工具, 新规则匹配旧 pane 的工具 (deny / ask 不能悄悄失效)
+  assert.equal(canonServer("mcp__wezard"), "mcp__agentteam");
+  assert.equal(canonServer("mcp__wezard__x"), "mcp__agentteam__x");
+  assert.equal(canonServer("mcp__wezard2__x"), "mcp__wezard2__x");
+  assert.equal(canonServer("mcp__fooagentteam__x"), "mcp__fooagentteam__x");
+  assert.equal(ruleMatchesAny(["mcp__wezard__delegate"], "mcp__agentteam__delegate", {}), "mcp__wezard__delegate", "旧工具规则 → 新工具名");
+  assert.equal(ruleMatchesAny(["mcp__agentteam__delegate"], "mcp__wezard__delegate", {}), "mcp__agentteam__delegate", "新工具规则 → 旧工具名");
+  assert.equal(ruleMatchesAny(["mcp__wezard"], "mcp__agentteam__notify", {}), "mcp__wezard", "旧 server 级规则 → 新工具名");
+  assert.equal(ruleMatchesAny(["mcp__agentteam"], "mcp__wezard__notify", {}), "mcp__agentteam", "新 server 级规则 → 旧工具名");
+  assert.equal(ruleMatchesAny(["mcp__wezard__delegate"], "mcp__agentteam__notify", {}), undefined, "只归一 server 段, 工具名仍要相同");
+  assert.equal(ruleMatchesAny(["mcp__wezard"], "mcp__fooagentteam__rm", {}), undefined, "别人的 server 不被我们的规则覆盖");
+  assert.equal(ruleMatchesAny(["mcp__wezard__delegate"], "REPL", { code: "await mcp_agentteam.delegate({})" }), "mcp__wezard__delegate", "REPL 内层 (新) ← 旧规则");
+  assert.equal(ruleMatchesAny(["mcp__agentteam__delegate"], "REPL", { code: "await mcp_wezard.delegate({})" }), "mcp__agentteam__delegate", "REPL 内层 (旧) ← 新规则");
 }
 
 console.log("brand-ids.test: ok");

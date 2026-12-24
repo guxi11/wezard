@@ -24,13 +24,13 @@ export const codexSelfCallBypass = (input: CodexApprovalInput): string | undefin
   const name = input.tool_name ?? "";
   const args = input.tool_input && typeof input.tool_input === "object"
     ? input.tool_input as Record<string, unknown> : {};
-  if (/^mcp__.*(?:agentteam|wezard)__[A-Za-z0-9_]+$/.test(name)) {
+  if (/^mcp__(?:agentteam|wezard)__[A-Za-z0-9_]+$/.test(name)) {
     const hasDefaultScope = (value: unknown): boolean => {
       if (!value || typeof value !== "object") return false;
       return Object.entries(value).some(([key, child]) =>
         (key === "scope" && child === "default") || hasDefaultScope(child));
     };
-    if (/(?:agentteam|wezard)__set_model$/.test(name) && hasDefaultScope(args)) return undefined;
+    if (/^mcp__(?:agentteam|wezard)__set_model$/.test(name) && hasDefaultScope(args)) return undefined;
     return "agentteam mcp self-call bypass";
   }
   if (name === "Skill" && typeof args.skill === "string" && /^(?:agentteam|wezard):/.test(args.skill)) {

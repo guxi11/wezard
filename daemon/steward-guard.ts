@@ -4,6 +4,7 @@
 // 其余自己查 (状态命令、外部工具) 每轮限 budget 次。
 // 拒的理由写成改道说明 —— 模型读 deny reason 就知道下一步是 delegate。
 
+import { isOurToolRef } from "../shared/brand-ids.js";
 import { BASH_CMD, unquote } from "../shared/repl-script.js";
 
 /** 不占预算: 分派与协作本身 (wezard MCP)、不碰工作区的元工具, 以及读工作区 ——
@@ -42,7 +43,7 @@ type Kind = "free" | "hands" | "look";
 // CodeBuddy 把一切工具调用 (Read / Bash / MCP) 包进 REPL 这一个工具的 code 参数里,
 // 只按 toolName 判会把管家的读和 delegate 全记成自查看吃配额; 配额一满连 delegate
 // 也被拒 —— 管家唯一合法的出路被自己人堵死 (死锁)。所以 REPL 下钻到内层调用名判:
-// 读 / 派活 (mcp_wezard.*) 放行, 写文件 / 开子代理 / 写文件的 Bash 仍按原规则拦。
+// 读 / 派活 (mcp.agentteam.* / 旧 mcp_wezard.*) 放行, 写文件 / 开子代理 / 写文件的 Bash 仍按原规则拦。
 /** REPL 自带的元调用 (工具发现); ToolSearch 同级, 不碰工作区。 */
 const REPL_META = new Set(["REPL.searchTools", "REPL.describeTool", "REPL.describeTools"]);
 /** 调用位: 名字前不能是 `.` 或标识符字符 —— rows.map( 不算工具调用。 */
@@ -50,7 +51,7 @@ const CALL = /(?<![.\w$])([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\(/g;
 /** REPL 里 Bash 的 command 字面量; 变量拼的认不出 → 保守按 look 计 (口径见 repl-script.ts)。 */
 /** 名字级判级; 不认识的调用不是工具, 返回 undefined 不参与判级。 */
 const nameKind = (name: string): Kind | undefined =>
-  REPL_META.has(name) || FREE.has(name) || /wezard|agentteam/i.test(name) ? "free"
+  REPL_META.has(name) || FREE.has(name) || isOurToolRef(name) ? "free"
   : HANDS.has(name) ? "hands"
   : undefined;
 const replKind = (code: string): Kind => {
@@ -73,7 +74,7 @@ const kindOf = (toolName: string, toolInput: unknown): Kind => {
     const code = (toolInput as { code?: unknown } | null)?.code;
     return typeof code === "string" ? replKind(code) : "look";
   }
-  if (FREE.has(toolName) || /wezard|agentteam/i.test(toolName)) return "free";
+  if (FREE.has(toolName) || isOurToolRef(toolName)) return "free";
   if (HANDS.has(toolName)) return "hands";
   const cmd = (toolInput as { command?: unknown } | null)?.command;
   if (toolName !== "Bash" || typeof cmd !== "string") return "look";

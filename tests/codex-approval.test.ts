@@ -29,7 +29,7 @@ assert.equal(codexHookOutput("PermissionRequest", { decision: "ask" }).hookSpeci
 assert.equal((codexHookOutput("PermissionRequest", { decision: "allow", updated_input: { command: "other" } }) as any).hookSpecificOutput.updatedInput, undefined);
 const patch = codexApprovalRequest({ tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n*** Update File: .env\n@@\n-x\n+y\n*** End Patch" } }) as any;
 assert.deepEqual(patch.tool_input.file_paths, [".env"]);
-for (const tool_name of ["mcp__agentteam__dispatch", "mcp__wezard__dispatch", "mcp__plugin_wezard_wezard__config_set"]) {
+for (const tool_name of ["mcp__agentteam__dispatch", "mcp__wezard__dispatch"]) {
   assert.ok(codexSelfCallBypass({ tool_name }));
 }
 assert.equal(codexSelfCallBypass({ tool_name: "mcp__other__dispatch" }), undefined);
@@ -40,6 +40,11 @@ for (const command of ["wezard status; rm -rf x", "wezard status\nrm -rf x", "we
 }
 assert.ok(codexSelfCallBypass({ tool_name: "Bash", tool_input: { command: "/opt/bin/wezard.sh status" } }));
 assert.ok(codexSelfCallBypass({ tool_name: "Bash", tool_input: { command: "agentteam status" } }));
+// server 名精确匹配, 不按子串: 别人的 server 名里恰好含 agentteam / wezard 不沾光
+for (const tool_name of ["mcp__fooagentteam__rm", "mcp__agentteamx__rm", "mcp__wezard2__rm", "mcp__plugin_wezard_wezard__config_set", "mcp__x__wezard__rm"]) {
+  assert.equal(codexSelfCallBypass({ tool_name, tool_input: {} }), undefined, tool_name);
+}
+assert.equal(codexSelfCallBypass({ tool_name: "mcp__fooagentteam__set_model", tool_input: { scope: "session" } }), undefined);
 assert.ok(codexSelfCallBypass({ tool_name: "Skill", tool_input: { skill: "agentteam:audit" } }));
 
 const log = pino({ level: "silent" });

@@ -261,7 +261,7 @@ const hasTmux = (): boolean => spawnSync("tmux", ["-V"], { stdio: "ignore" }).st
 
 // ── Main flow ────────────────────────────────────────────────────────
 const main = async (): Promise<void> => {
-  log(c.bold("\nwezard · 新用户引导\n"));
+  log(c.bold("\nagentteam · 新用户引导\n"));
   log(c.dim("  目标：3 步内完成 → IM 授权转发 + 远程 CC 控制可用。\n"));
 
   if (!hasTmux()) {

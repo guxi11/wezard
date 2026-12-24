@@ -100,6 +100,17 @@ try {
     assert.match(paneRun("@agentteam_managed").stdout, /"permissionDecision":"allow"/, "new pane mark is read");
     assert.match(paneRun("@wezard_managed").stdout, /"permissionDecision":"allow"/, "old pane mark is still read");
     assert.equal(paneRun("@neither").stdout.trim(), "", "no mark = not ours");
+    // 自调用豁免 (不进 daemon 的快路径): server 名 / 命令名精确匹配, 不按子串。
+    const bypassOf = (tool_name: string, tool_input: unknown) =>
+      run({ WEZARD_DAEMON_SOCK: sock }, JSON.stringify({ session_id: "s1", tool_name, tool_input, cwd: process.cwd(), permission_mode: "default" })).stdout;
+    for (const n of ["mcp__agentteam__chat_say", "mcp__wezard__chat_say"]) assert.match(bypassOf(n, {}), /agentteam mcp self-call bypass/, n);
+    assert.match(bypassOf("Bash", { command: "agentteam rooms gc" }), /agentteam self-call bypass/, "新命令名");
+    assert.match(bypassOf("Bash", { command: "/opt/bin/wezard.sh status" }), /agentteam self-call bypass/, "旧命令名 (别名)");
+    assert.match(bypassOf("Skill", { skill: "agentteam:audit" }), /skill self-call bypass/);
+    // 以下全部不豁免 → 进 daemon (假 daemon 回 allow / "agentteam: test"), 计入请求数: 一共 2 个
+    assert.match(bypassOf("mcp__fooagentteam__rm", {}), /agentteam: test/, "子串含 agentteam 的别人的 server 不放行");
+    assert.match(bypassOf("Bash", { command: "agentteam status; rm -rf x" }), /agentteam: test/, "复合命令不放行");
+    assert.doesNotMatch(bypassOf("mcp__plugin_wezard_wezard__x", {}), /self-call bypass/, "老插件 server 名不再豁免");
     // 子进程的 stdout 是异步到的: 给它一拍再数。
     const hits = async (n: number): Promise<boolean> => {
       for (let i = 0; i < 60; i++) {
@@ -108,8 +119,8 @@ try {
       }
       return false;
     };
-    assert.ok(await hits(3), "managed sessions (env + both pane marks) must reach the daemon");
-    assert.equal((fakeOut.match(/REQ /g) ?? []).length, 3, "unmanaged sessions must not reach the daemon");
+    assert.ok(await hits(6), "managed sessions (env + both pane marks + non-bypassed calls) must reach the daemon");
+    assert.equal((fakeOut.match(/REQ /g) ?? []).length, 6, "unmanaged sessions must not reach the daemon");
   } finally { fake.kill(); }
 
   console.log("hook-mode.test: ok");

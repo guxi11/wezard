@@ -168,7 +168,7 @@ if [[ "$COMPONENT" == "daemon" ]]; then
     sleep 1
   done
   if (( up )); then echo "[install] daemon answering on its control socket"
-  else echo "[install] WARNING: daemon not answering on its control socket yet — 'wezard status' / 'wezard logs'" >&2; fi
+  else echo "[install] WARNING: daemon not answering on its control socket yet — 'agentteam status' / 'agentteam logs'" >&2; fi
 fi
 
 echo "[install] $COMPONENT done. Logs at $AT_HOME/"
