@@ -6,6 +6,10 @@
 
 ### Added
 - **[草稿 · 进行中] agentteam: 可替换接入层 (飞书 / Slack / 企微) + room 实现解耦 (admin 消息 837)** — 阶段 1 (只读调研 + 设计) 产出 `docs/evolve/agentteam-transport.md`: 企微耦合点按「必须抽象 / 留在企微适配器 / 已中立」分类 (SDK 只在 `daemon/` 13 个文件, 事实上的接入缝是 `WSClient` 本身, 微信 / 频道 / 出站记账都在原地 monkey-patch 它); 中立 `Transport` 契约 (能力声明 `caps`、可序列化 `ReplyHandle` 取代持久化企微帧、中立 `Card` / `CardAction`、归一化入站 `HumanLine`); room 种类改成语义 `kind` (group / direct / thread / container / me / dm / adhoc) × `transport` 两字段, 企微旧 room id 不迁移 (隐式归 wecom), 新传输带命名空间前缀; 阶段 2 拆成 contract → wecom → cut-{room,cards,bridge} 关键路径 + 飞书 / Slack / 微信 / rolepage 并行节点; 改名 agentteam 最后做 (`~/.wezard` → `~/.agentteam` 原子迁移留软链, 数据标识读两种写新的)。待 admin 过目后进阶段 2, 未改代码。
+
+## [3.0.22] - 2026-12-24
+
+### Added
 - **统计视图三处改进 (admin 消息 824)** — ① **停滞泳道画依赖连线**: 账本里 duty 的 `for` 血缘 (父账 → 子账) 画成泳道间的淡灰弯线 + 竖直箭头, 落在子账开出来的那一刻、指向接活的人; 悬停加粗并提示「A → B · 派活时刻 · 子账状态」; 图例里有「依赖连线 (n)」开关 (记在 localStorage), 不挡底色与标记。新纯函数 `shared/lane-deps.ts` (`laneDeps`: 跨 room 找父账, 同一泳道 / 不在名录的不画, 最多 400 条); `GET /api/stats?lanes=1` 多回 `deps` (只在能读账本的 daemon / 同机 svr; 读不到就没有, 前端说一句)。② **并行 wizard 图可选桶宽**: 默认 / 实时 (15s) / 1 分 / 30 分 / 1 小时 / 3 小时 / 6 小时 / 24 小时; **桶宽不得大于顶部所选时间窗** (不合的灰掉并写原因); 细于 5 分钟的两档读原始行 (与泳道同一条路, 只给 6h / 24h 窗, 实时只给 6h), ≥30 分的并既有 5 分钟聚合桶 (时间加权平均 / 峰值 / 状态采样均值同口径, 最后一格按已过去的时间除、不被整格稀释)。`GET /api/stats?bucket=live|1m|30m|1h|3h|6h|24h` 多回 `parallel` (`shared/stats.ts` `buildParCoarse` / `buildParFine` / `parBucketOk`, 读口 `StatsReader.parallel`; svr 走同一个读口, 无需另改); 其余几张图仍共用窗口自带的步长, 十字线改按横向比例对位 (各图格数可以不同)。
   - 测试: `tests/lane-deps.test.ts` (新) · `tests/stats.test.ts` 补桶宽合法组合 / 细桶与粗桶同口径 / 实时格沿用最近采样 / 最后一格不稀释 / 读口。
 
@@ -16,6 +20,7 @@
 - 定时陈旧清理丢了 `noMirror`, 绑定 room 里收账行会发进企微 (`daemon/index.ts`)。
 
 ### Changed
+- **npm 包名改为 `agentteam` (admin 消息 839 要求先直接发包)** — `package.json` 的 `name` 由 `wezard` 改为 `agentteam`, `bin` 新增 `agentteam` / `agentteam-daemon` / `agentteam-mcp` / `agentteam-init` / `agentteam-svr` (指向与原来同一批文件), 原 `wezard*` 五个 bin 原样保留作兼容别名; 首次发布到 registry.npmjs.org。仅动包元数据, 目录 `~/.wezard`、服务名、配置键等完整改名由 agentteam 阶段 2 另行处理。
 - **停滞泳道图例拆成三组, 消除「橙 / 红 / 蓝」同色异义 (admin 消息 824)** — 原来标题写「橙底 / 红底」(条带背景 = 状态), 下面图例的橙 / 红 (催办 / 群通报) 却是事件标记, 读起来互相矛盾; 现在分「条带 · 状态」(淡色方块, 与图上底色一致) / 「标记 · 账本事件」(图例里画的就是图上那个形状: 三角 / 菱形 / 方块 / 圆点 / 空心圆) / 「连线 · 依赖」, 标题只描述结构, 含义只写在各图例项上。
 - `rooms.staleGc.autoRunMin` 缺省 0 → 60: 空闲满 `minIdleMin` (1440) 且无未关子件 / 活跃 plan / 不在等人的账自动 canceled (不唤醒), 不再只靠手动 `wezard rooms gc`。
 
@@ -1860,7 +1865,8 @@
 ### Fixed
 - `chat`: 修复移动端滚动 — `.main` 加 `min-height:0`,叠加 overscroll + safe-area。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.21...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v3.0.22...HEAD
+[3.0.22]: https://github.com/guxi11/wezard/compare/v3.0.21...v3.0.22
 [3.0.21]: https://github.com/guxi11/wezard/compare/v3.0.20...v3.0.21
 [3.0.20]: https://github.com/guxi11/wezard/compare/v3.0.19...v3.0.20
 [3.0.19]: https://github.com/guxi11/wezard/compare/v3.0.18...v3.0.19
