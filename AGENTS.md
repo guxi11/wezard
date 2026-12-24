@@ -19,7 +19,7 @@ in `CLAUDE.md` and the surrounding code.
 
 ## Project map
 
-`wezard` bridges Claude Code, claude-internal, tclaude, CodeBuddy, and Codex with WeCom.
+`agentteam` bridges Claude Code, claude-internal, tclaude, CodeBuddy, and Codex with WeCom.
 It is a Node.js >= 20 TypeScript ESM project for macOS and Linux.
 
 - `daemon/`: resident process, approval handling, inbound routing, tmux sessions,
@@ -58,8 +58,8 @@ Do not add typechecks or tests to an operational reload request.
 
 When also asked to **reload svr** (`sver` is the same intent), build once, reload
 the daemon if requested, then restart the existing svr service directly:
-`launchctl kickstart -k "gui/$(id -u)/com.wezard.svr"` on macOS, or
-`systemctl --user restart wezard-svr.service` on Linux. `./cli/wezard.sh svr`
+`launchctl kickstart -k "gui/$(id -u)/com.agentteam.svr"` on macOS, or
+`systemctl --user restart agentteam-svr.service` on Linux. `./cli/wezard.sh svr`
 starts svr in the foreground; use it when asked to run/start svr, not to restart
 an already-running service. Request sandbox escalation if required by a failed
 command rather than searching files for alternative commands.
@@ -67,8 +67,8 @@ command rather than searching files for alternative commands.
 After completing each development task unit, promptly build and reload both
 services from the repository root: run `npm run build` once, then
 `./cli/wezard.sh reload` for the daemon, then restart svr with
-`launchctl kickstart -k "gui/$(id -u)/com.wezard.svr"` on macOS or
-`systemctl --user restart wezard-svr.service` on Linux. Proceed only after each
+`launchctl kickstart -k "gui/$(id -u)/com.agentteam.svr"` on macOS or
+`systemctl --user restart agentteam-svr.service` on Linux. Proceed only after each
 step succeeds. Reuse a successful build of the completed changes if already run
 for this unit; do not build again between service restarts. Operational-only
 requests retain the requested scope described above.

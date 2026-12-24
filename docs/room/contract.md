@@ -27,7 +27,7 @@
   - **存量零改写**: 旧 `chat:<opk>` 帖子 room 照用 (换 id 会让消息 id 的 roomHash8 全变); 旧频道 room `chat:<topic_id>` 成**只读存档** (入站不再落它, 里面未关的 duty 仍可 `chat_reply` 关); 旧帖子源 bind 照认, 新的帖子源 bind 拒 400。
   - **开新帖**: `chat_say({room:"chat:<topic_id>"})` 把频道 id 当虚地址, 先预检 (拒 perceptron / 引导化身; 调用方须是频道 host 实例或存档频道 room 成员), `send_post` 拿到 `post_id` 才开 `topic:<T>/<post_id>` (founder = 频道 host 实例); 没拿到 `post_id` 只回 warning; 机器人自发帖的 `topic_event` 回推跳过。
   - perceptron 每频道共享一个 `chat:<topic_id>#monitor`, 入座该频道所有 topic room。
-- 落盘: `~/.wezard/state/rooms/<encodeURIComponent(id)>.jsonl` (目录 = roomsDirOf(daemon.stateDir), 配置可改; 迁移 / observe / daemon 同一处推导), 一 room 一文件; `rooms/registry.json` 只是缓存, 可由各文件重建。
+- 落盘: `~/.agentteam/state/rooms/<encodeURIComponent(id)>.jsonl` (目录 = roomsDirOf(daemon.stateDir), 配置可改; 迁移 / observe / daemon 同一处推导), 一 room 一文件; `rooms/registry.json` 只是缓存, 可由各文件重建。
 - **消息 id** = `<roomHash8>.<seq>` (如 `a1b2c3d4.41`): 全机唯一, 自带 room (re 一个 id 就知道 room, chat_reply 不必给 room)。
 
 ## 1a. 冷 room 归档 (2026-11-30)
@@ -40,7 +40,7 @@
 - **恢复 (透明)**: `RoomStore.get` 遇到「文件没有、索引里有」就先恢复再读 —— `ensure` / `append` / `room_read` / `room_invite` / `chat_ask` / `chat_say` 到它、dm 两人再对话 (`dmRoomId` 是确定的)、`#hash` / 消息 id 寻址、rolepage `/api/room` 都经它, 调用方无感。「找成员恰好是这几位的 adhoc」(两人 dm 变多人之后的落点 / 自动 adhoc) 把归档的轻状态也当候选, 选中即恢复, 不另开新 room。恢复写出的文件 mtime = 此刻, 所以 idle 计时重置。校验和不符 / gz 读不出 = 这个 room fail closed (RoomBroken, 503), gz 原地不动。
 - **原子性 (靠顺序)**: 归档 = 写 `<gz>.tmp` + fsync → 解压读回比 sha256 → **同一 tick 内**复核 (大小 / mtime / seq / 条件都没变, 否则放弃) → rename 成 gz → 写索引 (tmp + fsync + rename) → 删原文件。恢复 = 解压比 sha256 → 写 `<room>.jsonl.restore-tmp` + fsync → rename 回原文件 → 删索引行 → 删 gz。boot 自愈 (`healArchive`): 半截 `.tmp` / `.restore-tmp` 删掉; **原文件在 = 原文件为准** (gz 与索引行删掉); 有 gz 没索引行 = 从 gz 补; 有索引行没 gz = 删行。任何一步崩溃都不会两边都没有。
 - **节拍**: 搭看门狗的定时器, 每 `rooms.archive.scanMin` 分钟 (缺省 10, boot 后先等满一次) 至多一轮, 每轮 ≤ `rooms.archive.perScan` 个 (缺省 20); 判定是同步的内存 + stat, 读 / 压 / 写是异步的, 一个一个 await。
-- **管理入口** (要 daemon 口令): `GET /rooms/archive` 列索引; `POST /rooms/archive {dryRun (缺省 true), limit, idleDays, ids}`; `POST /rooms/restore {id | ids}`。CLI: `wezard rooms list | archive [--run] [--limit N] [--idle-days D] [id…] | restore <id…>`。MCP 不加工具。
+- **管理入口** (要 daemon 口令): `GET /rooms/archive` 列索引; `POST /rooms/archive {dryRun (缺省 true), limit, idleDays, ids}`; `POST /rooms/restore {id | ids}`。CLI: `agentteam rooms list | archive [--run] [--limit N] [--idle-days D] [id…] | restore <id…>`。MCP 不加工具。
 - **读侧**: `/api/world` 的 rooms 里归档的照列 (索引轻状态成快照, `archived: true`), 点开走 `/api/room` 即恢复。wizard 页的分页历史、⌘K 正文搜索只看热集 —— 要看归档 room 的话先点开它。**独立 svr** 直接读 `svr.roomsDir`, 看不到归档的 room (列表里没有, `/api/room` 404), 直到 daemon 恢复它。
 - **已知限制**: 退役 wizard 的 `leaveRooms` 只走热集, 归档 room 里它的成员行留着 (没有 duty 可撤); 恢复后若有人对它说话按 gone 处理, 与 room 里的其它离线成员同口径。
 
@@ -51,7 +51,7 @@
 ```ts
 type Who = { kind: "human"; id: string /*userid*/ }
          | { kind: "wizard"; id: string /*实例 uid, 不含名字*/ }
-         | { kind: "daemon"; id: string /*"wezard" | "task:<id>"*/ };
+         | { kind: "daemon"; id: string /*"agentteam" | "task:<id>"*/ };
 
 // 成员
 { op: "join";  who: Who; ord: number;   // 加入序: room 内单调, 退出再进拿新号 (排到队尾)
@@ -151,7 +151,7 @@ spawn / clone / delegate 增 `room?` (子 wizard 以 via:"spawn" 免审入群); 
 - 也就是说 wizard 的 say / ask / task / reply / file / join-req、daemon 的 system 行 (未交代升级、离开 canceled、预算拒绝说明) **全部**进群, 没有受众开关、没有按作者或轮次的例外。
 - **「你要交代」列哪些**: 被本批触发行碰到的 duty (msg 命中或 re 指向); 另追加它反问过 (`last.status = need`)、提问者正是本批某条触发行作者 (人) 的 open duty, 带「你反问过, 对方的答复可能就在上面」标注 —— 人用不带引用的新话作答时提示一并关掉; 只是提示, 不推游标、不进 `defaultFor`。
 - **派活指向的原话**: duty 的 `for` 指向一条本 room 消息、而那条不在本批未读里 (接活者早已读过 / 后加入) 时, 唤醒文本在「你要交代」前补一行「派活指向的原话: [id] 作者: 正文」—— 派活方因此可以只写补充、不复述人的原话; 那条在本批未读里时不重复。
-- **提醒尾巴在唤醒时才挂, 不进账本**: 人话触发的唤醒, 渲染时 (room-hub `deliver` → `tailOf` → `injectText({tail})`, 实现见 `daemon/wake-tail.ts`) 才按「被唤醒的 wizard + 触发它的人话行」算管家自查 (steward hint) 与点名提示 (mention), 与名册增量 (notice) 同一道边界: pane 闸放行后才渲染并记去重 (放行后贴失败 / uncertain 同名册增量, 这次的提示算用掉)。同一次渲染还给出这一轮的出处 (最后一条人话触发行: 绑定 room → channel = 群, dm / adhoc → `""`; speaker = `user:<id>`), room-hub 贴进 pane 时作 `injectText` 的 channel / speaker, 与 reload 后 `openingOf` 同规则 (后者在有「你要交代」行时只认交代点到的行)。触发行里没有人话 (同伴 / 回执 / 定时) 不挂这两种。人话**不再带信封**: 「谁说的」= 行作者, 「在哪个群」= 唤醒头 `【label】(roomId)`; 重载后接回这一轮的出处 (mirror `openingOf`) 也读这两处 —— 人话行的 room 是绑定 room → channel = 群, dm / adhoc → 私下 (`""`); 老转录里的人话信封 (`wezard="envelope" kind="human"`) 读侧仍认。
+- **提醒尾巴在唤醒时才挂, 不进账本**: 人话触发的唤醒, 渲染时 (room-hub `deliver` → `tailOf` → `injectText({tail})`, 实现见 `daemon/wake-tail.ts`) 才按「被唤醒的 wizard + 触发它的人话行」算管家自查 (steward hint) 与点名提示 (mention), 与名册增量 (notice) 同一道边界: pane 闸放行后才渲染并记去重 (放行后贴失败 / uncertain 同名册增量, 这次的提示算用掉)。同一次渲染还给出这一轮的出处 (最后一条人话触发行: 绑定 room → channel = 群, dm / adhoc → `""`; speaker = `user:<id>`), room-hub 贴进 pane 时作 `injectText` 的 channel / speaker, 与 reload 后 `openingOf` 同规则 (后者在有「你要交代」行时只认交代点到的行)。触发行里没有人话 (同伴 / 回执 / 定时) 不挂这两种。人话**不再带信封**: 「谁说的」= 行作者, 「在哪个群」= 唤醒头 `【label】(roomId)`; 重载后接回这一轮的出处 (mirror `openingOf`) 也读这两处 —— 人话行的 room 是绑定 room → channel = 群, dm / adhoc → 私下 (`""`); 老转录里的人话信封 (`agentteam="envelope" kind="human"`) 读侧仍认。
 - inbound 不回镜 (它本来就来自企微); migrate 是历史; trigger 是定时任务唤醒, 不是对人说的话。
 - 非 msg 的 op (join / leave / seen / move / name / notice) 不镜像 (公告变动由上面那条 daemon system 行镜像)。无绑定的 dm / adhoc room 一律不镜像, 只在 rolepage 可见。
 - **topic room 的出站一律评论根帖** (`send_reply`; 被拒回退新帖并带引用), `chat_say` / `chat_reply` / `send_file` / `notify` 同口径。
@@ -203,14 +203,14 @@ export const hostOf = (members: readonly { who: Who; ord: number }[]): string | 
   - **首轮只建基线**: daemon boot 后第一次扫描只记 lastEvent 与 pane 快照, 不取消、不补判闲。重启窗口不得被当成「很久没事件」。
   - **要动账本先两次扫描确认**: 第一次判 pane 不存在只记「疑似」, 下一次扫描 (间隔 ≥ intervalSec) 仍不存在才走下面的重建; 其间 pane 回来 / 有新事件 / pane id 变化即清疑似。tmux 调用失败或返回空表 → 本轮整体跳过, 但**计连续失败数**: 到 3 轮打一条停摆 warn (只打一次), 恢复时打一条 recovered; failStreak 与 lastScanAt 进汇总行与 /status.watchdog —— 跳过不能变成静默失效。
   - **解析输入以真机为准**: pane 列表解析的单测 fixture 是真机抓下的原始输出 (tests/fixtures/), 外加含分隔符用例; 不用手写数组 (2026-11-19 `split("\\\\n")` 误杀 bug 的根因就是自造输入)。
-  - **pane 不存在 → 重建 pane 叫醒** (2026-11-24 人定, 推翻 11-19 的「按实例结束」): 在它欠账的每个 room 落一条 `kind:"trigger" sys:"pane-revive"` 行 (to = 它, re = 那些 duty), 唤醒泵投递时 `injectText` 探活 gone 会用 `--resume` 重生一块 pane 再把这批贴进去。**不写 canceled、不移出 room、不判实例结束** —— 绑定与转录都还在时, 重建才是唯一正确的动作 (旧理由「重生会带错档位」不成立: respawn 走 `respawnSpec`, 模型 / effort 都是绑定上记着的)。重生封顶 `REVIVE_MAX` (3) 次, 试满只留一条 warn, duty 交给逾期扫描升级; 只有观察到 pane 活着才清零, 计数不随事件重置 (否则又成 reap → 重生 → 注入没落地 的死循环)。**真正没有会话绑定** (`stop_wizard end` / `/kill`) 不算这条路: 泵的 `unattachedVerdict` 判 gone → `reportGone` 写一条 system 行请人重生 / 改派, 那条也不关账。投递失败 (`failed` / `gone` / `modal` = 目标停在 CLI 原生确认框, 注入被拒) 按 `(uid, room, msg)` 指数退避 (30s × 2ⁿ, 封顶 30 分钟) 最多重试 5 次后停 (新行到来仍立即可试); 首次 modal / gone 落一条 `sys:"undelivered"` 系统行 (stats 记为「投不到」), 通用 failed 到上限同样落一行; `delivery.jsonl` 同一行的同状态只写一次。陈旧 GC 的判据同 §overdue 的 leaf/human/plan 保护, 显式触发 `wezard rooms gc [--run]` / `POST /rooms/stale-gc`; 另有 `rooms.staleGc.autoRunMin` (缺省 60, 0 = 关) 定时兜底。处理人回在追问行上 = 回在它沿 `re` 链所跟的那条 duty 上 (通向多条则不认)。
+  - **pane 不存在 → 重建 pane 叫醒** (2026-11-24 人定, 推翻 11-19 的「按实例结束」): 在它欠账的每个 room 落一条 `kind:"trigger" sys:"pane-revive"` 行 (to = 它, re = 那些 duty), 唤醒泵投递时 `injectText` 探活 gone 会用 `--resume` 重生一块 pane 再把这批贴进去。**不写 canceled、不移出 room、不判实例结束** —— 绑定与转录都还在时, 重建才是唯一正确的动作 (旧理由「重生会带错档位」不成立: respawn 走 `respawnSpec`, 模型 / effort 都是绑定上记着的)。重生封顶 `REVIVE_MAX` (3) 次, 试满只留一条 warn, duty 交给逾期扫描升级; 只有观察到 pane 活着才清零, 计数不随事件重置 (否则又成 reap → 重生 → 注入没落地 的死循环)。**真正没有会话绑定** (`stop_wizard end` / `/kill`) 不算这条路: 泵的 `unattachedVerdict` 判 gone → `reportGone` 写一条 system 行请人重生 / 改派, 那条也不关账。投递失败 (`failed` / `gone` / `modal` = 目标停在 CLI 原生确认框, 注入被拒) 按 `(uid, room, msg)` 指数退避 (30s × 2ⁿ, 封顶 30 分钟) 最多重试 5 次后停 (新行到来仍立即可试); 首次 modal / gone 落一条 `sys:"undelivered"` 系统行 (stats 记为「投不到」), 通用 failed 到上限同样落一行; `delivery.jsonl` 同一行的同状态只写一次。陈旧 GC 的判据同 §overdue 的 leaf/human/plan 保护, 显式触发 `agentteam rooms gc [--run]` / `POST /rooms/stale-gc`; 另有 `rooms.staleGc.autoRunMin` (缺省 60, 0 = 关) 定时兜底。处理人回在追问行上 = 回在它沿 `re` 链所跟的那条 duty 上 (通向多条则不认)。
   - **pane 忙 → 只 warn 不纠偏** (带 busyForMs + openDuties)。理由: 卡死与长活在外部不可分, 猜错就是打断正在干的活; 卡死由人 stop_wizard。
 - pane cap 清扫误杀导致的 pane 消失属于 spawn 侧问题, 单独开活, 不进看门狗。
 
 ## 4b. 新群引导 (guide)
 
 - 引导化身 = `<base>#guide` (被占就 `#guide-N`), 职责标记 `新群引导`; 它只表达, 判定 / 校验 / 落盘全在 daemon (`daemon/onboarding.ts` + `guideGate`)。
-- **工具面只有三件**: `chat_reply` / `chat_say` (本群 room) / `onboard_bind`; 其余一律拒 (`guideRefusal`), 审批层 (pre-tool-use) 与 daemon 路由层各把一道。CodeBuddy 把一切调用包进 `REPL` 的 `code` (`mcp.wezard.x` / `mcp_wezard.x` / `tools.mcp__wezard__x`), 所以 `REPL` 由 `guideExecRefusal` **下钻脚本**: 每一次调用都必须是这三件 (另加纯计算 `JSON.*` / `String` / `Promise.all` … 与 REPL 自己的 `searchTools` / `describeTools`), 认不出的调用 / `new` / `import` / 脚本解析失败一律拒 —— 放行方向 fail-closed。人手开的同名 `.guide` 没有职责标记, 不受限。
+- **工具面只有三件**: `chat_reply` / `chat_say` (本群 room) / `onboard_bind`; 其余一律拒 (`guideRefusal`), 审批层 (pre-tool-use) 与 daemon 路由层各把一道。CodeBuddy 把一切调用包进 `REPL` 的 `code` (`mcp.agentteam.x` / `mcp_agentteam.x` / `tools.mcp__agentteam__x`, 旧名 wezard 同认), 所以 `REPL` 由 `guideExecRefusal` **下钻脚本**: 每一次调用都必须是这三件 (另加纯计算 `JSON.*` / `String` / `Promise.all` … 与 REPL 自己的 `searchTools` / `describeTools`), 认不出的调用 / `new` / `import` / 脚本解析失败一律拒 —— 放行方向 fail-closed。人手开的同名 `.guide` 没有职责标记, 不受限。
 - `onboard_bind({workspace?, create?, name?, roomName?})`: `workspace` = 管家目录 (`create` 只建最后一级, 父目录须已在, 必须在 `$HOME` 下); 目录上已有管家 (`<role, workspace>` 唯一) 就绑它。`name` 与 `workspace` **同给** = 给新建的管家起名 (类名; 实例 `<name>-1`, 全机唯一, 冲突 409 / 非法 400); 只给 `name` = 绑已有管家。`roomName` = 顺手给本群起显示名 (≤60 字), 交接时由引导 (此时还是 host) 先落一条 `name` op。
 - 成功 = 绑定落盘 + room 交接 (`guideHandoffOps`): 管家 join → 引导名下 duty 全部 move 给它 (人的原话因此跟到管家手上) → 引导 leave → 完成系统行; 引导已经被它自己先关掉的人话另开一条 task 转交原话。之后引导被收尸 (`reapGuideAfterTurn`)。
 
