@@ -36,6 +36,8 @@ const topics = new Set<string>();
 export const registerTopic = (topicId: string): void => { topics.add(topicId); };
 /** 频道里最近一个说话的人；审批卡改投他的私聊，频道不支持按钮卡片。 */
 const lastAsker = new Map<string, string>();
+/** 频道里最近说话的人 (userid; 没有 = ""): Transport.cardTarget 把帖子里的卡改投他的单聊时问这里。 */
+export const lastAskerOf = (topicId: string): string => lastAsker.get(topicId) ?? "";
 /** 事件可能重投；msgid 去重表有界。 */
 const seen = new Set<string>();
 /** 企微原生入站已带上的频道 @ (aibot_msg_callback, compat_info.source=channel): asker → 到达记录。
@@ -163,7 +165,7 @@ const clip = (s: string, n = 300): string => (s.length > n ? s.slice(0, n) + "�
 // 2026-11-24 之前只读 content, 于是纯图片的帖 / 评论 text 为空 → 整条被丢 (人 12:30 那次的
 // 「还看不到图吗」即此); 带字带图的只留字。现在事件时刻就带着 cookie 把图拉进 inbox,
 // 行上带本地路径 —— 与群聊图片一个口径 (agent 按路径 Read)。
-type MediaRef = { url: string; cookieName?: string; cookieValue?: string };
+export type MediaRef = { url: string; cookieName?: string; cookieValue?: string };
 export interface ChannelMedia {
   /** 已落 inbox 的本地绝对路径。 */
   images: string[];
@@ -201,7 +203,7 @@ const mediaRefsOf = (item: unknown): { images: MediaRef[]; files: Array<MediaRef
 
 /** 拉一份频道媒体: 普通 HTTPS GET + cookie (频道素材没有 aeskey, 不是长连接加密媒体,
  *  不能走 client.downloadFile)。失败只 warn —— 一条拉不到不该把整句话吞掉。 */
-const fetchMedia = async (ref: MediaRef, log: Logger, msgid: string): Promise<Buffer | undefined> => {
+export const fetchMedia = async (ref: MediaRef, log: Logger, msgid: string): Promise<Buffer | undefined> => {
   try {
     const res = await fetch(ref.url, {
       headers: ref.cookieName && ref.cookieValue ? { cookie: ref.cookieName + "=" + ref.cookieValue } : {},
