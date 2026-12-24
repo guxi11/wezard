@@ -35,7 +35,16 @@ const mkMsg = (seq) => ({
 // 服务端一页 = 最近 60 条: 每来一个 /api/room 请求就多一条新消息, 最老的那条被挤出窗口。
 const live = Array.from({ length: 60 }, (_, i) => mkMsg(i + 1));
 let polls = 0;
-const roomFact = () => ({ id: G, kind: "wecom-group", title: "", bound: true, host: who(), members: [{ who: who(), name: "alice", via: "founder", since: 1, ord: 1, host: true }], openDuties: 0, last: { seq: live[live.length - 1].seq, at: live[live.length - 1].at } });
+// 服务端下发的 room 分类 (shared/room-class.ts) 的夹具版: 旧 kind 值 → { kind(语义), transport, kindLabel, kindShort }。
+const SEM = {
+  "wecom-group": { kind: "group", transport: "wecom", kindLabel: "企微群", kindShort: "群" },
+  "wecom-dm": { kind: "direct", transport: "wecom", kindLabel: "企微单聊", kindShort: "单聊" },
+  "topic-post": { kind: "thread", transport: "wecom", kindLabel: "帖子", kindShort: "帖子" },
+  channel: { kind: "container", transport: "wecom", kindLabel: "频道", kindShort: "群" },
+  dm: { kind: "dm", kindLabel: "wizard 两人会话", kindShort: "room" },
+  adhoc: { kind: "adhoc", kindLabel: "临时多人 room", kindShort: "room" },
+};
+const roomFact = () => ({ id: G, ...SEM["wecom-group"], title: "", bound: true, host: who(), members: [{ who: who(), name: "alice", via: "founder", since: 1, ord: 1, host: true }], openDuties: 0, last: { seq: live[live.length - 1].seq, at: live[live.length - 1].at } });
 const WORLD = { ok: true, at: Date.now(), base: G, self: ROLE, rooms: [roomFact()], uidTargets: { [A]: ROLE }, nodes: [{ target: ROLE, kind: "wizard", uid: A, name: "alice", label: "alice", base: G, tag: "a", chat: "群G", busy: false, alive: true, lastTs: T0 + 60000, rels: [] }], plans: [], schedules: [], channels: [], chatNames: { [G]: "群G" }, names: { [A]: "alice" }, humanNames: {}, degraded: false };
 const CARD = { ok: true, at: Date.now(), role: { id: ROLE, kind: "wizard", name: "alice", label: "alice", description: "", cwd: "/w", alive: true, busy: false, clones: [], spawns: [] }, uid: A, ledger: true, sessions: [], session: "all", plans: [], schedules: [], stats: undefined, charter: null };
 

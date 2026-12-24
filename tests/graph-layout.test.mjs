@@ -206,7 +206,7 @@ for (const [label, panel] of [["桌面", { w: 575, h: 690 }], ["手机", { w: 39
   assert.ok(!m.links.some((l) => l.chan), `${label}: 频道弱连线 (chan) 已由框取代`);
   const ids = new Set(m.nodes.map((n) => n.id));
   assert.ok(m.links.every((l) => ids.has(l.a) && ids.has(l.b)), `${label}: 不留指向不存在节点的线`);
-  assert.ok(m.nodes.some((n) => n.isRoom && n.ref.kind === "topic-post" && /^topic:/.test(n.ref.id)) && m.nodes.some((n) => n.isRoom && n.ref.id === "chat:DemoC1abcdef"),
+  assert.ok(m.nodes.some((n) => n.isRoom && n.ref.kind === "thread" && /^topic:/.test(n.ref.id)) && m.nodes.some((n) => n.isRoom && n.ref.id === "chat:DemoC1abcdef"),
     `${label}: 频道名下只有两个 wizard 的 room 也留成 room 节点 (不收成直连线)`);
 
   L.S.gnodes = null;
