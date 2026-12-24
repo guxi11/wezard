@@ -90,6 +90,7 @@
   },
   "dependencies": {
     "@inquirer/prompts": "^7.2.0",
+    "@larksuiteoapi/node-sdk": "^1.78.0",
     "@modelcontextprotocol/sdk": "^1.0.0",
     "@wecom/aibot-node-sdk": "^1.0.6",
     "acorn": "^8.19.0",
