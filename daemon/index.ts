@@ -45,18 +45,23 @@ import { isTopicRoomId, parseTopicRoomId, parseTopicRoomIdWith, topicRoomLabel }
 import { channelKeyOf, channelMonitorLeaveOps, channelMonitorWanted, channelGuideJoinOps, hostJoinOps, planChannelGuideTurn, topicRoomBirthOps, type ChannelGuideTurn } from "./channel-onboarding.js";
 import { rebindChannel } from "./channel-rebind.js";
 import { loadMirrorStore } from "./mirror-store.js";
-import { startMirror, installMirrorEventListener } from "./mirror-bridge.js";
+import { startMirror } from "./mirror-bridge.js";
 import { backendFor, prewarmShell, runTmux, setTmuxTimeoutReporter, spawnTmuxClaude } from "./spawn-tmux.js";
-import { installApprovalEventListener, makeApproveHandler, releaseForSkipAll, requestConfirm } from "./approval.js";
+import { makeApprovalActionHandler, makeApproveHandler, releaseForSkipAll, requestConfirm } from "./approval.js";
 import { initDetailPersistence, makeDetailHandler, chatHandlers, configureRemoteForward, chatUrlFor, chatUrlsFor, detailRoots, publicBaseOf, setViewPort, linksDead, setRoomReader, setWorldFactsProvider, recordCharter, backfillCharter, lastChannelOf, setChannelRef } from "./detail.js";
 import { EMPTY_FACTS, type WorldFacts, type WorldFactWizard } from "../shared/world.js";
 import { clearAutoWindow, initAutoWindowPersistence, setAutoWindow } from "./session-cache.js";
 import { chatOutboundMiddleware, fileRouteOf, makeMessageHandler, mayCoverPlaceholder, planOutbound, registryRoomOf, topicOutboundSource } from "./outbound.js";
 import { createTransportRegistry } from "./transports.js";
 import { createWecomTransport, type TopicRoomFacts } from "./transport/wecom/index.js";
+import { createWeixinTransport } from "./transport/weixin/transport.js";
+import { createFeishuTransport } from "./transport/feishu/index.js";
+import { createSlackTransport } from "./transport/slack/index.js";
+import { cardPortOfRegistry } from "./card-port.js";
+import type { CardAction, ReplyHandle } from "../shared/transport.js";
 import { resolveInboundRoom } from "./inbound-room.js";
-import { makeCardHandler, makeAskHandler, installAskEventListener } from "./ask.js";
-import { drainForReload, listPending } from "./pending.js";
+import { makeCardHandler, makeAskHandler, makeAskActionHandler } from "./ask.js";
+import { drainForReload, getPending, listPending } from "./pending.js";
 import {
   makeClaimStartHandler,
   makeClaimStatusHandler,
@@ -357,7 +362,7 @@ const main = async (): Promise<void> => {
   const preTrackerSend = ws.client.sendMessage.bind(ws.client);
   const responseTracker = installResponseTracker(ws.client, log.child({ mod: "chat-gate" }), (c) => wx.owns(c),
     (context) => responseFormatPolicy(cfg, context, (target) => chatUrlFor(cfg.daemon, target)));
-  // ── Transport registry (agentteam 阶段 2): 目前只注册企微; 飞书 / Slack / 微信由 integrate 注册 ──
+  // ── Transport registry (agentteam 阶段 2): 企微 + 微信 (常驻) + 飞书 / Slack (cfg.transports 里配了才注册) ──
   const registry = createTransportRegistry();
   // 适配器要的账本事实 (帖子落哪个 room): room 块建好之后回填, 之前一律「都不存在」(新口径) —— 与 channelRoomFor 的启动竞态同口径。
   let topicFactsReady: Required<TopicRoomFacts> | undefined;
@@ -373,7 +378,24 @@ const main = async (): Promise<void> => {
     // 「已知频道」事实: 存量 `chat:<topic_id>` 与 topic_id 含 `/` 的帖子 room 靠它认出来 (不注入 = 当普通群 / 帖子 room 分家)。
     channels: () => knownChannels(cfg),
     topicFacts,
+    // 卡片截断是调用方的事 (审批 / askq / ask 各自按场合先截, mirror 的 brief 卡不截): 适配器一律不截, 与 card-port 过渡期同口径。
+    cardLimits: { titleMax: Infinity, subtitleMax: Infinity, buttonMax: Infinity },
   }));
+  const inboxDir = expandHome(cfg.wrc.mirror.inboxDir);
+  // 微信: 适配器是 wx 的宿主 (manageWx 缺省 true) —— wx.start() / wx.stop() 由 registry.start / stop 承担, 入站监听都装好之后才开收
+  // (首轮 getupdates 会立刻带回 reload 期间人发的话, 游标随即前移 —— 早了就是永久丢)。pending: 卡在待决表里才算「还在等人回数字」。
+  registry.register(createWeixinTransport({ wx, log: wxLog, pending: (id) => !!getPending(id), inboxDir }));
+  // 飞书 / Slack: 凭据节在 cfg.transports.* —— 没配就不注册 (of(room) 对它们的 id 前缀自然落空)。
+  if (cfg.transports.feishu) registry.register(createFeishuTransport({ cfg: cfg.transports.feishu, log: log.child({ mod: "feishu" }), inboxDir }));
+  if (cfg.transports.slack) registry.register(createSlackTransport({ cfg: cfg.transports.slack, log: log.child({ mod: "slack" }), inboxDir }));
+  /** 卡片出入口 (发卡 / 改卡 / 回话 / 可达): approval / ask / mirror 共用, 经 registry 选传输。 */
+  const cardPort = cardPortOfRegistry(registry);
+  /** 入站句柄属于企微 (或没带句柄 = 老调用方, 按企微帧处理)。room 账本的「流式占位气泡」(frame 记表 + 第一条 re 它的 reply 覆盖) 是企微 stream 窗口的玩法,
+   *  别的传输没有这套 —— 它们的人话不挂气泡行, 答复照常发; 只在传输有「正在输入」之类的占位能力时亮一下。 */
+  const isWecomHandle = (h?: ReplyHandle): boolean => !h || h.transport === "wecom";
+  const typingOn = (h?: ReplyHandle): void => {
+    if (h && !isWecomHandle(h)) void registry.byId(h.transport)?.placeholder?.open(h).catch(() => undefined);
+  };
   registry.use(chatOutboundMiddleware({
     policy: (chatid) => responseFormatPolicy(cfg, { chatid }, (target) => chatUrlFor(cfg.daemon, target)),
     up: () => ws.client.isConnected,
@@ -413,7 +435,7 @@ const main = async (): Promise<void> => {
   /** 引导在途状态 (onboarding.json): inbound 与 /onboarding/bind 共用这一份, 不各读各的盘。 */
   const onboarding = loadOnboardingStore(cfg);
 
-  const bridge = startMirror({ cfg, log: log.child({ mod: "mirror" }), client: ws.client, store: mirrorStore, identityWorkspace: (t) => identityWorkspaceOf(wizardStore(), t), roomOfHash: (h) => roomOfHashHook(h), sendFrozen: (channel, content, stream) => responseTracker.sendFrozen(channel.replace(/^(user|chat|group):/, ""), content, stream),
+  const bridge = startMirror({ cfg, log: log.child({ mod: "mirror" }), client: ws.client, transports: registry, store: mirrorStore, identityWorkspace: (t) => identityWorkspaceOf(wizardStore(), t), roomOfHash: (h) => roomOfHashHook(h), sendFrozen: (channel, content, stream) => responseTracker.sendFrozen(channel.replace(/^(user|chat|group):/, ""), content, stream),
     // 轮终事件 (wiring C): mirror tail 的非 soft turn_end → room 的 F-1 轮界。
     onTurnEnd: (target) => { roomTurnEnd(target); } });
   // 群里每个 `.name` 都挂它的 rolepage (见 session-label 的 TagLinker)。正文提及
@@ -480,11 +502,11 @@ const main = async (): Promise<void> => {
     // 占位气泡: frame 记表 (reload 后也能收口), 先挂 loading; 第一条 re 它的 reply 覆盖 (§3a)。
     // 帖子 / 频道 room 不挂: 它们的答复只能落评论区 (send_reply), 覆盖路径被禁 —— 挂了就永远
     // 没人收口, 企微里留一条不消失的「…」(2026-12-05 人报)。
-    const placeholder = !topicSourceHook(a.src ?? a.channel ?? room);
+    const placeholder = !topicSourceHook(a.src ?? a.channel ?? room) && isWecomHandle(a.handle);
     if (placeholder) {
       rememberBubble?.(streamId, a.frame, expires);
       if (a.frame && streamId) void ws.client.replyStream(a.frame, streamId, withTagHeader(a.principal, "…"), false).catch(() => undefined);
-    }
+    } else typingOn(a.handle);
     // 引用了哪一行 → re: 人话关账只关被引用的那条 (对不上就不带 re, 关它在本 room 名下全部的账, 见 humanCloses)。
     // 帖子 room 的 quote 是整帖正文 (含全部历史评论), 不是被回复的那一条 —— quotedRowIds 对它直接返回 []。
     const st = roomStateOf?.(room);
@@ -498,7 +520,9 @@ const main = async (): Promise<void> => {
       // 被拒不回退旧路径 (wiring C): 按 verdict 原因回一行系统提示 —— 人话不能丢, 也不能绕过账本。
       const reason = v ? v.reason : "room 接线还没就绪 (启动竞态), 稍后再发一句";
       log.warn({ mod: "room", room, reason }, "room: 人话落行被拒");
-      if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, withTagHeader(a.principal, "[wezard] 这句没能进账本: " + reason), true).catch(() => undefined);
+      const refusal = withTagHeader(a.principal, "[wezard] 这句没能进账本: " + reason);
+      if (!isWecomHandle(a.handle)) void registry.send(room, { md: refusal }).catch(() => undefined);
+      else if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, refusal, true).catch(() => undefined);
       return;
     }
     if (fromChannel) noteNativeRow({ room, author: author.id, text: baseText, msgid: streamId });
@@ -509,7 +533,7 @@ const main = async (): Promise<void> => {
       if (store) void bridge.newSession(a.principal, settleName(store, chatNameOf(cfg, a.principal), a.principal) || a.principal, { silent: true })
         .catch(() => undefined);
     }
-  }   }, sourcePath, (w, c) => guardCharter(w, c), { onboarding, viaSink: true,
+  }   }, sourcePath, (w, c) => guardCharter(w, c), { onboarding, viaSink: true, transports: registry,
     sourceRoute: (base) => sourceRouteHook?.(base),
     channelRoom: (base) => { const r = postRefOf(cfg, base); return r?.post ? channelRoomFor?.(r.channel, r.post, base) : undefined; },
     guideInbound: (a) => (guideInboundHook ? guideInboundHook(a) : Promise.resolve({ ok: false, reason: "room 接线还没就绪" })),
@@ -526,17 +550,26 @@ const main = async (): Promise<void> => {
   });
   // 入站: 企微帧经适配器 humanLineOf 归一成 HumanLine → sink → inbound 的各路 gate / route / 落 room。必须在 inbound / 频道事件都装好之后才订阅
   // (installInboundRouter 的 `message` 诊断监听先于适配器的订阅 → 「rx frame」日志与 noteNativeChannelFrame 仍先于分发)。
-  await registry.start({
-    message: (l) => inboundPort.message(l),
-    // 卡片点击仍由 approval / ask / mirror-bridge 各自的 `event.template_card_event` 监听处理 (cut-cards / cut-bridge 才改走 sink)。
-    action: () => undefined,
-    lifecycle: (e) => log.info({ mod: "transport", transport: e.transport, state: e.state, ...(e.reason ? { reason: e.reason } : {}) }, "transport lifecycle"),
-  });
   // approval click → finalize 当前 liveStream, 后续 tool/text 落到 standalone。
   // 规则 2: 用户点击授权那一刻就是"上一段对话"的边界, 截断 stream 让授权后的
   // 工作单独成块, 比让 stream 一直长到下一个 inbound / hardTimer 更清晰。
   const onApproved = (sid: string): void => bridge.terminateLiveStream(sid);
-  installApprovalEventListener(ws.client, log.child({ mod: "approval" }), cfg, onApproved);
+  // 点击三路并列, 各自只认自己的 key (不认的直接 return): 审批 / ask / mirror (工具详情、codex hook 审查卡)。
+  // 企微点击后改卡只有 5s 窗口: 这里不 await 任何慢操作 —— 三个处理器同步起跑, updateCard 在各自第一个 await 之内发出。
+  // 三条用同一个 cfg 对象 (approvers 名单每次现读, 热配置改一处三处同时生效)。
+  const approvalAction = makeApprovalActionHandler({ cards: cardPort, log: log.child({ mod: "approval" }), cfg, onApproved });
+  const askAction = makeAskActionHandler({ cards: cardPort, log: log.child({ mod: "ask" }), cfg });
+  const onCardAction = (a: CardAction): void => {
+    log.info({ mod: "transport", transport: a.transport, card: a.card, key: a.key, actor: a.actor }, "card action");
+    void approvalAction(a).catch((e: unknown) => log.warn({ mod: "approval", err: errText(e) }, "card action handler failed"));
+    void askAction(a).catch((e: unknown) => log.warn({ mod: "ask", err: errText(e) }, "ask action handler failed"));
+    void bridge.onCardAction(a).catch((e: unknown) => log.warn({ mod: "mirror", err: errText(e), key: a.key }, "mirror card action failed"));
+  };
+  await registry.start({
+    message: (l) => inboundPort.message(l),
+    action: onCardAction,
+    lifecycle: (e) => log.info({ mod: "transport", transport: e.transport, state: e.state, ...(e.reason ? { reason: e.reason } : {}) }, "transport lifecycle"),
+  });
   // Route approval cards to the WeCom chat bound to the requesting session.
   // — the chat this session's pane is attached to. Falls back to
   // cfg.approval.approvers / cfg.defaultChat when nothing is bound.
@@ -584,12 +617,12 @@ const main = async (): Promise<void> => {
     () => cfg.external?.principals ?? [];
   http.register(
     "POST /approve",
-    makeApproveHandler({ cfg, log: log.child({ mod: "approval" }), client: ws.client, sourcePath, getMirrorTarget, flushBeforeCard, nativeModal,
+    makeApproveHandler({ cfg, log: log.child({ mod: "approval" }), client: ws.client, cards: cardPort, sourcePath, getMirrorTarget, flushBeforeCard, nativeModal,
       externalPrincipals: () => externalPrincipalsNow() }),
   );
   http.register("POST /message", makeMessageHandler(ws.client, log.child({ mod: "outbound" }), registry));
   http.register("POST /card", makeCardHandler(ws.client, log.child({ mod: "outbound" })));
-  http.register("POST /ask", makeAskHandler(ws.client, log.child({ mod: "ask" }), cfg));
+  http.register("POST /ask", makeAskHandler(cardPort, log.child({ mod: "ask" }), cfg));
   // 写敏感状态的路由只认出示口令的 —— wezard 的 MCP server 与 CLI 读得到 0600 的口令文件
   // (见 shared/daemon-token.ts), 本机别的进程 curl 不进来: 写配置、改 allowFrom 的认领
   // 口令、落一份 daemon 会执行其 gate 的任务文件, 都不该是谁连上 127.0.0.1 就能做的。
@@ -619,7 +652,7 @@ const main = async (): Promise<void> => {
     const to = wxAdmins(cfg)[0];
     if (!to) throw new Error("没有审批人 (approval.approvers / defaultChat / allowFrom 里都没有 user:)");
     const { decided } = await requestConfirm({
-      client: ws.client, cfg, principal: to, who: "wezard",
+      cards: cardPort, cfg, principal: to, who: "wezard",
       title: "微信绑定待确认",
       body: `本机有进程 (终端或持 daemon 口令的 wizard) 要绑定一个新微信${name ? ` (群名「${name}」)` : ""}: 同意才会出二维码, 扫码的那个微信将能驱动本机。`,
       timeoutMs: 180_000,
@@ -628,15 +661,10 @@ const main = async (): Promise<void> => {
   };
   for (const [key, handler] of Object.entries(wxRoutes({ cfg, wx, sourcePath, confirmBind }))) http.register(key, guarded(handler));
   bindWxCommands(makeWxCommands({ cfg, sourcePath, wx, ...wxPush }));
-  installAskEventListener(ws.client, log.child({ mod: "ask" }), cfg);
-  // 入站监听 (inbound / approval / ask) 都装好了才开收: 首轮 getupdates 会立刻带回 reload 期间
-  // 人发的话 (含回菜单的数字), 游标随即前移 —— 早了就是永久丢。
-  wx.start();
 
   // Mirror-mode: status + the spawn/switch routes the chat side drives.
   {
     const m = bridge;
-    installMirrorEventListener(ws.client, m, log.child({ mod: "mirror" }));
     http.register("GET /mirror/status", (_req, res) => json(res, 200, m.status()));
     // Manual auto-spawn trigger — used by `wezard init` to materialize a
     // tmux+claude pane immediately after claim, instead of waiting for the
@@ -3330,11 +3358,11 @@ const main = async (): Promise<void> => {
       // 占位气泡: 引导的 chat_reply 覆盖它 (coverBubble 认 ext + bubble.expires)。
       // 帖子 / 频道 room 的房间答复只能落评论区, 覆盖被禁 —— 不挂 (见 topicSourceHook)。
       const expires = at + 6 * 60_000;
-      const placeholder = !topicSourceHook(room);
+      const placeholder = !topicSourceHook(room) && isWecomHandle(a.handle);
       if (placeholder) {
         rememberBubbleFrame(a.streamId, a.frame, expires);
         if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, withTagHeader(a.guide, "…"), false).catch(() => undefined);
-      }
+      } else typingOn(a.handle);
       const v = hub.append(room, {
         author: { kind: "human", id: a.from }, kind: "say", text: a.text, origin: "inbound",
         ext: a.streamId, ...(placeholder ? { bubble: { stream: a.streamId, expires } } : {}),
@@ -5252,7 +5280,7 @@ const main = async (): Promise<void> => {
           applyHot(cfg, now);
           // 切到 skip_all 的那一刻, 切换前就挂着的卡 / hook 长轮询要一并放行 (见 releaseForSkipAll)。
           if (!wasSkipAll && cfg.approval.mode === "skip_all") {
-            void releaseForSkipAll({ client: ws.client, cfg, log }).catch((e: unknown) => log.warn({ err: errText(e) }, "skip_all release failed"));
+            void releaseForSkipAll({ cards: cardPort, cfg, log }).catch((e: unknown) => log.warn({ err: errText(e) }, "skip_all release failed"));
           }
           // 新加的调用方在第一次调用之前就要有口令文件可读 (agent 拿不到口令就发不出请求)。
           external.syncTokens();
@@ -5274,7 +5302,7 @@ const main = async (): Promise<void> => {
       let decided: Promise<boolean>;
       try {
         ({ decided } = await requestConfirm({
-          client: ws.client, cfg, principal: self, who: displayName(self),
+          cards: cardPort, cfg, principal: self, who: displayName(self),
           title: `配置变更待确认 · ${pl.path.join(".")}`,
           body: `${displayName(self)} 要改配置:\n${renderPlan(pl)}`,
           timeoutMs: CONFIRM_TIMEOUT_MS,
@@ -5604,7 +5632,7 @@ const main = async (): Promise<void> => {
     steward?.stop();
     tasks.stop();
     netWatch.stop();
-    await wx.stop().catch(() => undefined);
+    await registry.stop().catch(() => undefined);
     // 同 POST /shutdown: 先把挂着的审批长轮询了结成「稍后续接」, 再关连接。
     log.info(drainForReload(), "pending drained for reload");
     // Hard-exit watchdog: http.close() blocks until every in-flight connection

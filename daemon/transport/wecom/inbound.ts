@@ -27,6 +27,9 @@ interface Msg {
 }
 interface Quote { msgtype?: string; text?: { content?: string }; voice?: { content?: string }; mixed?: Msg["mixed"] }
 
+/** 企微入站帧 → 可序列化回话句柄 (占位气泡 open 时用; 内容形状只有本适配器懂)。inbound.ts 在没有 HumanLine 可取句柄的直连老路径 (client.on, 不经 sink) 也用它。 */
+export const wecomHandleOf = (frame: Frame): ReplyHandle => ({ transport: "wecom", data: { frame: clone(frame) } });
+
 /** 引用 → 一段文本 (≡ inbound.ts quoteToText): 文本 / 语音转写原样, 图 / 文件占位。 */
 export const quoteText = (q: Quote | undefined): string => {
   if (!q) return "";
@@ -85,7 +88,7 @@ export const humanLineOf = (frame: Frame, ctx: InboundCtx): HumanLine | undefine
   const quoted = quoteText(m.quote).trim();
   const others = othersMentionedIn(ctx, scene, got.raw);
   const digest = scene.channel || CHANNEL_POST_DIGEST.test(quoted);
-  const handle: ReplyHandle = { transport: "wecom", data: { frame: clone(frame) } };
+  const handle = wecomHandleOf(frame);
   return {
     transport: "wecom",
     addr,
