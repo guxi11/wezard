@@ -37,6 +37,7 @@ import { renderToolBody } from "./detail-render.js";
 import { streamPage } from "./stream-page.js";
 import { isInjection, noteRow, renderTurnBox, roomDeco, spokenTurn, wireMsg, withNotes, wizardStream } from "./role-render.js";
 import { searchRooms } from "./room-search.js";
+import { classifyRoom, kindShortOf, withRoomClass } from "./room-class.js";
 import { laneDeps, type LaneDep } from "./lane-deps.js";
 import { buildDutyBoard, loadCut, roomWorthLoading, whoOfRef } from "./duty-board.js";
 import { STALE_MS } from "./duty-tree.js";
@@ -202,8 +203,8 @@ const roomShortOf = (f: WorldFacts) => {
       if (label) return label;
     }
     const tail = room.replace(/^[a-z-]+:/, "").slice(-6);
-    const kind = room.startsWith("user:") ? "单聊" : room.startsWith("topic:") ? "帖子" : room.startsWith("chat:wx") ? "微信" : room.startsWith("dm:") || room.startsWith("adhoc:") ? "room" : "群";
-    return kind + (tail ? " …" + tail : "");
+    const c = classifyRoom(room);
+    return kindShortOf(c.kind, c.transport) + (tail ? " …" + tail : "");
   };
 };
 
@@ -365,7 +366,7 @@ export const createChatRoutes = (store: DetailStore, facts?: WorldFactsProvider,
       const said = lastSaidAt(s);
       json(res, 200, {
         ok: true, at: now,
-        room: fact,
+        room: withRoomClass(fact),
         label: n.roomLabel(s.id),
         createdAt: roomCreatedAt(s),
         members: roomMembers(fact, f.wizards, f.classes ?? []).map((m) => {
@@ -486,9 +487,9 @@ export const createChatRoutes = (store: DetailStore, facts?: WorldFactsProvider,
       // 未读 = 当前查看的 role 在每个 room 里游标之后别人说的行数 (room 账本的 member.seen); 只有 wizard 有游标。
       const uid = f.wizards.find((x) => x.target === self)?.uid ?? (self.startsWith("uid:") ? self.slice(4) : "");
       const byRoom = new Map(statesNow(ticket).map((s) => [s.id, s] as const));
-      const withUnread = (r: RoomFact): RoomFact & { unread: number } => {
+      const withUnread = (r: RoomFact) => {
         const s = uid ? byRoom.get(r.id) : undefined;
-        return { ...r, unread: s ? unreadCount(s, { kind: "wizard", id: uid }) : 0 };
+        return { ...withRoomClass(r), unread: s ? unreadCount(s, { kind: "wizard", id: uid }) : 0 };
       };
       json(res, 200, {
         ok: true, at, ...w, rooms: w.rooms.map(withUnread), plans: w.plans.map(publicPlan),
@@ -538,7 +539,13 @@ export const createChatRoutes = (store: DetailStore, facts?: WorldFactsProvider,
     void getFacts(ticket).then((f) => {
       const facts = f.rooms ?? [];
       const ids = new Set(facts.map((r) => r.id));
-      json(res, 200, { ok: true, q, ...searchRooms(statesNow(ticket).filter((s) => ids.has(s.id)), facts, namesOf(f), roomShortOf(f), q) });
+      const r = searchRooms(statesNow(ticket).filter((s) => ids.has(s.id)), facts, namesOf(f), roomShortOf(f), q);
+      // 命中里的 kind 同 /api/world: 语义 kind + transport + kindLabel (旧值落 legacyKind)。
+      json(res, 200, {
+        ok: true, q, ...r,
+        rooms: r.rooms.map(withRoomClass),
+        msgs: r.msgs.map((m) => ({ ...m, roomKind: classifyRoom(m.room, m.roomKind).kind })),
+      });
     });
   });
 

@@ -195,11 +195,13 @@
     var auto = W.chatNames['chat:' + id] || '';
     return real || (auto && auto !== 'chat:' + id ? auto : String(id).slice(0, 8));
   };
-  // 帖子 room 的帖号尾 6 位: 新 id `topic:<T>/<P>` 从 id 读, 旧 `chat:<opk>` 帖子 room 用服务端给的 rootPost。
-  var postTail = function (r) {
-    var m = /^topic:[^/]+\/(.+)$/.exec(r.id);
-    return String(r.rootPost || (m && m[1]) || r.id).slice(-6);
-  };
+  // room 的种类 / 传输 / 种类词全由服务端下发 (shared/room-class.ts): kind = group | direct | thread | container | me | dm | adhoc,
+  // transport = wecom | weixin | feishu | slack (dm / adhoc 没有), kindLabel = 给人看的种类词; 前端不从 id 前缀猜。
+  var isThread = function (r) { return !!r && r.kind === 'thread'; };
+  var isContainer = function (r) { return !!r && r.kind === 'container'; };
+  var isPrivateRoom = function (r) { return !!r && (r.kind === 'dm' || r.kind === 'adhoc'); };
+  // 帖子 room 的帖号尾 6 位: 服务端给 rootPost (新 / 旧帖子 room 都带); 没有就取 id 末 6 位 (新 id `topic:<T>/<P>` 末段正是帖号)。
+  var postTail = function (r) { return String(r.rootPost || r.id).slice(-6); };
   // 帖子 room 的可读名: 频道名已在频道框标题 / 侧栏分组上, 这里不再重复「频道名 · 帖 xxxxxx」。
   // 优先级 = 显式 title > 管家总结的自动短名 alias > 首条人话缩略 firstAsk (服务端, 读账本算) > 旧的聊天名 > 「帖 xxxxxx」。
   // firstAsk 排在自动聊天名之前: 帖子 room 的 chatNames 是从频道 / 工作目录派生的自动名 (形如「cc-wecom」), 会把首条人话挡住。
@@ -207,14 +209,15 @@
   // 同一频道里两个帖子撞名 (比如同一句话开了两帖) 时追加「· 帖xxxxxx」消歧; 不撞名不追加。
   var topicName = function (r) {
     var b = topicBase(r);
-    var dup = (W.rooms || []).some(function (o) { return o.id !== r.id && o.kind === 'topic-post' && o.channel && r.channel && o.channel.id === r.channel.id && topicBase(o) === b; });
+    var dup = (W.rooms || []).some(function (o) { return o.id !== r.id && isThread(o) && o.channel && r.channel && o.channel.id === r.channel.id && topicBase(o) === b; });
     // 撞名时只追加帖号, 正文原样保留 (不压到 8 字): 首条人话开头若是日志名 / 文件名这种长 token,
     // 8 字截断后 (「wecom-ag…」) 读起来就像个自动名, 正是「名字不是用户说的第一句」的观感。
     return dup ? b + ' · 帖' + postTail(r) : b;
   };
-  var shortRoom = function (id) {
+  // 没名字可显时的短代号: 「群 …abc123」; 种类短词 (群 / 单聊 / 帖子 / 微信 / room) 由服务端给 (kindShort), 没有 room 数据就只剩 id 尾。
+  var shortRoom = function (id, r) {
     var s = String(id || '');
-    var kind = /^user:/.test(s) ? '单聊' : /^chat:wx/.test(s) ? '微信' : /^(?:dm|adhoc):/.test(s) ? 'room' : '群';
+    var kind = (r && r.kindShort) || 'room';
     var tail = s.replace(/^[a-z-]+:/, '').slice(-6);
     return tail ? kind + ' …' + tail : (s || 'room');
   };
@@ -230,40 +233,39 @@
    *  绑定的群没起名也没有聊天名时不拿成员拼 (成员是侧栏的事), 只给短代号。 */
   var roomNameOf = function (r, fallback) {
     if (!r) return fallback || shortRoom(fallback);
-    if (r.kind === 'topic-post' && r.channel) return topicName(r);
+    if (isThread(r) && r.channel) return topicName(r);
     if (r.title) return r.title;
     if (W.chatNames[r.id]) return W.chatNames[r.id];
-    return (/^(?:dm|adhoc):/.test(r.id) && memberNames(r)) || shortRoom(r.id);
+    return (isPrivateRoom(r) && memberNames(r)) || shortRoom(r.id, r);
   };
   var roomLabelOf = function (r) {
     return r ? roomNameOf(r, r.label) : '';
   };
-  // 帖子 (topic-post) 的图标: 全站单一来源 (roomIcon / roomIconOf / 图例), 换图标只改这里。
+  // 帖子 (thread) 的图标: 全站单一来源 (roomIcon / roomIconOf / 图例), 换图标只改这里。
   var POST_ICON = '📄';
   // room 图标: 多人群聊 👥 / 人与 wizard 的单聊 💬 / 频道 #️⃣ / 帖子 📄 / 只有 wizard 的 room 🧙 (与 wizard 默认头像同一个 emoji)。
-  // 先分「有没有人参与」(isPeopleRoom, 与列表的「群聊 / 会话」分组、搜索的 group 同一口径: 绑定企微 / topic / 微信的 room 不管有没有人发过话都算有人);
-  // 频道 (channel) 与帖子 (topic-post) 各有一个专属图标, 与群聊 / 单聊一眼分开 —— 它们是传输形态, 比成员数更能说明「这是什么 room」。
-  // 其余有人的再分单聊 / 群聊: 单聊 = 恰好两位参与者、其中一位是人、且不是企微群 / topic 帖 (即绑定的 wecom-dm 那种: 一个人 + 一个 wizard) —— 这是唯一保留 💬 的特例;
-  // 剩下有人的 (企微群 / 多人 adhoc / 人 + 多个 wizard …) 一律 👥。类型文字仍在 tooltip (KIND_WORD)。
+  // 先分「有没有人参与」(isPeopleRoom, 与列表的「群聊 / 会话」分组、搜索的 group 同一口径: 绑定传输的 room (群 / 单聊 / 帖子) 不管有没有人发过话都算有人);
+  // 频道 (container) 与帖子 (thread) 各有一个专属图标, 与群聊 / 单聊一眼分开 —— 它们是传输形态, 比成员数更能说明「这是什么 room」。
+  // 其余有人的再分单聊 / 群聊: 单聊 = 恰好两位参与者、其中一位是人、且不是群 / 帖子 (即绑定的 direct 那种: 一个人 + 一个 wizard) —— 这是唯一保留 💬 的特例;
+  // 剩下有人的 (群 / 多人 adhoc / 人 + 多个 wizard …) 一律 👥。类型文字仍在 tooltip (服务端的 kindLabel)。
   var isSoloChat = function (r) {
     var ms = r.members || [];
     return ms.length === 2 && ms.filter(function (m) { return m.who && m.who.kind === 'human'; }).length === 1 &&
-      r.kind !== 'wecom-group' && r.kind !== 'topic-post';
+      r.kind !== 'group' && r.kind !== 'thread';
   };
   var roomIcon = function (r) {
     if (!isPeopleRoom(r)) return '🧙';
-    if (r.kind === 'channel') return '#️⃣';
-    if (r.kind === 'topic-post') return POST_ICON;
+    if (isContainer(r)) return '#️⃣';
+    if (isThread(r)) return POST_ICON;
     return isSoloChat(r) ? '💬' : '👥';
   };
   // 搜索命中带 id + group (+ kind): 能在 W.rooms 里找到就走同一套, 找不到 (没拉到的老 room) 按 kind / group 退回。
   var roomIconOf = function (id, group, kind) {
     var r = roomById(id);
     if (r) return roomIcon(r);
-    return kind === 'channel' ? '#️⃣' : kind === 'topic-post' ? POST_ICON : group ? '👥' : '🧙';
+    return kind === 'container' ? '#️⃣' : kind === 'thread' ? POST_ICON : group ? '👥' : '🧙';
   };
-  var KIND_WORD = { 'wecom-group': '企微群', 'wecom-dm': '企微单聊', channel: '频道', 'topic-post': '帖子', wx: '微信', dm: 'wizard 两人会话', adhoc: '临时多人 room' };
-  var roomKindWord = function (r) { return (isPeopleRoom(r) ? '群聊' : '会话') + ' · ' + (KIND_WORD[r.kind] || r.kind || ''); };
+  var roomKindWord = function (r) { return (isPeopleRoom(r) ? '群聊' : '会话') + ' · ' + (r.kindLabel || r.kind || ''); };
   var cssEsc = function (s) { return String(s).replace(/(["\\])/g, '\\$1'); };
 
   // ── 二部图 ─────────────────────────────────────────────────────────
@@ -403,7 +405,7 @@
   // 旧的频道 room (kind=channel) 现在只是只读存档, 名字前冠「存档 · 」(再配 .arch 的弱化样式)。
   var graphLabel = function (r) {
     var l = roomLabelOf(r);
-    return r.kind === 'channel' ? '存档 · ' + l : l;
+    return isContainer(r) ? '存档 · ' + l : l;
   };
   // ── 频道框 ──
   // 频道不是 room, 但图上要把它名下的 room (topic room / 旧帖子 room / 存档频道 room) 框在一起。框 = 每个在**这个窗口里真有 room** 的频道一个
@@ -422,7 +424,7 @@
     (W.channels || []).forEach(function (c) { touch(c.id, c.name, c.host); });
     // room.channel.name 是读时算的 (可能已掺进 chatNames 的 cwd 自动名): 只把频道**自己那个 room 的人起 title**
     // 当名字用 (room_name 过的才算人起的名字); 帖子 room 的 title 是帖子名, 不能拿来命名频道。
-    rooms.forEach(function (r) { if (r.channel && r.channel.id) touch(r.channel.id, r.kind === 'channel' ? r.title : '', r.channel.host).rooms.push(r.id); });
+    rooms.forEach(function (r) { if (r.channel && r.channel.id) touch(r.channel.id, isContainer(r) ? r.title : '', r.channel.host).rooms.push(r.id); });
     return order.filter(function (id) { return by[id].rooms.length; }).sort().map(function (id) {
       var f = by[id]; f.name = channelName(f.cid, f.name);
       // 框标题里的 👁 monitor: 框内各 room 的 perceptron 成员 (role=monitor), 按 target 去重 —— 同一个 monitor 服务本频道多个帖也只出现一次。
@@ -885,7 +887,7 @@
     return n.isRoom ? (!!D.roomId && D.roomId === n.ref.id) : isRoleId(n.ref.target);
   };
   var nodeCls = function (n) {
-    if (n.isRoom) return 'rv-node rv-room' + (n.ref.kind === 'channel' ? ' arch' : '') + (nodeOn(n) ? ' on' : '');
+    if (n.isRoom) return 'rv-node rv-room' + (isContainer(n.ref) ? ' arch' : '') + (nodeOn(n) ? ' on' : '');
     var human = n.ref.kind === 'human';
     return 'rv-node rv-person ' + (human ? 'human' : 'wizard st-' + stateOfNode(n.ref) + (coldOfNode(n.ref) ? ' cold' : '') + (fadeAtOf(n.ref) ? ' fade' : '')) + (nodeOn(n) ? ' on' : '') + (n.ref.ghost ? ' ghost' : '');
   };
@@ -924,7 +926,7 @@
         return '<tspan x="' + x.toFixed(1) + '" y="' + y + '">' + esc((i === 0 ? icon + ' ' : '') + line) + '</tspan>';
       }).join(' ');
       var dot = un ? '<g class="rv-un"><circle cx="' + (n.w / 2 - 2).toFixed(1) + '" cy="' + top.toFixed(1) + '" r="' + (un > 9 ? 8 : 7) + '"/><text x="' + (n.w / 2 - 2).toFixed(1) + '" y="' + (top + 3).toFixed(1) + '" text-anchor="middle">' + (un > 99 ? '99+' : un) + '</text></g>' : '';
-      return '<title>' + esc(roomLabelOf(r) + ' · ' + roomKindWord(r) + (r.kind === 'channel' ? ' · 旧频道 room (只读存档)' : '') + (r.channel ? ' · 频道 ' + channelName(r.channel.id, r.channel.name) : '') + (un ? ' · 未读 ' + un + ' 条' : '') + (r.openDuties ? ' · 未决 duty ' + r.openDuties + ' 件' : '')) + '</title>' +
+      return '<title>' + esc(roomLabelOf(r) + ' · ' + roomKindWord(r) + (isContainer(r) ? ' · 旧频道 room (只读存档)' : '') + (r.channel ? ' · 频道 ' + channelName(r.channel.id, r.channel.name) : '') + (un ? ' · 未读 ' + un + ' 条' : '') + (r.openDuties ? ' · 未决 duty ' + r.openDuties + ' 件' : '')) + '</title>' +
         '<rect x="' + (-n.w / 2).toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + n.w.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="9"/>' +
         '<text x="' + left.toFixed(1) + '" y="' + (two ? -3.5 : 4.7) + '">' + spans + '</text>' + dot;
     }
@@ -1235,7 +1237,7 @@
     '<span><i class="lg wz working"></i>工作中</span><span title="停在审批框 / 弹窗上等人点"><i class="lg wz blocked"></i>等审批</span>' +
     '<span><i class="lg wz idle"></i>空闲</span><span title="工作刚结束 (busy→idle): 3 分钟内从橙色渐变回空闲色"><i class="lg wz fresh"></i>刚结束</span><span title="pane 不在, 下一句话会重新拉起"><i class="lg wz asleep"></i>休眠</span>' +
     '<span title="叠加属性: 提示缓存已超 TTL, 下一句要重写缓存。空闲 / 休眠的节点都会变白 (休眠的服务端不报缓存, 按最近动静超过 5 分钟估); 工作中 / 等审批不受影响"><i class="lg wz cold"></i>缓存冷</span>' +
-    '<span><span class="lgemo">👤</span>用户</span><span title="room 图标: 多人群聊 (企微群 / 多人 room, 有人参与)"><span class="lgemo">👥</span>群聊</span><span title="room 图标: 人与 wizard 的单聊 (绑定的企微单聊)"><span class="lgemo">💬</span>单聊</span><span title="虚线框 = 一个频道: 框住它名下的 room (帖子 room / 存档频道 room); 标题 = 频道名 + 🎩 host 身份 (频道没有自己的 room, 只绑一个 host 身份)"><i class="lg frm"></i>频道</span><span title="room 图标: 帖子 (频道下某个 topic 帖的评论区, 一帖一个 room)"><span class="lgemo">' + POST_ICON + '</span>帖子</span><span title="旧频道 room: 改造前的频道 room, 现为只读存档 (淡色虚线胶囊), 画在频道框里"><span class="lgemo">#️⃣</span>存档</span><span title="room 图标: 只有 wizard 的 room (dm / 临时多人)"><span class="lgemo">🧙</span>wizard room</span><span title="room 的 host: 本 room 里加入序最小的 wizard"><svg class="lghost" viewBox="-6 -5 12 10" width="13" height="11" aria-hidden="true"><path d="M-3.3 2L-3.3 -3.9L3.3 -3.9L3.3 2Z"/><path class="hb" d="M-3.3 .4L3.3 .4L3.3 2L-3.3 2Z"/><path d="M-5.2 3.6L-5.2 2L5.2 2L5.2 3.6Z"/></svg>host</span>' +
+    '<span><span class="lgemo">👤</span>用户</span><span title="room 图标: 多人群聊 (绑定的群 / 多人 room, 有人参与)"><span class="lgemo">👥</span>群聊</span><span title="room 图标: 人与 wizard 的单聊 (绑定的单聊)"><span class="lgemo">💬</span>单聊</span><span title="虚线框 = 一个频道: 框住它名下的 room (帖子 room / 存档频道 room); 标题 = 频道名 + 🎩 host 身份 (频道没有自己的 room, 只绑一个 host 身份)"><i class="lg frm"></i>频道</span><span title="room 图标: 帖子 (频道下某个 topic 帖的评论区, 一帖一个 room)"><span class="lgemo">' + POST_ICON + '</span>帖子</span><span title="旧频道 room: 改造前的频道 room, 现为只读存档 (淡色虚线胶囊), 画在频道框里"><span class="lgemo">#️⃣</span>存档</span><span title="room 图标: 只有 wizard 的 room (dm / 临时多人)"><span class="lgemo">🧙</span>wizard room</span><span title="room 的 host: 本 room 里加入序最小的 wizard"><svg class="lghost" viewBox="-6 -5 12 10" width="13" height="11" aria-hidden="true"><path d="M-3.3 2L-3.3 -3.9L3.3 -3.9L3.3 2Z"/><path class="hb" d="M-3.3 .4L3.3 .4L3.3 2L-3.3 2Z"/><path d="M-5.2 3.6L-5.2 2L5.2 2L5.2 3.6Z"/></svg>host</span>' +
     '<span title="被派来领一件复杂活的 lead (daemon 在 lead 派活时记下, 不能自封)"><svg class="lglead" viewBox="-5 -5 10 10" width="11" height="11" aria-hidden="true"><path d="M-4.6 3.6L-4.6 -2.4L-2.3 0L0 -3.9L2.3 0L4.6 -2.4L4.6 3.6Z"/></svg>lead</span>' +
     '<span title="聪明程度 = 档位 (tier): 三角形 🧒小学生 mini · 四边形 🎒初中生 light · 五边形 🎓大学生 standard · 六边形 🔬研究生 hard · 圆 👨‍🏫专家教授 ultra; 档位记在名册里 (出生时按 spawn 的档位, set_model 换模型后按档位表反查更新), 实际模型只作附注; 没有档位 = 五边形"><svg class="lgpoly" viewBox="-6 -6 12 12" width="12" height="12" aria-hidden="true">'+polyEl(3,5.2)+'</svg><svg class="lgpoly" viewBox="-6 -6 12 12" width="12" height="12" aria-hidden="true">'+polyEl(0,5.2)+'</svg>边数 = 聪明程度</span>' +
     '</div>';
@@ -1297,11 +1299,11 @@
   };
 
   // ── 左栏: 列表 / 图 ─────────────────────────────────────────────────
-  // 有人参与 = 群聊: 绑定企微的群 / 单聊 / topic / 微信, 或账本里有人发过话 (人从不 join, 发过话才进成员);
+  // 有人参与 = 群聊: 绑定传输的群 / 单聊 / 帖子, 或账本里有人发过话 (人从不 join, 发过话才进成员);
   // 只有 wizard 的 dm / adhoc = 会话。与服务端 room-search 的 isPeopleRoom 同一口径。
   var isDirectRoom = function (r) { return !isPeopleRoom(r) && (r.members || []).length === 2; };
   var isPeopleRoom = function (r) {
-    return !!r.bound || (r.kind !== 'dm' && r.kind !== 'adhoc') ||
+    return !!r.bound || !isPrivateRoom(r) ||
       (r.members || []).some(function (m) { return m.who && m.who.kind === 'human'; });
   };
   // 视图开关照 main 的「聊天 / 关系」小开关 (.vt): 列表下挂在第一个分组标题右端, 图下挂在图的标题行。
@@ -1351,7 +1353,7 @@
   // 例外: 频道 / 帖子是传输形态, 列表里也要一眼认出 —— 头像换成它们自己的图标 (成员拼块认不出「这是频道还是群」)。
   var memberLabel = function (m) { return m.who && m.who.kind === 'human' ? '👤' : (nodeOf(nodeIdOf(m.who)).label || '🧙'); };
   var roomAvatar = function (r) {
-    if (r.kind === 'channel' || r.kind === 'topic-post') return '<span class="av">' + esc(roomIcon(r)) + '</span>';
+    if (isContainer(r) || isThread(r)) return '<span class="av">' + esc(roomIcon(r)) + '</span>';
     var ms = (r.members || []).slice(0, 4);
     if (!ms.length) return '<span class="av">' + esc(roomIcon(r)) + '</span>';
     return '<span class="av mosaic n' + ms.length + '" aria-hidden="true">' + ms.map(function (m) { return '<i>' + esc(memberLabel(m)) + '</i>'; }).join('') + '</span>';
@@ -1359,7 +1361,7 @@
   var roomItem = function (r) {
     // 选中态不进 HTML (切 room 时整张列表因此重建 ~25-80ms): 由 syncListSel 单独切 class。
     var pv = r.last ? (r.last.authorName ? r.last.authorName + ': ' : '') + r.last.preview : '';
-    var nm = r.kind === 'dm' || r.kind === 'adhoc' ? 'wizard' : 'chat';
+    var nm = isPrivateRoom(r) ? 'wizard' : 'chat';
     // 角标 = 未读数 (与图上红点同一个数, 见 unreadOf); 原来角标上的「未决 duty 数」挪进悬停提示, 成员栏的「待交代」仍在。
     var un = unreadOf(r);
     return '<button class="ci" data-room="' + esc(r.id) + '" title="' + esc(roomTitle(r) + ' · ' + roomKindWord(r) + ' · ' + (r.members || []).length + ' 人' + (un ? ' · 未读 ' + un + ' 条' : '') + (r.openDuties ? ' · 未决 duty ' + r.openDuties + ' 件' : '')) + '">' +
@@ -1382,7 +1384,7 @@
       return list.length ? '<h2 title="' + esc(tip) + '"><span>' + title + '</span><span>' + list.length + '</span></h2>' + list.map(item).join('') : '';
     };
     var wrap = function (item) {
-      var body = sec('群聊', '有人参与: 企微群 / 单聊 / topic, 或有人发过话的 room', groups, item) +
+      var body = sec('群聊', '有人参与: 绑定传输的群 / 单聊 / 帖子, 或有人发过话的 room', groups, item) +
         sec('会话', '只有 wizard: dm / adhoc', convs, item) || '<h2><span>群聊</span><span>0</span></h2>';
       return '<div class="rv-list">' + body.replace('</h2>', sideTools() + '</h2>') + '</div>';
     };
@@ -1695,9 +1697,9 @@
   // ── wizard 时间轴: 轮次为主线 (入 = 问的那句, 出 = 回复 + 过程框), 账本行挂在轮上 ──
   // 出消息的正文/工具调用是服务端渲染好的 HTML (renderTurnGroup), 直接注入 —— 工具正文
   // 仍是空壳, 展开时由 loadTool 去 /api/tool 取。
-  // 私聊 (dm / adhoc, 不绑定传输) 在任何页面都只画单箭头 `A → B`, 不带 room 名; 只有绑定企微的群才把 room 嵌进箭头线。
+  // 私聊 (dm / adhoc, 不绑定传输) 在任何页面都只画单箭头 `A → B`, 不带 room 名; 只有绑定传输的群才把 room 嵌进箭头线。
   var roomTagOf = function (room, label) {
-    if (/^(?:dm|adhoc):/.test(String(room))) return '';
+    if (isPrivateRoom(roomById(room))) return '';
     return '<span class="rv-roomtag" data-jump-room="' + esc(room) + '">' + esc(roomNameOf(roomById(room), label)) + '</span>';
   };
   // 一轮写进账本的那几行 = 这一轮说出去的话, 一行一颗气泡 (CLI 终句只在上面的过程框里)。
@@ -3008,7 +3010,7 @@
     if (S.pane === 'board') return renderBoardPane();
     if (S.pane === 'stats') return renderStatsPane();
     if (S.pane === 'plan') return renderWizard(true);   // 日程是 role 的另一面: 选中着 room 也照样画它
-    var r = D.room || { id: D.roomId, kind: 'wecom-group', members: [], openDuties: 0 };
+    var r = D.room || { id: D.roomId, kind: 'group', members: [], openDuties: 0 };
     var label = roomTitle(r);
     // 顶栏 = room 名 (+ 有 role 时一枚「👁 role 名」与 ×): 视角的详情在左上名片; host / 成员 / 绑定在成员侧栏。
     header(esc(label), '', membersBtn(), !!D.role,

@@ -9,12 +9,22 @@
 const uid = (n) => "w" + String(n).padStart(12, "0");
 const who = (kind, id) => ({ kind, id });
 
+// 服务端下发的 room 分类 (shared/room-class.ts) 的夹具版: 旧 kind 值 → { kind(语义), transport, kindLabel, kindShort }。
+const SEM = {
+  "wecom-group": { kind: "group", transport: "wecom", kindLabel: "企微群", kindShort: "群" },
+  "wecom-dm": { kind: "direct", transport: "wecom", kindLabel: "企微单聊", kindShort: "单聊" },
+  "topic-post": { kind: "thread", transport: "wecom", kindLabel: "帖子", kindShort: "帖子" },
+  channel: { kind: "container", transport: "wecom", kindLabel: "频道", kindShort: "群" },
+  dm: { kind: "dm", kindLabel: "wizard 两人会话", kindShort: "room" },
+  adhoc: { kind: "adhoc", kindLabel: "临时多人 room", kindShort: "room" },
+};
+
 export const demoChannelWorld = (now = Date.now()) => {
   const at = now - 5 * 60_000;
   const W = (n, name, host, ord) => ({ who: who("wizard", uid(n)), name, via: "invite", since: ord, ord, host });
   const H = (id, name, ord) => ({ who: who("human", id), name, via: "inbound", since: ord, ord, host: false });
   const room = (id, kind, members, extra = {}) => ({
-    id, kind, title: "", bound: kind !== "dm", host: members.find((m) => m.host)?.who, openDuties: 0, unread: 0, members, last: { seq: 1, at }, ...extra,
+    id, ...SEM[kind], title: "", bound: kind !== "dm", host: members.find((m) => m.host)?.who, openDuties: 0, unread: 0, members, last: { seq: 1, at }, ...extra,
   });
   const host = { identity: "cls-hostdemo", name: "HostDemo" };
   const ch1 = { id: "DemoC1abcdef", name: "Demo 频道", host };

@@ -33,7 +33,16 @@ const APP = readFileSync(join(root, "web", "chat.js"), "utf8");
 const A = "w" + "1".padStart(12, "0"), B = "w" + "2".padStart(12, "0");
 const G = "chat:wrG", DM = "dm:" + [A, B].sort().join("|");
 const who = (kind, id) => ({ kind, id });
-const roomFact = (id, kind, members, host, at = T0 + 5000) => ({ id, kind, title: "", bound: id === G, host, members, openDuties: 0, last: { seq: 1, at } });
+// 服务端下发的 room 分类 (shared/room-class.ts) 的夹具版: 旧 kind 值 → { kind(语义), transport, kindLabel, kindShort }。
+const SEM = {
+  "wecom-group": { kind: "group", transport: "wecom", kindLabel: "企微群", kindShort: "群" },
+  "wecom-dm": { kind: "direct", transport: "wecom", kindLabel: "企微单聊", kindShort: "单聊" },
+  "topic-post": { kind: "thread", transport: "wecom", kindLabel: "帖子", kindShort: "帖子" },
+  channel: { kind: "container", transport: "wecom", kindLabel: "频道", kindShort: "群" },
+  dm: { kind: "dm", kindLabel: "wizard 两人会话", kindShort: "room" },
+  adhoc: { kind: "adhoc", kindLabel: "临时多人 room", kindShort: "room" },
+};
+const roomFact = (id, kind, members, host, at = T0 + 5000) => ({ id, ...SEM[kind], title: "", bound: id === G, host, members, openDuties: 0, last: { seq: 1, at } });
 // 时间用「刚才」—— rolepage 默认时间范围 2d, 下面另一间 3 天前的 room 只在「全部」下出现。
 const T0 = Date.now() - 60_000;
 const msgs = [
@@ -86,7 +95,7 @@ const ROOM = { ok: true, at: Date.now(), room: ROOMS[0], label: "群G", members:
 // 搜索的服务端口径在 room-view-api.test.ts 验; 这里只验前端: 面板画得出三组、点一条消息能落到那一行。
 const SEARCH = (q) => ({
   ok: true, q,
-  rooms: q.includes("群") ? [{ id: G, kind: "wecom-group", name: "群G", group: true, preview: "bob: 查完了", lastAt: T0 + 4000, members: 3 }] : [],
+  rooms: q.includes("群") ? [{ id: G, ...SEM["wecom-group"], name: "群G", group: true, preview: "bob: 查完了", lastAt: T0 + 4000, members: 3 }] : [],
   members: [],
   msgs: q.includes("配置") ? [{ id: "aa000001.3", room: G, roomName: "群G", roomKind: "wecom-group", group: true, author: who("wizard", A), authorName: "alice", toNames: ["bob"], at: T0 + 3000, snippet: "查一下配置", hits: 1 }] : [],
   msgTotal: q.includes("配置") ? 1 : 0,
