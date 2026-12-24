@@ -188,7 +188,7 @@ if (entry && pathToFileURL(entry).href === import.meta.url) {
     main();
   } catch (e) {
     // eslint-disable-next-line no-console
-    console.error("[wezard] migrate-rooms: " + (e as Error).message);
+    console.error("[agentteam] migrate-rooms: " + (e as Error).message);
     process.exit(1);
   }
 }

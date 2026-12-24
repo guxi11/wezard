@@ -8,6 +8,7 @@
 // 迁进来的两类「还欠着」的行 (未结路由 / queued 事件) 被刻意写成 origin inbound / tool:
 // 它们不是历史, 得开 duty 让人还; 而 origin migrate 的历史行既不开 duty, 也不回镜进企微
 // (mirrors() 的两条排除)。人话那条也不镜像 —— 人当时就在群里看见了自己那句。
+import { isSystemAuthor } from "./brand-ids.js";
 import { createHash } from "node:crypto";
 import type { ChatLine } from "./chat-record.js";
 import type { LegacyRoute } from "./legacy-routes.js";
@@ -199,7 +200,7 @@ const authorOfLine = (
   unknown: Set<string>,
 ): Who => {
   const raw = typeof l.author === "string" ? l.author : "";
-  if (!raw || raw === "wezard" || l.kind === "system") return DAEMON;
+  if (!raw || isSystemAuthor(raw) || l.kind === "system") return DAEMON;
   if (l.kind === "human") return humanWho(raw);
   const uid = uidByName(raw);
   if (uid) return wizardWho(uid);

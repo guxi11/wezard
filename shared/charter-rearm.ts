@@ -25,7 +25,7 @@ export type LineNormalizer = CliBackend["normalizeTranscriptLine"];
  *  rolepage 把它折叠成 `<charter>` 标签。正文里出现闭合标签字面量会截断这些剥离
  *  (懒惰匹配到第一个闭合就停), 顺手转义掉。 */
 export const charterPreamble = (charter: string): string =>
-  `<system-reminder wezard="charter">\n${charter.trim().replace(/<\/(system-reminder|pasted_content)/g, "<\\/$1")}\n</system-reminder>\n`;
+  `<system-reminder agentteam="charter">\n${charter.trim().replace(/<\/(system-reminder|pasted_content)/g, "<\\/$1")}\n</system-reminder>\n`;
 
 /** transcript 里读到的事实: 说过话没有、宪章送到了没有。 */
 export interface CharterFacts {
@@ -36,7 +36,7 @@ export interface CharterFacts {
 }
 
 const hasCharterBlock = (text: string): boolean =>
-  parseReminders(text).some((r) => r.attrs.wezard === "charter");
+  parseReminders(text).some((r) => r.attrs.agentteam === "charter");
 
 /** content 里的正文: 字符串, 或 text/input_text 块。tool_result / tool_use / thinking
  *  不是「说的活」—— 工具输出里出现宪章字面量 (比如读了 charters/<sid>.md) 不算送达。 */

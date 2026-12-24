@@ -26,7 +26,7 @@ interface Account { chatId: string; name: string; state: string; lastInAt: numbe
 
 const list = async (): Promise<void> => {
   const r = await call("GET", "/wx/list") as { enabled?: boolean; max?: number; accounts?: Account[] };
-  if (!r.accounts) return void console.error("daemon 没回账号表 —— `wezard status` 看看它在不在");
+  if (!r.accounts) return void console.error("daemon 没回账号表 —— `agentteam status` 看看它在不在");
   console.log(`微信 ClawBot ${r.accounts.length}/${r.max}${r.enabled ? "" : "  (⚠️ weixin.enabled=false, 通道未开启)"}`);
   r.accounts.forEach((a, i) =>
     console.log(`  ${i + 1}. ${a.name || a.chatId}  ${a.state === "live" ? "🟢" : "🔴 掉线"}  上次说话 ${ago(a.lastInAt)}  额度 ${a.budget}  压着 ${a.held}  发 ${a.sent}/败 ${a.failed}`));
@@ -43,7 +43,7 @@ const bind = async (name: string): Promise<void> => {
     for (;;) {
       const s = await call("GET", "/wx/bind/status?id=cli") as { view?: { status: string; qrUrl: string; message: string; name: string } };
       const v = s.view;
-      if (!v) return void console.error("❌ 绑定会话丢了 (daemon 重启?), 重新 `wezard wx bind`");
+      if (!v) return void console.error("❌ 绑定会话丢了 (daemon 重启?), 重新 `agentteam wx bind`");
       if (v.qrUrl && v.qrUrl !== shownQr) {
         shownQr = v.qrUrl;
         console.log(await QRCode.toString(v.qrUrl, { type: "terminal", small: true }));
@@ -68,12 +68,12 @@ const bind = async (name: string): Promise<void> => {
 };
 
 const unbind = async (arg: string): Promise<void> => {
-  if (!arg) return void console.error("用法: wezard wx unbind <序号|群名>");
+  if (!arg) return void console.error("用法: agentteam wx unbind <序号|群名>");
   const r = await call("POST", "/wx/unbind", { chat: arg });
   console.log(r.ok ? "🗑️ 已解绑 (群聊、wizard 与记录保留)" : `❌ ${String(r.reason)}`);
 };
 
 const [verb = "list", ...rest] = process.argv.slice(2);
 const arg = rest.join(" ").trim();
-const run = verb === "bind" ? bind(arg) : verb === "unbind" ? unbind(arg) : verb === "list" ? list() : Promise.resolve(void console.log("用法: wezard wx [list | bind [群名] | unbind <序号|群名>]"));
+const run = verb === "bind" ? bind(arg) : verb === "unbind" ? unbind(arg) : verb === "list" ? list() : Promise.resolve(void console.log("用法: agentteam wx [list | bind [群名] | unbind <序号|群名>]"));
 run.catch((e: Error) => { console.error(`❌ ${e.message}`); process.exit(1); });

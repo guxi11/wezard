@@ -50,7 +50,7 @@ const CALL = /(?<![.\w$])([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\(/g;
 /** REPL 里 Bash 的 command 字面量; 变量拼的认不出 → 保守按 look 计 (口径见 repl-script.ts)。 */
 /** 名字级判级; 不认识的调用不是工具, 返回 undefined 不参与判级。 */
 const nameKind = (name: string): Kind | undefined =>
-  REPL_META.has(name) || FREE.has(name) || /wezard/i.test(name) ? "free"
+  REPL_META.has(name) || FREE.has(name) || /wezard|agentteam/i.test(name) ? "free"
   : HANDS.has(name) ? "hands"
   : undefined;
 const replKind = (code: string): Kind => {
@@ -73,7 +73,7 @@ const kindOf = (toolName: string, toolInput: unknown): Kind => {
     const code = (toolInput as { code?: unknown } | null)?.code;
     return typeof code === "string" ? replKind(code) : "look";
   }
-  if (FREE.has(toolName) || /wezard/i.test(toolName)) return "free";
+  if (FREE.has(toolName) || /wezard|agentteam/i.test(toolName)) return "free";
   if (HANDS.has(toolName)) return "hands";
   const cmd = (toolInput as { command?: unknown } | null)?.command;
   if (toolName !== "Bash" || typeof cmd !== "string") return "look";

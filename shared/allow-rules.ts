@@ -27,19 +27,20 @@ export const NEVER_RULE_ALLOW = new Set(["AskUserQuestion", "ExitPlanMode", "Ent
 // REPL 只是传输层, 档位跟着内层操作走。下钻只认 toolName === "REPL" + code 字符串:
 // 放行方向的过宽匹配是不安全的 (别的工具恰好有 code 入参会被误放行), 不像
 // danger 侧的宽匹配 (多一张卡) 是安全方向。
+import { isOurMcpTool } from "./brand-ids.js";
 import { replBashCallCount, replBashCommands, replToolNames } from "./repl-script.js";
 
-// wezard 自家 MCP server 的内置豁免。wizard 经 mcp wezard 发的都是对守护进程的回环
+// agentteam (旧名 wezard) 自家 MCP server 的内置豁免。wizard 经 mcp agentteam 发的都是对守护进程的回环
 // 指令 (chat_ask / room_read / spawn_wizard …), 没有执行面 —— 每条都发审批卡是纯噪
 // 声 (实战: 「审核 mcp_wezard.delegate 未在白名单」)。默认 allowRules 会被用户一写
 // 整份覆盖, 光靠默认项会丢, 所以豁免内置在判定层短路, 不依赖任何规则。
-// 两种命名形态都认: Claude 式 mcp__wezard__tool 与 CodeBuddy 式 mcp_wezard.tool;
-// 但只豁免 wezard 这一个 server —— mcp__wezard2__x / mcp_wezard_extra.y 不沾光。
+// 两种命名形态 × 两个 server 名都认 (旧 pane 在 respawn 前仍是 wezard): Claude 式 mcp__agentteam__tool /
+// mcp__wezard__tool 与 CodeBuddy 式 mcp_agentteam.tool / mcp_wezard.tool;
+// 但只豁免这两个 server —— mcp__agentteam2__x / mcp_wezard_extra.y 不沾光 (见 shared/brand-ids.ts)。
 // 层级与 allowRules 同层: deny / ask / 危险名单 / 自改配置守卫都排在它之上 (见
 // approval.ts 的判定顺序), 用户显式写的 deny/ask 对 wezard 工具照常优先。
-export const WEZARD_MCP_BUILTIN = "builtin:mcp__wezard";
-export const isWezardMcpTool = (name: string): boolean =>
-  name.startsWith("mcp__wezard__") || /^mcp_wezard\.[A-Za-z0-9_]/.test(name);
+export const WEZARD_MCP_BUILTIN = "builtin:mcp__agentteam";
+export const isWezardMcpTool = isOurMcpTool;
 
 const replCodeOf = (toolInput: unknown): unknown =>
   toolInput && typeof toolInput === "object"

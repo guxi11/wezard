@@ -26,10 +26,10 @@ const stateDir = (): string => {
 };
 
 const stampLine = (stamp: SkillStamp | undefined): string =>
-  stamp?.pinned ? "pinned (wezard 不管它)"
+  stamp?.pinned ? "pinned (agentteam 不管它)"
   : stamp?.removed ? "已移除 (不会被自动装回)"
-  : stamp ? "wezard 管理, 上次物化于 " + stamp.version
-  : "无 stamp (不是 wezard 装的: 内容不同则永不覆盖)";
+  : stamp ? "agentteam 管理, 上次物化于 " + stamp.version
+  : "无 stamp (不是 agentteam 装的: 内容不同则永不覆盖)";
 
 const diffCount = (installed: Array<{ rel: string; sha: string }>, bundled: Array<{ rel: string; sha: string }>): number => {
   const want = new Map(bundled.map((f) => [f.rel, f.sha]));
@@ -56,7 +56,7 @@ const list = (dir: string): void => {
     console.log("    落地 " + installed.length + " 文件" + (diff ? c.yellow(" · " + diff + " 个与包内不同 (会保留)") : c.dim(" · 与包内一致")));
     console.log("    " + c.dim(stampLine(stamps[name])));
   }
-  console.log(c.dim("\n  wezard skills install [名字] [--force]  ·  remove  ·  pin / unpin  ·  update (二期)"));
+  console.log(c.dim("\n  agentteam skills install [名字] [--force]  ·  remove  ·  pin / unpin  ·  update (二期)"));
 };
 
 const main = (): void => {
@@ -80,14 +80,14 @@ const main = (): void => {
         const r = materializeSkill(dir, n, { force, revive: !force });
         console.log(c.green("  ✓ " + n + ": " + r.mode + " (" + r.wrote + " 文件)") +
           (r.skipped.length ? c.dim("  保留你改过的: " + r.skipped.join(", ")) : ""));
-        if (r.mode === "foreign") console.log(c.yellow("    这个目录不是 wezard 装的且内容不同, 未覆盖; 要覆盖加 --force"));
+        if (r.mode === "foreign") console.log(c.yellow("    这个目录不是 agentteam 装的且内容不同, 未覆盖; 要覆盖加 --force"));
       }
       return;
     }
     case "remove": {
       for (const n of targets) {
         removeSkill(dir, n);
-        console.log(c.green("  ✓ 已移除 " + n) + c.dim("  (之后不会再自动装回; 想装回用 wezard skills install)"));
+        console.log(c.green("  ✓ 已移除 " + n) + c.dim("  (之后不会再自动装回; 想装回用 agentteam skills install)"));
       }
       return;
     }
@@ -95,22 +95,22 @@ const main = (): void => {
     case "unpin": {
       for (const n of targets) {
         pinSkill(dir, n, cmd === "pin");
-        console.log(c.green("  ✓ " + n + ": " + (cmd === "pin" ? "pinned, wezard 不再改它" : "unpinned, 回到 wezard 管理")));
+        console.log(c.green("  ✓ " + n + ": " + (cmd === "pin" ? "pinned, agentteam 不再改它" : "unpinned, 回到 agentteam 管理")));
       }
       return;
     }
     case "update":
-      console.log(c.yellow("  update 从 GitHub 拉最新版是二期, 本期跟 wezard 发版走: 升级 wezard 后第一次 spawn 自动合并。"));
-      console.log(c.dim("  想立刻拿包内这版: wezard skills install --force"));
+      console.log(c.yellow("  update 从 GitHub 拉最新版是二期, 本期跟 agentteam 发版走: 升级 agentteam 后第一次 spawn 自动合并。"));
+      console.log(c.dim("  想立刻拿包内这版: agentteam skills install --force"));
       return;
     default:
-      console.error("用法: wezard skills [list|install|remove|pin|unpin|update] [名字] [--force]");
+      console.error("用法: agentteam skills [list|install|remove|pin|unpin|update] [名字] [--force]");
       process.exit(1);
   }
 };
 
 try { main(); }
 catch (e) {
-  console.error(c.red("[wezard-skills] " + (e as Error).message));
+  console.error(c.red("[agentteam-skills] " + (e as Error).message));
   process.exit(1);
 }

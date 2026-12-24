@@ -298,7 +298,7 @@ const ICON: Record<ItemStatus, string> = {
 
 export const renderSyncReport = (r: SyncReport): string => {
   if (r.roots.length < 2) {
-    return `[wezard] /cfgsync: 本项目只发现 ${r.roots.length} 个 CLI 配置树 (${r.roots.join(", ") || "无"}),无需同步。`;
+    return `[agentteam] /cfgsync: 本项目只发现 ${r.roots.length} 个 CLI 配置树 (${r.roots.join(", ") || "无"}),无需同步。`;
   }
   const changed = r.items.filter((i) => i.status !== "same" && i.status !== "skip");
   const head = `📐 项目配置同步 \`${r.cwd}\`\nCLI: ${r.roots.join(" ⇄ ")}`;

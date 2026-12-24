@@ -49,7 +49,7 @@ const ago = (t?: number): string => {
 
 export const renderAccounts = (cfg: Config, xs: readonly WxAccount[]): string =>
   xs.length === 0
-    ? "[wezard] 还没有绑定微信。"
+    ? "[agentteam] 还没有绑定微信。"
     : [
       `*微信 ClawBot* (${xs.length}/${cfg.weixin.maxAccounts}${cfg.weixin.enabled ? "" : " · ⚠️ 通道未开启"})`,
       ...xs.map((a, i) => {
@@ -173,24 +173,24 @@ export const makeWxCommands = (d: CmdDeps) => async (ctx: WxCmdCtx, cmd: WxComma
   const { cfg, wx } = d;
   if (!isWxAdmin(cfg, ctx.sender)) {
     d.log.info({ sender: ctx.sender, chat: ctx.chat, admins: wxAdmins(cfg) }, "/wx rejected: not an admin");
-    return ctx.reply(`[wezard] \`/wx\` 只有审批人能用 (approval.approvers; 空则 defaultChat 与 allowFrom 里的人), 你是 \`${ctx.sender}\``);
+    return ctx.reply(`[agentteam] \`/wx\` 只有审批人能用 (approval.approvers; 空则 defaultChat 与 allowFrom 里的人), 你是 \`${ctx.sender}\``);
   }
   if (cmd.verb === "help") return ctx.reply(HELP);
   if (cmd.verb === "list") return ctx.reply(renderAccounts(cfg, wx.list()));
   if (cmd.verb === "bind") {
-    if (!cfg.weixin.enabled) return ctx.reply("[wezard] 微信通道未开启: 先 `config_set weixin.enabled=true` (放权项, 会推卡确认), reload 后再 `/wx bind`");
+    if (!cfg.weixin.enabled) return ctx.reply("[agentteam] 微信通道未开启: 先 `config_set weixin.enabled=true` (放权项, 会推卡确认), reload 后再 `/wx bind`");
     const r = wx.startBind(ctx.sender, cmd.name, wecomBindSink(d, ctx.chat), ctx.chat);
-    return r.ok ? undefined : ctx.reply(`[wezard] ${r.reason}`);
+    return r.ok ? undefined : ctx.reply(`[agentteam] ${r.reason}`);
   }
   if (cmd.verb === "code") {
     const r = wx.submitCode(ctx.sender, cmd.code);
-    return ctx.reply(r.ok ? "🔢 配对码已提交, 校验中…" : `[wezard] ${r.reason}`);
+    return ctx.reply(r.ok ? "🔢 配对码已提交, 校验中…" : `[agentteam] ${r.reason}`);
   }
   const a = pickAccount(cfg, wx.list(), cmd.arg);
-  if (!a) return ctx.reply(`[wezard] 认不出要解绑哪个: \`${cmd.arg || "(空)"}\`\n\n${renderAccounts(cfg, wx.list())}`);
+  if (!a) return ctx.reply(`[agentteam] 认不出要解绑哪个: \`${cmd.arg || "(空)"}\`\n\n${renderAccounts(cfg, wx.list())}`);
   const r = wx.unbind(a.chatId);
   if (r.ok) revokeAllow(cfg, d.sourcePath, a.chatId);
-  return ctx.reply(r.ok ? `🗑️ 已解绑 \`${chatNameOf(cfg, `chat:${a.chatId}`) || a.chatId}\` (群聊、wizard 与记录保留; 微信客户端里那个对话可能还在, 但已无人应答)` : `[wezard] ${r.reason}`);
+  return ctx.reply(r.ok ? `🗑️ 已解绑 \`${chatNameOf(cfg, `chat:${a.chatId}`) || a.chatId}\` (群聊、wizard 与记录保留; 微信客户端里那个对话可能还在, 但已无人应答)` : `[agentteam] ${r.reason}`);
 };
 
 // inbound 的 gate 只认这一个钩子, 不改 installInboundRouter 的签名。

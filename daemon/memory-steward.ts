@@ -64,7 +64,7 @@ const pairLines = (root: string, refsOf?: RefsOf) => (f: string): string[] => {
 };
 
 export const stewardPrompt = (root: string, files: readonly string[], refsOf?: RefsOf): string => [
-  "整理 wezard 的共享记忆。下面每一行是一对 收件箱 → 记忆 md; 收件箱一行一条别的 wizard 提交的提议 (json: at 时刻, by 提议者, note 要记住的一句, forget 要删掉的那条里的一个子串):",
+  "整理 agentteam 的共享记忆。下面每一行是一对 收件箱 → 记忆 md; 收件箱一行一条别的 wizard 提交的提议 (json: at 时刻, by 提议者, note 要记住的一句, forget 要删掉的那条里的一个子串):",
   ...files.flatMap(pairLines(root, refsOf)),
   "",
   "md 不存在就新建。对每一对:",

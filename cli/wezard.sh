@@ -21,9 +21,9 @@ migrate_home() {
   [[ -n "${AGENTTEAM_HOME:-}${WEZARD_HOME:-}" ]] && return 0
   local old="$HOME_DIR/.wezard" new="$HOME_DIR/.agentteam"
   [[ -d "$old" && ! -L "$old" && ! -e "$new" && ! -L "$new" ]] || return 0
-  if ! mv "$old" "$new" 2>/dev/null; then echo "[wezard] migrate ~/.wezard → ~/.agentteam failed — keeping ~/.wezard" >&2; return 0; fi
-  if ln -s "$new" "$old" 2>/dev/null; then echo "[wezard] state dir migrated: ~/.wezard → ~/.agentteam (~/.wezard kept as a symlink)" >&2
-  else mv "$new" "$old" 2>/dev/null; echo "[wezard] migrate: symlink failed, rolled back — keeping ~/.wezard" >&2; fi
+  if ! mv "$old" "$new" 2>/dev/null; then echo "[agentteam] migrate ~/.wezard → ~/.agentteam failed — keeping ~/.wezard" >&2; return 0; fi
+  if ln -s "$new" "$old" 2>/dev/null; then echo "[agentteam] state dir migrated: ~/.wezard → ~/.agentteam (~/.wezard kept as a symlink)" >&2
+  else mv "$new" "$old" 2>/dev/null; echo "[agentteam] migrate: symlink failed, rolled back — keeping ~/.wezard" >&2; fi
   return 0
 }
 migrate_home
@@ -137,10 +137,10 @@ exec_node() {
   local script="$REPO_ROOT/$rel"
   if [[ ! -f "$script" ]]; then
     if [[ -f "$REPO_ROOT/tsconfig.json" ]]; then
-      echo "[wezard] building..."
+      echo "[agentteam] building..."
       (cd "$REPO_ROOT" && npm install --silent && npx tsc -p tsconfig.json) || { echo "build failed"; exit 1; }
     else
-      echo "[wezard] missing $script — try 'npm install -g wezard' to reinstall" >&2
+      echo "[agentteam] missing $script — try 'npm install -g wezard' to reinstall" >&2
       exit 1
     fi
   fi
@@ -177,7 +177,7 @@ wait_down() { local end=$((SECONDS + 30)); while (( SECONDS < end )); do probe |
 PIDFILE="$AT_HOME/daemon.pid"
 DAEMON_ENTRY="$REPO_ROOT/dist/daemon/index.js"
 nohup_start() {
-  [[ -f "$DAEMON_ENTRY" ]] || { echo "[wezard] missing $DAEMON_ENTRY — run 'npm run build'" >&2; return 1; }
+  [[ -f "$DAEMON_ENTRY" ]] || { echo "[agentteam] missing $DAEMON_ENTRY — run 'npm run build'" >&2; return 1; }
   mkdir -p "$AT_HOME"
   # Unlike systemd, nohup hands the daemon the caller's env — and `reload` is
   # routinely run from inside a wizard's own tmux pane. A daemon carrying
@@ -196,7 +196,7 @@ nohup_stop() {
     kill "$pid" 2>/dev/null || true
     local end=$((SECONDS + 15))
     while (( SECONDS < end )) && kill -0 "$pid" 2>/dev/null; do sleep 0.3; done
-    kill -0 "$pid" 2>/dev/null && echo "[wezard] daemon pid $pid still alive after SIGTERM — not force-killing; pidfile kept" >&2 && return 0
+    kill -0 "$pid" 2>/dev/null && echo "[agentteam] daemon pid $pid still alive after SIGTERM — not force-killing; pidfile kept" >&2 && return 0
   fi
   rm -f "$PIDFILE"
 }
@@ -218,9 +218,9 @@ ensure_up() {
       # detached node process. reload/restart already ran graceful_stop, but a
       # stale nohup pid may still be around — clear it before relaunching.
       if have_systemd_user; then
-        systemctl --user restart "$UNIT" 2>/dev/null || { echo "[wezard] systemctl --user restart failed" >&2; return 1; }
+        systemctl --user restart "$UNIT" 2>/dev/null || { echo "[agentteam] systemctl --user restart failed" >&2; return 1; }
       else
-        echo "[wezard] no systemd user session (container?) — starting daemon via nohup" >&2
+        echo "[agentteam] no systemd user session (container?) — starting daemon via nohup" >&2
         nohup_stop
         nohup_start || return 1
       fi ;;
@@ -327,7 +327,7 @@ case "$cmd" in
     # 仍活着, 光看 /status 通会把没重启当成 reloaded。
     old_pid="$(daemon_pid)"
     if [[ -S "$SOCK" ]] && ! http_post /shutdown >/dev/null 2>&1; then
-      echo "[wezard] /shutdown failed (timeout? daemon event loop may be blocked) — falling back to the service manager restart" >&2
+      echo "[agentteam] /shutdown failed (timeout? daemon event loop may be blocked) — falling back to the service manager restart" >&2
     fi
     wait_down >/dev/null 2>&1 || true
     ensure_up >/dev/null 2>&1 || true
@@ -405,8 +405,8 @@ case "$cmd" in
       log_path="$AT_HOME/daemon.stderr.log"
     fi
     if [[ ! -f "$log_path" ]]; then
-      echo "[wezard] daemon has never started — no log file at $log_path" >&2
-      echo "[wezard] start it with 'wezard start' (or 'wezard reload')" >&2
+      echo "[agentteam] daemon has never started — no log file at $log_path" >&2
+      echo "[agentteam] start it with 'wezard start' (or 'wezard reload')" >&2
       exit 1
     fi
     # -F (按名字跟): daemon.log 超过 daemon.logMaxMb 会轮转, -f 会一直盯着已被改名的旧文件。
@@ -417,9 +417,9 @@ case "$cmd" in
     # npm i -g REPLACES the package tree this script may currently be running
     # from (plugin cache copy / dev checkout), so: install first, then re-exec
     # the FRESH npm copy (__update-finish) for every post-install step.
-    command -v npm >/dev/null 2>&1 || { echo "[wezard] npm not on PATH" >&2; exit 1; }
+    command -v npm >/dev/null 2>&1 || { echo "[agentteam] npm not on PATH" >&2; exit 1; }
     LATEST="$(npm view wezard version 2>/dev/null || true)"
-    [[ -n "$LATEST" ]] || { echo "[wezard] cannot resolve npm latest ('npm view wezard version' failed)" >&2; exit 1; }
+    [[ -n "$LATEST" ]] || { echo "[agentteam] cannot resolve npm latest ('npm view wezard version' failed)" >&2; exit 1; }
     NPM_WEZARD="$(npm root -g 2>/dev/null)/wezard"
     # Judge "already latest" by the GLOBAL copy — the thing being updated. The
     # invoking copy may be a dev checkout ahead of npm; its version says
@@ -427,7 +427,7 @@ case "$cmd" in
     GLOBAL_VER="none"
     [[ -f "$NPM_WEZARD/package.json" ]] && GLOBAL_VER="$(pkg_version "$NPM_WEZARD")"
     if [[ "$GLOBAL_VER" == "$LATEST" ]]; then
-      echo "[wezard] already latest ($LATEST)"
+      echo "[agentteam] already latest ($LATEST)"
       exit 0
     fi
     # Install the version we just RESOLVED, online — never the bare `latest`
@@ -436,15 +436,15 @@ case "$cmd" in
     # for 5 minutes: right after a release the install could still resolve the
     # previous version's tag entry and die on a tarball 404 for a version
     # nobody asked for, while the line above happily printed the new one.
-    echo "[wezard] global $GLOBAL_VER → $LATEST: npm i -g wezard@$LATEST ..."
+    echo "[agentteam] global $GLOBAL_VER → $LATEST: npm i -g wezard@$LATEST ..."
     npm i -g "wezard@$LATEST" --prefer-online --no-audit --no-fund \
-      || { echo "[wezard] npm install failed ($LATEST) — if it was just published the registry may still be propagating, rerun 'wezard update'" >&2; exit 1; }
+      || { echo "[agentteam] npm install failed ($LATEST) — if it was just published the registry may still be propagating, rerun 'wezard update'" >&2; exit 1; }
     [[ -f "$NPM_WEZARD/cli/wezard.sh" ]] \
-      || { echo "[wezard] $NPM_WEZARD/cli/wezard.sh missing after install" >&2; exit 1; }
+      || { echo "[agentteam] $NPM_WEZARD/cli/wezard.sh missing after install" >&2; exit 1; }
     # postinstall (run by npm above) refreshed the Claude plugin marketplace
     # copy — hook/MCP/commands in ~/.claude/plugins are already on the new tag.
     grep -qE '^[[:space:]]*__update-finish\)' "$NPM_WEZARD/cli/wezard.sh" \
-      || { echo "[wezard] installed copy missing __update-finish" >&2; exit 1; }
+      || { echo "[agentteam] installed copy missing __update-finish" >&2; exit 1; }
     exec bash "$NPM_WEZARD/cli/wezard.sh" __update-finish "$GLOBAL_VER"
     ;;
   __update-finish)
@@ -452,7 +452,7 @@ case "$cmd" in
     # copy, so REPO_ROOT is the new-code npm global dir.
     OLD_VER="${1:-none}"
     NEW_VER="$(pkg_version)"
-    echo "[wezard] installed $OLD_VER → $NEW_VER (npm global: $REPO_ROOT)"
+    echo "[agentteam] installed $OLD_VER → $NEW_VER (npm global: $REPO_ROOT)"
 
     # Where launchd/systemd actually runs the daemon from. Three cases:
     #   missing      → daemon never installed here
@@ -479,27 +479,27 @@ case "$cmd" in
 
     HOME_NOW="$(daemon_home)"
     if [[ -z "$HOME_NOW" ]]; then
-      echo "[wezard] daemon not installed — skipping daemon restart ('wezard init' to install)"
+      echo "[agentteam] daemon not installed — skipping daemon restart ('wezard init' to install)"
     elif is_dev_checkout "$HOME_NOW"; then
-      echo "[wezard] daemon runs from source ($HOME_NOW) — npm update doesn't touch it; reloading as-is"
+      echo "[agentteam] daemon runs from source ($HOME_NOW) — npm update doesn't touch it; reloading as-is"
       old_pid="$(daemon_pid)"
       graceful_stop >/dev/null 2>&1 || true
       ensure_up >/dev/null 2>&1 || true
-      verify_new_pid reloaded "$old_pid" || { echo "[wezard] daemon reload failed — 'wezard logs'" >&2; exit 1; }
-      echo "[wezard] dev install detected — skipped sync (targets stay pointed at $HOME_NOW)"
-      echo "[wezard] update done."
+      verify_new_pid reloaded "$old_pid" || { echo "[agentteam] daemon reload failed — 'wezard logs'" >&2; exit 1; }
+      echo "[agentteam] dev install detected — skipped sync (targets stay pointed at $HOME_NOW)"
+      echo "[agentteam] update done."
       exit 0
     else
       [[ "$HOME_NOW" != "$REPO_ROOT" ]] \
-        && echo "[wezard] daemon points at a stale install ($HOME_NOW) — repointing via install.sh"
+        && echo "[agentteam] daemon points at a stale install ($HOME_NOW) — repointing via install.sh"
       # NEVER bootout a live daemon: its SIGTERM handler awaits http.close(),
       # which blocks forever on a hung long-poll and wedges launchctl. Die via
       # HTTP first so install.sh's bootout finds a corpse, instant and clean.
       old_pid="$(daemon_pid)"
       graceful_stop >/dev/null 2>&1 || true
-      bash "$REPO_ROOT/scripts/install.sh" daemon || { echo "[wezard] install.sh daemon failed" >&2; exit 1; }
-      svr_registered && { bash "$REPO_ROOT/scripts/install.sh" svr || echo "[wezard] install.sh svr failed" >&2; }
-      verify_new_pid "updated to $NEW_VER" "$old_pid" || echo "[wezard] daemon not replaced — update finished but the old process may still be running" >&2
+      bash "$REPO_ROOT/scripts/install.sh" daemon || { echo "[agentteam] install.sh daemon failed" >&2; exit 1; }
+      svr_registered && { bash "$REPO_ROOT/scripts/install.sh" svr || echo "[agentteam] install.sh svr failed" >&2; }
+      verify_new_pid "updated to $NEW_VER" "$old_pid" || echo "[agentteam] daemon not replaced — update finished but the old process may still be running" >&2
     fi
 
     # Refresh hook/MCP/env entries in sync.targets. The codebuddy hook is an
@@ -507,9 +507,9 @@ case "$cmd" in
     # moved; idempotent no-op otherwise.
     if [[ -f "$REPO_ROOT/dist/cli/sync.js" ]]; then
       "$(command -v node)" "$REPO_ROOT/dist/cli/sync.js" \
-        || echo "[wezard] sync failed — run 'wezard sync' manually" >&2
+        || echo "[agentteam] sync failed — run 'wezard sync' manually" >&2
     fi
-    echo "[wezard] update done. Hook code refreshes per tool call; restart running sessions to pick up the new MCP server & commands."
+    echo "[agentteam] update done. Hook code refreshes per tool call; restart running sessions to pick up the new MCP server & commands."
     ;;
   uninstall)
     # Order matters: stop the daemon FIRST so it can't rewrite settings/lock
@@ -529,14 +529,14 @@ case "$cmd" in
       if [[ -n "$AT_HOME" && "$AT_HOME" != "/" && "$AT_HOME" != "$HOME_DIR" ]]; then
         rm -rf "$AT_HOME"
         [[ -L "$HOME_DIR/.wezard" ]] && rm -f "$HOME_DIR/.wezard"
-        echo "[wezard] state purged ($AT_HOME removed)"
+        echo "[agentteam] state purged ($AT_HOME removed)"
       else
-        echo "[wezard] refusing to purge suspicious state dir '$AT_HOME'" >&2
+        echo "[agentteam] refusing to purge suspicious state dir '$AT_HOME'" >&2
       fi
     else
-      echo "[wezard] cleaned. state kept at $AT_HOME — remove with 'wezard uninstall --purge' or 'rm -rf $AT_HOME'"
+      echo "[agentteam] cleaned. state kept at $AT_HOME — remove with 'wezard uninstall --purge' or 'rm -rf $AT_HOME'"
     fi
-    echo "[wezard] safe to 'npm uninstall -g wezard' now"
+    echo "[agentteam] safe to 'npm uninstall -g wezard' now"
     ;;
   mirror-status)
     http_get /mirror/status | jq . 2>/dev/null || http_get /mirror/status

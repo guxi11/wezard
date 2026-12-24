@@ -550,7 +550,7 @@ await runTransportContract("wecom", makeRig);
   A.click(`CONFIRM|${id}|yes`, id); await cf.decided; await wait(() => A.client.updates.length > 0);
   same({ ...cfBase, buttons: [bt(`confirm_noop:${id}`, "✅ 已确认写入", true)] }, A.client.updates.at(-1)!.card, "确认卡终态");
   A.click(`CONFIRM|${id}|yes`, id); await wait(() => A.client.updates.length > 1);
-  same({ id, from: { label: "🧙 .wezard", tone: "normal" }, title: "⚙️ 确认卡", quote: { text: "" }, buttons: [bt(`confirm_noop:${id}`, "⌛ 已失效", true)] }, A.client.updates.at(-1)!.card, "确认卡已失效 (空 quote 区照发)");
+  same({ id, from: { label: "🧙 .agentteam", tone: "normal" }, title: "⚙️ 确认卡", quote: { text: "" }, buttons: [bt(`confirm_noop:${id}`, "⌛ 已失效", true)] }, A.client.updates.at(-1)!.card, "确认卡已失效 (空 quote 区照发)");
   A.reset();
   await A.close();
 

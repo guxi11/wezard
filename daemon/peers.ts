@@ -636,7 +636,7 @@ export { parseEnvelope, type Envelope };
 /** 人对管家说的那一轮挂一行「自己答还是派出去」: 宪章里的检查项离这句话太远, sonnet 档的管家一接到活
  *  就忘。只挂人的话 —— 回执、同伴、定时那几轮不是新来的活; 一行就够, 细则在宪章。 */
 export const renderStewardHint = (): string =>
-  renderReminder({ wezard: "hint" }, [
+  renderReminder({ agentteam: "hint" }, [
     "管家自查: 闲聊/已知的自己答; 要看代码才答得了的先 delegate 派出去。",
   ]);
 
@@ -1034,7 +1034,7 @@ export const peerMentionPart = (mentions: readonly PeerMention[], cwd = ""): Par
   const row = (m: PeerMention): string =>
     `- ${m.tag}${m.job ? ` job="${clipLine(m.job, 80).replace(/"/g, "'")}"` : ""}${m.foreign ? ` chat=${m.chat || "(other)"}` : ""}${m.cwd && m.cwd !== cwd ? ` cwd=${tildePath(m.cwd)}` : ""}`;
   return {
-    text: renderReminder({ wezard: "mention" }, [
+    text: renderReminder({ agentteam: "mention" }, [
       ...(rule
         ? ["名字 tokens above are live wizards, not literal text. To involve / check / relay to one: chat_ask (it answers by chat_reply) · peek_peer — never answer for it; wizard_roster for all. A passing mention needs no tool."]
         : []),

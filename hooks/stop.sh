@@ -11,7 +11,9 @@ PAYLOAD=$(cat) || pass
 # 归属闸门同 pre-tool-use.sh: 只管 wezard 自己 spawn 的会话。
 if [[ "${AGENTTEAM_MANAGED:-${WEZARD_MANAGED:-}}" != "1" ]]; then
   [[ -n "${TMUX_PANE:-}" ]] && command -v tmux >/dev/null 2>&1 || pass
-  [[ "$(tmux show-options -pqv -t "$TMUX_PANE" @wezard_managed 2>/dev/null || true)" == "1" ]] || pass
+  # 新旧 pane 标记任一为 1 即算 (daemon 两个都写)。
+  [[ "$(tmux show-options -pqv -t "$TMUX_PANE" @agentteam_managed 2>/dev/null || true)" == "1" \
+     || "$(tmux show-options -pqv -t "$TMUX_PANE" @wezard_managed 2>/dev/null || true)" == "1" ]] || pass
 fi
 command -v jq >/dev/null 2>&1 || pass
 command -v curl >/dev/null 2>&1 || pass

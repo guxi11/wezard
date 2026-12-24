@@ -152,7 +152,7 @@ const heldBy = (s: ReturnType<typeof room>, w: Who) => dutiesHeldBy(s, w);
 {
   const s = room("chat:wrG", [A, B, T1]);
   const m1 = say(s, { author: B, kind: "say", text: "要看哪个分支? 我这边有 main 和 v3" });
-  const m2 = say(s, { author: A, kind: "say", text: "[wezard] 已重启完成" });
+  const m2 = say(s, { author: A, kind: "say", text: "[agentteam] 已重启完成" });
   assert.deepEqual(quotedRowIds(s, "要看哪个分支？ 我这边有 main 和 v3", T1), [m1.id], "标点 / 空白 / 全半角差异不影响");
   assert.deepEqual(quotedRowIds(s, "已重启完成", T1), [m2.id]);
   assert.deepEqual(quotedRowIds(s, "没说过的话", T1), []);
@@ -179,7 +179,7 @@ const heldBy = (s: ReturnType<typeof room>, w: Who) => dutiesHeldBy(s, w);
 // ⑦c 第二层防护: 被引作者身份已收掉 → 不当收话人 (没有 session, 落进去就是黑洞), 人话回落 host
 {
   const s = room("chat:wrG", [A, B, T1]);
-  const row = say(s, { author: B, kind: "say", text: "[wezard] QUIET" });
+  const row = say(s, { author: B, kind: "say", text: "[agentteam] QUIET" });
   const dead = (u: string): boolean => u !== B.id;
   const line = say(s, { author: T1, kind: "say", origin: "inbound", re: [row.id], text: "接着说" }, { isWizardLive: dead });
   assert.equal(line.to, undefined, "死 wizard 不进 to");

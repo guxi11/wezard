@@ -147,7 +147,7 @@ export interface HttpServer {
 const VIEW_ROUTES: ReadonlySet<string> = new Set([...CHAT_ROUTE_KEYS, "GET /detail", "GET /healthz"]);
 
 const movedReason = (sock: string): string =>
-  `wezard 控制面已迁到 unix socket (${sock}); 这个会话起于旧版, 需要重开 (daemon 会在它空闲时自动回收, 下一句话 --resume 重起)`;
+  `agentteam 控制面已迁到 unix socket (${sock}); 这个会话起于旧版, 需要重开 (daemon 会在它空闲时自动回收, 下一句话 --resume 重起)`;
 
 /** JSON-RPC 版的同一句话: 旧 http MCP 客户端按 id 收到明确原因, 而不是静默超时 (通知没有 id → 202 空体)。 */
 const rpcMoved = (body: unknown, sock: string): unknown => {

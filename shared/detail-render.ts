@@ -19,6 +19,7 @@ import type {
 } from "./detail-store.js";
 import { truncate, clipLine } from "./std.js";
 import { parseReminders, reminderLabel, stripReminders, type Reminder } from "./reminder.js";
+import { stripMcpPrefix } from "./brand-ids.js";
 import { stripSigil } from "./session-label.js";
 import { HINT_TOOL, objectOf, toolReplies, execHintCalls, callsInExec } from "./tool-hints.js";
 
@@ -830,13 +831,13 @@ export const hintsOf = (use: ToolUse, result: ToolResult | undefined): Hint[] =>
   });
 };
 
-/** 外壳里调的 wezard 工具 (去掉 mcp__wezard__ 前缀); 不是外壳 = []。 */
+/** 外壳里调的 wezard 工具 (去掉 mcp__agentteam__ / 旧 mcp__wezard__ 前缀); 不是外壳 = []。 */
 const wrappedCalls = (use: ToolUse): string[] => {
   const wrap = objOf(use.toolInput);
-  if (use.toolName === "DeferExecuteTool") return [str(wrap.toolName)].filter((n): n is string => !!n).map((n) => n.replace(/^mcp__wezard__/, ""));
+  if (use.toolName === "DeferExecuteTool") return [str(wrap.toolName)].filter((n): n is string => !!n).map((n) => stripMcpPrefix(n));
   if (!/^(?:functions[._])?(?:exec|REPL)$/.test(use.toolName)) return [];
   const source = typeof use.toolInput === "string" ? use.toolInput : wrap.code;
-  return typeof source === "string" ? callsInExec(source).map((c) => c.toolName.replace(/^mcp__wezard__/, "")) : [];
+  return typeof source === "string" ? callsInExec(source).map((c) => stripMcpPrefix(c.toolName)) : [];
 };
 
 /** 箭头的颜色: 这件活此刻的回执状态。 */
@@ -917,7 +918,7 @@ const renderHandoff = (h: Handoff, key: string, deco?: HandoffDeco): string => {
   const tags = [
     h.decision ? hoTag("pri", h.decision.kind === "existing" ? "选中" : "新生", h.decision.why) : "",
     h.handed ? hoTag("xfer", "整件交出", "尾调用: 这一笔交给它, 结论直接回你的上游, 不回你") : "",
-    pub ? hoTag("pub", "进群", "落在绑定的企微群 / 单聊里: 人看得见, 交代也进群") : "",
+    pub ? hoTag("pub", "进群", "落在绑定的群 / 单聊里 (IM 传输): 人看得见, 交代也进群") : "",
     h.busy === true ? hoTag("pri", pt, `${tip} —— 投的时候它正忙`) : "",
     h.kind === "ask" ? hoTag("kind", "只问", "只问一句") : h.kind === "fyi" ? hoTag("kind", "知会", "只是知会, 不要回话") : "",
   ].join("");

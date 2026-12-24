@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -82,13 +82,24 @@ try {
     const up = run({ WEZARD_DAEMON_SOCK: sock, WEZARD_DAEMON_URL: staleUrl });
     assert.equal(up.status, 0, up.stderr);
     assert.match(up.stdout, /"permissionDecision":"allow"/);
-    assert.match(up.stdout, /wezard: test/);
+    assert.match(up.stdout, /agentteam: test/);
 
     // 没有归属标记 = 人自己开的会话: 同一台「会回 allow」的假 daemon 在听, 但
     // hook 必须一个请求都不发、零输出 (回了 allow 就等于替别人的会话放权)。
     const foreign = run({ WEZARD_DAEMON_SOCK: sock, WEZARD_MANAGED: "" });
     assert.equal(foreign.status, 0, foreign.stderr);
     assert.equal(foreign.stdout.trim(), "", `unmanaged session must stay silent, got: ${foreign.stdout}`);
+    // pane 标记兜底 (升级前的 pane 改不了 env): 新 @agentteam_managed 与旧 @wezard_managed 任一为 1 都算我们的会话,
+    // 两个都没有 = 不是。假 tmux 只对指定的那个 option 答 1。
+    const fakeBin = join(root, "bin");
+    mkdirSync(fakeBin, { recursive: true });
+    const paneRun = (answers: string) => {
+      writeFileSync(join(fakeBin, "tmux"), `#!/bin/sh\n[ "$5" = "${answers}" ] && echo 1\nexit 0\n`, { mode: 0o755 });
+      return run({ WEZARD_DAEMON_SOCK: sock, WEZARD_MANAGED: "", AGENTTEAM_MANAGED: "", TMUX_PANE: "%7", PATH: `${fakeBin}:${process.env.PATH}` });
+    };
+    assert.match(paneRun("@agentteam_managed").stdout, /"permissionDecision":"allow"/, "new pane mark is read");
+    assert.match(paneRun("@wezard_managed").stdout, /"permissionDecision":"allow"/, "old pane mark is still read");
+    assert.equal(paneRun("@neither").stdout.trim(), "", "no mark = not ours");
     // 子进程的 stdout 是异步到的: 给它一拍再数。
     const hits = async (n: number): Promise<boolean> => {
       for (let i = 0; i < 60; i++) {
@@ -97,8 +108,8 @@ try {
       }
       return false;
     };
-    assert.ok(await hits(1), "managed session must reach the daemon");
-    assert.equal((fakeOut.match(/REQ /g) ?? []).length, 1, "unmanaged session must not reach the daemon");
+    assert.ok(await hits(3), "managed sessions (env + both pane marks) must reach the daemon");
+    assert.equal((fakeOut.match(/REQ /g) ?? []).length, 3, "unmanaged sessions must not reach the daemon");
   } finally { fake.kill(); }
 
   console.log("hook-mode.test: ok");

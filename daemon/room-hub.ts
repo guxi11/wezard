@@ -107,11 +107,11 @@ interface Owed { room: string; key: string; msg: string; asker: Who }
 interface TurnWake { rooms: Set<string>; msgs: Set<string>; replied: Set<string>; at: number }
 
 export const REMIND_TEXT = (ids: readonly string[]): string =>
-  "[wezard] 你这一轮被唤醒处理的 " + ids.join(", ") + " 还没交代 —— 终句不会送到任何人那里。用 chat_reply({re, text, status}) 交代; 不需要答就 chat_reply({re}) 记 passed。";
+  "[agentteam] 你这一轮被唤醒处理的 " + ids.join(", ") + " 还没交代 —— 终句不会送到任何人那里。用 chat_reply({re, text, status}) 交代; 不需要答就 chat_reply({re}) 记 passed。";
 
 /** Stop hook 拦截时给模型的话 (同一轮里接着做, 不是新的一轮)。 */
 export const STOP_TEXT = (ids: readonly string[]): string =>
-  "[wezard] 结束这一轮之前: 唤醒你的 " + ids.join(", ") + " 还没交代 —— 终句不会送到任何人那里。现在用 chat_reply({re, text, status}) 交代 (" + STATUS_GUIDE + "; 不需要答就 chat_reply({re}) 记 passed), 然后再结束。";
+  "[agentteam] 结束这一轮之前: 唤醒你的 " + ids.join(", ") + " 还没交代 —— 终句不会送到任何人那里。现在用 chat_reply({re, text, status}) 交代 (" + STATUS_GUIDE + "; 不需要答就 chat_reply({re}) 记 passed), 然后再结束。";
 
 /** 判忙多久算「不是这一轮」: 正常一轮的收口在秒级到分钟级, 5 分钟还贴不进去就只可能是
  *  探测误判或会话本身卡住 (2026-11-27 实测: 一次 handoff 卡死连带 5 条唤醒静默 12 分钟,
@@ -423,7 +423,7 @@ export const createRoomHub = (p: HubPorts) => {
           if (!state(room)) continue;
           append(room, {
             author: DAEMON, kind: "system", origin: "daemon",
-            text: "[wezard] " + p.nameOf({ kind: "wizard", id: uid }) + " 判忙已 " + Math.round(stuckMs / 60_000)
+            text: "[agentteam] " + p.nameOf({ kind: "wizard", id: uid }) + " 判忙已 " + Math.round(stuckMs / 60_000)
               + " 分钟, 唤醒 (" + msgs.join(", ") + ") 一直投不进去 —— 已强制 Esc 后投递; 若它仍不动, 用 spawn_wizard 同名重生它",
           });
         }
@@ -541,10 +541,10 @@ export const createRoomHub = (p: HubPorts) => {
         const ended = p.endedOf?.(p.wizardOf(uid)?.target ?? "") ?? false;
         const name = p.nameOf(who);
         const text = kind === "modal"
-          ? "[wezard] " + name + " 停在 CLI 原生确认框等待确认, " + d.msg + " 投不进去 (" + uid + "): 请到 tmux 里处理该确认框 (或 /stop 取消当前操作) 后再试"
+          ? "[agentteam] " + name + " 停在 CLI 原生确认框等待确认, " + d.msg + " 投不进去 (" + uid + "): 请到 tmux 里处理该确认框 (或 /stop 取消当前操作) 后再试"
           : kind === "exhausted"
-            ? "[wezard] " + name + " 连续 " + DELIVERY_FAIL_MAX_ATTEMPTS + " 次投递失败, " + d.msg + " 投不进去 (" + uid + "): 检查它的会话 / pane 是否能恢复, 或用 spawn_wizard 同名重生 / 改派别人"
-            : "[wezard] " + name + (ended ? " 已被结束 (endedAt)" : " 没有会话")
+            ? "[agentteam] " + name + " 连续 " + DELIVERY_FAIL_MAX_ATTEMPTS + " 次投递失败, " + d.msg + " 投不进去 (" + uid + "): 检查它的会话 / pane 是否能恢复, 或用 spawn_wizard 同名重生 / 改派别人"
+            : "[agentteam] " + name + (ended ? " 已被结束 (endedAt)" : " 没有会话")
               + ", " + d.msg + " 投不进去 (" + uid + "): " + (ended ? "用 spawn_wizard 同名重生它, 或改派别人" : "用 spawn_wizard 重新起它, 或改派别人");
         append(room, {
           author: DAEMON, kind: "system", origin: "daemon", sys: "undelivered", re: [d.msg],
@@ -625,7 +625,7 @@ export const createRoomHub = (p: HubPorts) => {
     return owed;
   };
 
-  /** 已提醒过仍未交代 → 给提问者写系统行 (账本里有即不重复)。正文自带 [wezard], 镜像不再叠 (roomBubble)。 */
+  /** 已提醒过仍未交代 → 给提问者写系统行 (账本里有即不重复)。正文自带 [agentteam], 镜像不再叠 (roomBubble)。 */
   const escalate = (uid: string, owed: readonly Owed[]): void => {
     const who: Who = { kind: "wizard", id: uid };
     for (const o of owed.filter((x) => reminded.has(x.key))) {
@@ -635,7 +635,7 @@ export const createRoomHub = (p: HubPorts) => {
       append(o.room, {
         author: DAEMON, kind: "system", origin: "daemon", sys: "undelivered", re: [o.msg],
         ...(o.asker.kind !== "daemon" ? { to: [o.asker] } : {}),
-        text: "[wezard] " + p.nameOf(who) + " 被提醒后仍没有交代 " + o.msg + " (" + uid + ")",
+        text: "[agentteam] " + p.nameOf(who) + " 被提醒后仍没有交代 " + o.msg + " (" + uid + ")",
       });
     }
   };

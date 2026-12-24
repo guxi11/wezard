@@ -98,7 +98,7 @@ const armed = charterToRearm({
 });
 assert.ok(armed, "reload 后首条消息必须重新武装宪章");
 const firstInject = charterPreamble(armed!) + "在吗";
-assert.ok(firstInject.startsWith('<system-reminder wezard="charter">'), "首条注入必须以宪章块开头");
+assert.ok(firstInject.startsWith('<system-reminder agentteam="charter">'), "首条注入必须以宪章块开头");
 
 // 注入落地 (CLI 把这句话连同 preamble 写进 transcript), 注入方确认 ok → 清标记
 appendFileSync(transcript, cbUser(firstInject) + "\n");
@@ -108,7 +108,7 @@ const afterInject = loadMirrorStore(storePath).get("chat:reload-case");
 assert.equal(afterInject?.charterOwed, undefined, "注入 ok 后标记必须清掉");
 const secondArmed = charterToRearm({ cli: "codebuddy", owed: afterInject?.charterOwed, jsonlPath: transcript, render: () => "我是 BobSmith" });
 assert.equal(secondArmed, undefined, "第二条消息不再带宪章");
-assert.ok(!((secondArmed ? charterPreamble(secondArmed) : "") + "第二条").includes('wezard="charter"'));
+assert.ok(!((secondArmed ? charterPreamble(secondArmed) : "") + "第二条").includes('agentteam="charter"'));
 
 // 同一份转录再 reload 一次也不会补发 (已送达的硬证据)
 assert.equal(

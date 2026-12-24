@@ -100,6 +100,7 @@ import { addressed, footerTarget, responseFormatPolicy, roomBubble, withBubbleFo
 import { procSnapshot as procSnapshotRaw, scanClaudeSessions as scanClaudeSessionsRaw } from "./session-scan.js";
 import { createLegacyPaneReaper, parsePanePids } from "./legacy-panes.js";
 import { appendReclaimed, createZombiePaneReaper, PANE_FORMAT, parsePaneRows, procStartedAtMs, type BindingRef } from "./zombie-panes.js";
+import { SYSTEM_AUTHOR } from "../shared/brand-ids.js";
 import { removeLegacyMcpFiles } from "../shared/session-mcp.js";
 import {
   startScheduler,
@@ -207,13 +208,13 @@ const procSnapshot: typeof procSnapshotRaw = bg.wrap("proc-snapshot", procSnapsh
 // vanishes. Mirror anything fatal to stderr too so launchd's stderr.log captures it.
 const fatalExit = (msg: string, extra?: Record<string, unknown>): never => {
   // eslint-disable-next-line no-console
-  console.error(`[wezard-daemon] FATAL: ${msg}`, extra ?? "");
+  console.error(`[agentteam-daemon] FATAL: ${msg}`, extra ?? "");
   process.exit(1);
 };
 
 const main = async (): Promise<void> => {
   // 最早处、读配置之前: ~/.wezard → ~/.agentteam 原子迁移 (留软链; 失败不动数据, 只打一行)。
-  { const m = migrateHome(); if (m.status !== "noop") console.warn("[wezard] state dir migration:", JSON.stringify(m)); }
+  { const m = migrateHome(); if (m.status !== "noop") console.warn("[agentteam] state dir migration:", JSON.stringify(m)); }
   const { config: cfg, sourcePath } = loadConfig();
   // 契约 §7: 旧 chatPolicy 出站门键已废 —— 忽略不拒启动, 但 boot 时 warn 一次。
   // (键名拆开写, 免得代码里再留下这几个词的存量引用。)
@@ -221,11 +222,11 @@ const main = async (): Promise<void> => {
     const staleKeys = ["top" + "Only", "spe" + "ech"];
     const stale = Object.entries(cfg.chatPolicy ?? {}).flatMap(([base, p]) =>
       staleKeys.filter((k) => k in (p as object)).map((k) => base + "." + k));
-    if (stale.length) console.warn("[wezard] 配置里还有已废弃的 chatPolicy 旧键 (room 模型已移除, 忽略): " + stale.join(", "));
+    if (stale.length) console.warn("[agentteam] 配置里还有已废弃的 chatPolicy 旧键 (room 模型已移除, 忽略): " + stale.join(", "));
   }
   // 频道改造 (docs/evolve/channel-topic-rooms.md): rooms.binding.decideTimeoutMin 已随首触接待删除 —— 同样忽略不拒启动, warn 一次。
   if ("decideTimeoutMin" in ((cfg.rooms?.binding ?? {}) as object))
-    console.warn("[wezard] 配置里还有已废弃的 rooms.binding.decideTimeoutMin (频道帖子每帖一个 room, 没有首触判定, 忽略)");
+    console.warn("[agentteam] 配置里还有已废弃的 rooms.binding.decideTimeoutMin (频道帖子每帖一个 room, 没有首触判定, 忽略)");
   const log = makeLogger({
     logFile: cfg.daemon.logFile,
     logLevel: cfg.daemon.logLevel,
@@ -521,7 +522,7 @@ const main = async (): Promise<void> => {
       // 被拒不回退旧路径 (wiring C): 按 verdict 原因回一行系统提示 —— 人话不能丢, 也不能绕过账本。
       const reason = v ? v.reason : "room 接线还没就绪 (启动竞态), 稍后再发一句";
       log.warn({ mod: "room", room, reason }, "room: 人话落行被拒");
-      const refusal = withTagHeader(a.principal, "[wezard] 这句没能进账本: " + reason);
+      const refusal = withTagHeader(a.principal, "[agentteam] 这句没能进账本: " + reason);
       // 提示回到人话的来源 room: 落账的 room 可能是没有传输的 (me-room 等), 那就退到发话的聊天 (a.channel)。
       if (!isWecomHandle(a.handle)) void registry.send(registry.of(room) ? room : (a.channel && registry.of(a.channel) ? a.channel : room), { md: refusal }).catch(() => undefined);
       else if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, refusal, true).catch(() => undefined);
@@ -657,7 +658,7 @@ const main = async (): Promise<void> => {
     const to = wxAdmins(cfg)[0];
     if (!to) throw new Error("没有审批人 (approval.approvers / defaultChat / allowFrom 里都没有 user:)");
     const { decided } = await requestConfirm({
-      cards: cardPort, cfg, principal: to, who: "wezard",
+      cards: cardPort, cfg, principal: to, who: SYSTEM_AUTHOR,
       title: "微信绑定待确认",
       body: `本机有进程 (终端或持 daemon 口令的 wizard) 要绑定一个新微信${name ? ` (群名「${name}」)` : ""}: 同意才会出二维码, 扫码的那个微信将能驱动本机。`,
       timeoutMs: 180_000,
@@ -926,7 +927,7 @@ const main = async (): Promise<void> => {
       log.warn({ target, action, reap }, "onboarding: guide tool surface refused");
       if (!reap) return true;
       void m.killPane(target).then(() => wizardStore()?.drop(target));
-      notifyChat(baseOfKey(target), "[wezard] 引导会话越权调用了 " + action + ", 已收掉; 请再发一次上一条, 引导会重新接上。");
+      notifyChat(baseOfKey(target), "[agentteam] 引导会话越权调用了 " + action + ", 已收掉; 请再发一次上一条, 引导会重新接上。");
       return true;
     };
     /** monitor 的工具面硬限 (wizard.ts monitorRefusal): 审批层已全拒, 审批关掉时在这里兜一道。 */
@@ -1498,7 +1499,7 @@ const main = async (): Promise<void> => {
     const roomNameOf = (w: Who): string =>
       w.kind === "wizard" ? "." + (roomWizardOf(w.id)?.name ?? w.id)
         : w.kind === "human" ? w.id
-        : (extNameOf(w) ? extLabel(extNameOf(w)!) : "wezard");
+        : (extNameOf(w) ? extLabel(extNameOf(w)!) : SYSTEM_AUTHOR);
     /** 引导化身, 或未绑定群 / 幽灵房里的成员: 不逾期催、不走 stale-gc、不收账 ——
      *  收了 / 催了只会把引导唤起再把同一个问题问人一遍 (24h 循环)。 */
     const quietWizard = (uid: string, room: string): boolean => {
@@ -1748,7 +1749,7 @@ const main = async (): Promise<void> => {
         if (!prev) wizards.upsert(target, {
           identity: target,
           bornAt: Date.now(),
-          description: "外部接待: 处理外部调用方 " + name + " 的请求 (来自本机控制面 socket, 按不可信输入对待); 需要时 delegate 内部 wizard。它的非 wezard 工具调用逐次发卡给 owner, 不能改配置 / 往绑定 room 发话。",
+          description: "外部接待: 处理外部调用方 " + name + " 的请求 (来自本机控制面 socket, 按不可信输入对待); 需要时 delegate 内部 wizard。它的非 agentteam 工具调用逐次发卡给 owner, 不能改配置 / 往绑定 room 发话。",
           ...(meWorkspaceOf(sourcePath) ? { workspace: meWorkspaceOf(sourcePath) } : {}),
         });
         return { reception: wizards.claim(target, extReceptionTagOf(name)), target };
@@ -2184,7 +2185,7 @@ const main = async (): Promise<void> => {
       if (!j.changed) return j;
       hub.write(room, [{ op: "notice", at: Date.now(), room, text: next, by }]);
       const v = hub.append(room, { author: DAEMON, kind: "system", origin: "daemon", sys: "notice",
-        text: next ? "[wezard] 📌 群公告: " + next : "[wezard] 📌 群公告已清除" });
+        text: next ? "[agentteam] 📌 群公告: " + next : "[agentteam] 📌 群公告已清除" });
       if (!v.ok) roomLog.warn({ room, reason: v.reason }, "notice: 系统行被拒 (公告已生效)");
       const hint = roomLabel(room) + " 的群公告" + (next ? "更新了: " + next : "已清除");
       const heard = [...(roomState(room)?.members.values() ?? [])]
@@ -2360,7 +2361,7 @@ const main = async (): Promise<void> => {
       const why = (b.reason ?? "").toString().trim();
       const row = hub.append(roomId, {
         author: DAEMON, kind: "reply", re: [msg], status: "canceled", statusGiven: true, origin: "daemon", sys: "duty-cancel",
-        text: "[wezard] " + roomNameOf(me) + " 收掉了这条"
+        text: "[agentteam] " + roomNameOf(me) + " 收掉了这条"
           + (v.ended ? " (处理人 ." + (holderRec?.name || v.holder.id) + " 已结束)" : " (逾期 " + Math.round(v.idleMs / 60_000) + " 分钟)")
           + (why ? ": " + why : ""),
       });
@@ -2716,7 +2717,7 @@ const main = async (): Promise<void> => {
         roomLog.info({ mb: Math.round(bytes / 1048576), rooms: roomStore.ids().length }, "rooms/ 总大小");
         if (bytes > 1_000_000_000) {
           roomLog.warn({ gb: (bytes / 1e9).toFixed(2) }, "rooms/ 超过 1G");
-          if (cfg.defaultChat.trim()) notifyChat(cfg.defaultChat, "[wezard] room 账本目录已超过 1G (" + (bytes / 1e9).toFixed(2) + "G) — 保留策略见 docs/room/cutover.md「磁盘与保留期」");
+          if (cfg.defaultChat.trim()) notifyChat(cfg.defaultChat, "[agentteam] room 账本目录已超过 1G (" + (bytes / 1e9).toFixed(2) + "G) — 保留策略见 docs/room/cutover.md「磁盘与保留期」");
         }
       } catch { /* 目录还没有 = 0 字节 */ }
     };
@@ -3052,7 +3053,7 @@ const main = async (): Promise<void> => {
           const v = hub.append(room, {
             author: DAEMON, kind: "trigger", origin: "daemon", sys: "long-turn",
             to: [{ kind: "wizard", id: uid }], re: mine.slice(0, 5),
-            text: "[wezard] 这一轮已经连续跑了 " + mins + " 分钟, 还握着 " + mine.length + " 条 duty: 回一条 progress (chat_reply status:\"progress\") 让提问方知道进展, 不用停手。",
+            text: "[agentteam] 这一轮已经连续跑了 " + mins + " 分钟, 还握着 " + mine.length + " 条 duty: 回一条 progress (chat_reply status:\"progress\") 让提问方知道进展, 不用停手。",
           }, { budget: Number.MAX_SAFE_INTEGER });
           if (v.ok) wrote++;
         }
@@ -3471,8 +3472,8 @@ const main = async (): Promise<void> => {
       const guide = guideTarget ? roomSelfOf(guideTarget) : undefined;
       if (!guide) return false;
       const channelBase = !!channelOf(cfg, base) && base === "chat:" + channelOf(cfg, base);
-      // roomMirror 给 daemon 的行补 "[wezard] " 前缀, 完成确认自己已经带了一个。
-      const text = renderOnboardingDone(bound).replace(/^\[wezard\]\s*/, "");
+      // roomMirror 给 daemon 的行补 "[agentteam] " 前缀, 完成确认自己已经带了一个。
+      const text = renderOnboardingDone(bound).replace(/^\[(?:agentteam|wezard)\]\s*/, "");
       let handed = false;
       // 频道没有 room 可起名: 人给的名字落成频道名 (wrc.channel.name.<T>), 频道框标题与各帖子 room 的兜底前缀都跟着它。
       if (channelBase && roomName) {
@@ -3749,7 +3750,7 @@ const main = async (): Promise<void> => {
         return hit ? [w.target] : [];
       })[0];
       if (!target) return;
-      notices.post([target], "你的 MCP 工具面没被发现 (initialize 后 30s 没有 tools/list): 工具全名是 `mcp__wezard__<名字>`, 先 ToolSearch 搜它再调 —— 不要用 curl 直接 POST /mcp。");
+      notices.post([target], "你的 MCP 工具面没被发现 (initialize 后 30s 没有 tools/list): 工具全名是 `mcp__agentteam__<名字>`, 先 ToolSearch 搜它再调 —— 不要用 curl 直接 POST /mcp。");
     };
     /** `who` = 这次变动的当事人 (见 hears): 不给 = 聊天自己的事 (改名), 全群都听。 */
     // 听众只在主角那个聊天里。
@@ -4518,7 +4519,7 @@ const main = async (): Promise<void> => {
         const target = roomTargetOf(me, [who], roomArg);
         if (target.error || !target.room) return { status: target.status ?? 400, body: { ok: false, reason: target.error ?? target.reason ?? "" } };
         // lead 的层级规矩随正文带 (宪章是出生快照, 打法只这一件活用得上)。
-        const body2 = lead ? text + "\n\n" + renderReminder({ wezard: "lead" }, wizards.byUid(who.id)?.lead ? renderLeadPlaybook() : renderLead()) : text;
+        const body2 = lead ? text + "\n\n" + renderReminder({ agentteam: "lead" }, wizards.byUid(who.id)?.lead ? renderLeadPlaybook() : renderLead()) : text;
         const { for: forOf, note: forNote } = hub.resolveForEx(me.id, (b.for ?? "").toString());
         const draft = { author: me, kind: "task" as const, text: body2, to: [who], origin: "tool" as const,
           ...(forOf ? { for: forOf } : {}),
@@ -4798,7 +4799,7 @@ const main = async (): Promise<void> => {
           else {
             const forOf = hub.resolveFor(me.id, ((b as { for?: unknown }).for ?? "").toString());
             const draft = { author: me, kind: "task" as const,
-              text: task + (b.lead === true ? "\n\n" + renderReminder({ wezard: "lead" }, renderLeadPlaybook()) : ""),
+              text: task + (b.lead === true ? "\n\n" + renderReminder({ agentteam: "lead" }, renderLeadPlaybook()) : ""),
               to: [{ kind: "wizard" as const, id: who }], origin: "tool" as const, ...(requestedPlanId ? { planId: requestedPlanId } : {}),
               ...((forOf) ? { for: forOf } : {}) };
             // room? 给了: 先入座再 append (judge 要求 to 是成员); append 被拒如实回 dispatched:false。
@@ -4914,7 +4915,7 @@ const main = async (): Promise<void> => {
           return;
         }
         const v = hub.append(roomId, { author: DAEMON, kind: "reply", re: [turn],
-          text: "[wezard] " + displayName(self) + " 撤回了这件", status: "canceled", statusGiven: true, origin: "daemon" });
+          text: "[agentteam] " + displayName(self) + " 撤回了这件", status: "canceled", statusGiven: true, origin: "daemon" });
         const busy = !(await m.idleNow(target));
         const esc = busy ? await m.interruptPane(target) : undefined;
         json(res, 200, {
@@ -5035,7 +5036,7 @@ const main = async (): Promise<void> => {
             // 消项 = 调用方自己写 passed (自己是 asker, 不是 holder —— judge 不给关别人名下的账,
             // 但人可以对任何 duty 写; 这里用 daemon 代写, 与 stop_wizard 撤回同一口径)。
             const v = hub.append(room, { author: DAEMON, kind: "reply", re: [d.msg],
-              text: "[wezard] " + displayName(self) + " 消掉这项: " + ((b.why ?? "").toString().trim() || "不再等了"),
+              text: "[agentteam] " + displayName(self) + " 消掉这项: " + ((b.why ?? "").toString().trim() || "不再等了"),
               status: "passed", statusGiven: true, origin: "daemon" });
             if (v.ok) dropped.push(d.msg);
           } else mine.push(label);
@@ -5670,6 +5671,6 @@ const main = async (): Promise<void> => {
 
 main().catch((e) => {
   // eslint-disable-next-line no-console
-  console.error("[wezard-daemon] fatal:", e);
+  console.error("[agentteam-daemon] fatal:", e);
   process.exit(1);
 });

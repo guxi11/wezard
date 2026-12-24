@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { augmentedPath } from "./exec-path.js";
+import { MCP_SERVER } from "./brand-ids.js";
 import { envPairs, legacyEnvName, newEnvName } from "./home.js";
 
 export const codexSandboxMode = (disabled = false): "danger-full-access" | undefined =>
@@ -77,7 +78,7 @@ export const codexRequest = <T>(bin: string, cwd: string, method: string, params
       }
     });
     send({ id: 1, method: "initialize", params: {
-      clientInfo: { name: "wezard", version: "2.5.1" }, capabilities: { experimentalApi: true },
+      clientInfo: { name: MCP_SERVER, version: "2.5.1" }, capabilities: { experimentalApi: true },
     } });
   });
 
@@ -193,11 +194,11 @@ export const codexHookGroups = (command: string, timeout: number, statusMessage 
 /** Trust only our exact invocation-local definitions, leaving other hooks alone. */
 export const codexHookLaunchArgs = async (bin: string, cwd: string, command: string, timeout: number, approvalEnabled = true): Promise<string[]> => {
   const groups = codexHookGroups(command, timeout);
-  const args = ["--enable", "hooks", "-c", `hooks.SessionStart=${codexHookGroups(command, 10, "登记 wezard 会话")}`,
+  const args = ["--enable", "hooks", "-c", `hooks.SessionStart=${codexHookGroups(command, 10, "登记 agentteam 会话")}`,
     ...(approvalEnabled ? ["-c", `hooks.PreToolUse=${groups}`, "-c", `hooks.PermissionRequest=${groups}`] : [])];
   const configured = await inspectCodexHooks(bin, cwd, args);
   const hooks = configured.filter((h) => h.sourcePath === "/<session-flags>/config.toml" && h.command === command);
-  if (hooks.length !== (approvalEnabled ? 3 : 1)) throw new Error("Codex did not load the wezard session/approval hooks");
+  if (hooks.length !== (approvalEnabled ? 3 : 1)) throw new Error("Codex did not load the agentteam session/approval hooks");
   // Global sync may also register wezard; only one copy should run in our panes.
   const disabled = configured.filter((h) => h.sourcePath !== "/<session-flags>/config.toml" && isWezardCodexHook(h.command));
   const state = [

@@ -47,6 +47,7 @@ import { codebuddyTrustPrompt, externalImportsPrompt, externalIncludesWithin, st
 import { isModalPane } from "../shared/modal-pane.js";
 import { prepareSessionHooks, sessionHookArgs, type SessionHookSpec } from "../shared/session-hooks.js";
 import { daemonSocketPath } from "../shared/daemon-addr.js";
+import { LEGACY_PANE_MARK, MCP_SERVER, PANE_MARK } from "../shared/brand-ids.js";
 import { mcpEntry, prepareSessionMcp, sessionMcpArgs, type SessionMcpSpec } from "../shared/session-mcp.js";
 import { prepareSessionSkills, sessionSkillArgs, type SessionSkillSpec } from "../shared/session-skills.js";
 
@@ -272,7 +273,9 @@ const sessionSkillsFor = (cfg: Config, log: Logger): SessionSkillSpec | undefine
 /** 升级兼容: 升级前已在跑的 pane 改不了 env, 给它的 pane 打一个标记, 让 hook 的
  *  兜底仍认它是我们的 (tmux < 2.6 没有 pane option: 静默失败, 新 pane 靠 env)。 */
 export const markManagedPane = async (pane: string): Promise<void> => {
-  if (pane) await runTmux(["set-option", "-p", "-t", pane, "@wezard_managed", "1"]);
+  if (!pane) return;
+  // 两个都写: 新 hook 认新标记, 回滚到旧版本后旧 hook / 旧 daemon 仍认得这是我们的 pane。
+  for (const mark of [PANE_MARK, LEGACY_PANE_MARK]) await runTmux(["set-option", "-p", "-t", pane, mark, "1"]);
 };
 
 interface WarmShell {
@@ -1020,7 +1023,7 @@ export interface SpawnArgs {
   /** Wizard charter. Recorded to `state/charters/<sid>.md` for rolepage's
    *  backfill; the identity itself now rides the session's FIRST INJECTED
    *  message (mirror-bridge `charterPending` → `<system-reminder
-   *  wezard="charter">` preamble) — launch no longer pays the CLI's
+   *  agentteam="charter">` preamble) — launch no longer pays the CLI's
    *  prompt-assembly cost for it, and a pane is idle until that first message
    *  anyway. codex is the exception: its charter still travels as
    *  `developer_instructions` in the launch command. */
@@ -1118,7 +1121,7 @@ const pruneCharters = (dir: string): void => {
 /** Park a charter next to the daemon's other state — rolepage's backfill reads
  *  it (`state/charters/<sid>.md`, see index.ts boot). Always returns "" now:
  *  the charter rides the session's FIRST INJECTED message instead (mirror-bridge
- *  `charterPending` → `<system-reminder wezard="charter">` preamble) —
+ *  `charterPending` → `<system-reminder agentteam="charter">` preamble) —
  *  `--append-system-prompt` made every cold start drag the whole charter through
  *  the CLI's launch-time prompt assembly (measured +1.4s median), and a fresh
  *  pane sits idle until that first message anyway. codex keeps its
@@ -1317,12 +1320,12 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
         // Keep the startup update picker out of this managed invocation only.
         "-c", "check_for_update_on_startup=false",
         // MCP 入口按 daemon.mcpTransport: relay (缺省, 只用 node 内建模块) 或全量 server.js; 两者都经 socket。
-        "-c", `mcp_servers.wezard.command=${JSON.stringify(process.execPath)}`,
-        "-c", `mcp_servers.wezard.args=${JSON.stringify([mcpEntry(cfg.daemon.mcpTransport)])}`,
-        "-c", `mcp_servers.wezard.env.WEZARD_DAEMON_SOCK=${JSON.stringify(daemonSocketPath(cfg))}`,
-        "-c", `mcp_servers.wezard.env.AGENTTEAM_DAEMON_SOCK=${JSON.stringify(daemonSocketPath(cfg))}`,
-        "-c", `mcp_servers.wezard.env.TMUX_PANE=${JSON.stringify(pane)}`,
-        "-c", `mcp_servers.wezard.env.CODEX_THREAD_ID=${JSON.stringify(sessionId)}`,
+        "-c", `mcp_servers.${MCP_SERVER}.command=${JSON.stringify(process.execPath)}`,
+        "-c", `mcp_servers.${MCP_SERVER}.args=${JSON.stringify([mcpEntry(cfg.daemon.mcpTransport)])}`,
+        "-c", `mcp_servers.${MCP_SERVER}.env.WEZARD_DAEMON_SOCK=${JSON.stringify(daemonSocketPath(cfg))}`,
+        "-c", `mcp_servers.${MCP_SERVER}.env.AGENTTEAM_DAEMON_SOCK=${JSON.stringify(daemonSocketPath(cfg))}`,
+        "-c", `mcp_servers.${MCP_SERVER}.env.TMUX_PANE=${JSON.stringify(pane)}`,
+        "-c", `mcp_servers.${MCP_SERVER}.env.CODEX_THREAD_ID=${JSON.stringify(sessionId)}`,
       ] : []),
       ...codexApprovalArgs,
       ...(sessionHooks && backend.name !== "codex" ? sessionHookArgs(backend.name, sessionHooks) : []),

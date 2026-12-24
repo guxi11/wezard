@@ -7,7 +7,7 @@ import { installInboundRouter } from "../daemon/inbound.js";
 import { bindTagLinker, createdAck, parseTagHeader, WIZARD_MARK } from "../shared/session-label.js";
 
 // room 口径 (fix-task §8.3): /new 的会话边界确认只有一种形态 —— mirror 的
-// pushProjectInfo 发 createdAck (裸 `🧙 <name> created`, 不带 [wezard] 前缀),
+// pushProjectInfo 发 createdAck (裸 `🧙 <name> created`, 不带 [agentteam] 前缀),
 // 不论什么群; daemon (inbound) 不再补发任何确认 (出站门已废, 「严格群被静音要补
 // 一条」的前提不存在了)。name = 该会话的 wizard 名 (displayName, 与气泡头同源)。
 // 驱动的是真的 inbound 路由闭包, 只把 client / bridge 换成记录器。
@@ -117,18 +117,18 @@ NAMES = {};
   const s = session({ "chat:room": { speech: "strict" } }, async () => ({ ok: false, reason: "spawn denied" }));
   await s.send("group", "room", "/new");
   assert.equal(s.replies.length, 1);
-  assert.match(s.replies[0]!, /^\[wezard\] \/new failed: spawn denied$/);
+  assert.match(s.replies[0]!, /^\[agentteam\] \/new failed: spawn denied$/);
 }
 
 // 5) 「不过门」的那批命令回执 (replyText → 直发 replyStream) 照常到人。
-for (const [command, pattern] of [["/pwd", /^\/repo\/current$/], ["/help", /\/new/], ["/id", /^\[wezard\]|user:tester/]] as const) {
+for (const [command, pattern] of [["/pwd", /^\/repo\/current$/], ["/help", /\/new/], ["/id", /^\[agentteam\]|user:tester/]] as const) {
   const s = session({ "chat:room": { speech: "strict" } });
   await s.send("group", "room", command);
   assert.equal(s.replies.length, 1, `${command} 恰有一条回执`);
   assert.match(s.replies[0]!, pattern as RegExp, `${command} 的回执内容不变`);
 }
 
-// 6) /clear 的边界确认: room 口径统一裸 "cleared" (不再分群加 [wezard] 前缀)。
+// 6) /clear 的边界确认: room 口径统一裸 "cleared" (不再分群加 [agentteam] 前缀)。
 //    /clear 的确认在 mirror 的 dispatch 闭包里 (无 live stream), 抽出来直接跑。
 {
   const mirror = readFileSync("daemon/mirror-bridge.ts", "utf8");

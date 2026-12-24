@@ -21,7 +21,7 @@ assert.ok(mid.wake.includes(A.id), "fixture: 人话唤醒了 A");
 const turn: TurnDetailRecord = {
   kind: "turn", id: "t1", createdAt: now - 3000, updatedAt: now - 1700, closed: false,
   target: "chat:wrG#guide", sessionId: "s1", channel: "chat:wrG",
-  userQuery: "[wezard] 干活",
+  userQuery: "[agentteam] 干活",
   items: [
     { t: "tool_use", toolUseId: "u1", toolName: "Bash", toolInput: { command: "ls" }, ts: now - 2500 },
     { t: "tool_result", toolUseId: "u1", body: "a", ts: now - 2450 },
@@ -73,7 +73,7 @@ const G2 = room("chat:wrM", [A2, H1], now - 6000);
 say(G2, { author: H1, kind: "say", text: "开个头", origin: "inbound" }, { now: now - 5000 });
 const t2: TurnDetailRecord = {
   kind: "turn", id: "t2", createdAt: now - 3000, updatedAt: now - 2300, closed: false,
-  target: "chat:wrM#guide", sessionId: "s2", channel: "chat:wrM", userQuery: "[wezard] 干活",
+  target: "chat:wrM#guide", sessionId: "s2", channel: "chat:wrM", userQuery: "[agentteam] 干活",
   items: [
     { t: "tool_use", toolUseId: "c1", toolName: "Bash", toolInput: { command: "ls" }, ts: now - 2500 },
     { t: "tool_result", toolUseId: "c1", body: "a", ts: now - 2450 },

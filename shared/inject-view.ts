@@ -12,6 +12,7 @@
 //
 // 这里只做「字 → 结构」。名字的解析 / 账本回查 / 渲染都在调用方 (shared/role-render)。
 
+import { isSystemAuthor } from "./brand-ids.js";
 import { EXT_LABEL_PREFIX } from "./external.js";
 
 export interface InjectLine {
@@ -146,12 +147,12 @@ export const parseInjection = (raw: string): InjectBlock[] | undefined => {
 
 // 外部调用方 (ext:<名字>) 的标签是「外部·<名字>」—— 一个 daemon 作者, 不是人话。
 const isHumanAuthor = (author: string): boolean =>
-  !!author && !author.startsWith(".") && author !== "wezard" && !author.startsWith(EXT_LABEL_PREFIX);
+  !!author && !author.startsWith(".") && !isSystemAuthor(author) && !author.startsWith(EXT_LABEL_PREFIX);
 
 /** 一次唤醒里这一轮是谁在哪开的口: 取「你要交代」点到的行里**最后一条人话行** (live 路径只看触发行, 同口径);
  *  有交代行、但点到的都不是人话 (如同伴 chat_ask 唤醒, 未读上下文里恰好有人对别人说的话) = undefined;
  *  根本没有交代行 (room_watch 订阅者没有 duty) 才回落到全部行里最后一条人话。没有人话行 = undefined。
- *  作者认形状: 行里 wizard 写作 `.名字`、daemon 写作 `wezard`, 其余就是人 (nameOf 对人渲染 userid)。
+ *  作者认形状: 行里 wizard 写作 `.名字`、daemon 写作 `agentteam` (旧转录里是 `wezard`), 其余就是人 (nameOf 对人渲染 userid)。
  *  人话信封删了之后, 重载接回这一轮的出处只剩这一处 —— 与 parseInjection 读同一个唤醒头 / 行头。 */
 export const humanOpening = (raw: string): { room: string; roomHash?: string; mark?: string; speaker: string } | undefined => {
   const blocks = (parseInjection(raw) ?? []).map(expandIds);

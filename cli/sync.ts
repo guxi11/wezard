@@ -119,7 +119,7 @@ const requireJq = (): void => {
   })();
   // eslint-disable-next-line no-console
   console.error(
-    `\n[wezard-sync] ERROR: 'jq' is required by the PreToolUse hook but not found on PATH.\n` +
+    `\n[agentteam-sync] ERROR: 'jq' is required by the PreToolUse hook but not found on PATH.\n` +
     `  Approval cards will NOT be delivered until it is installed.\n` +
     `  Install it, then re-run sync:\n    ${install}\n`,
   );
@@ -180,7 +180,7 @@ const main = async (): Promise<void> => {
   for (const t of targets) {
     const action = remove ? "remove" : "upsert";
     // eslint-disable-next-line no-console
-    console.log(`[wezard-sync] ${action} ${t.kind} → ${t.settingsPath}`);
+    console.log(`[agentteam-sync] ${action} ${t.kind} → ${t.settingsPath}`);
     if (dryRun) continue;
     if (t.kind === "codex") {
       await syncCodexHooks(expandHome(t.settingsPath), "codex", process.cwd(),
@@ -191,7 +191,7 @@ const main = async (): Promise<void> => {
   }
   if (!dryRun) writeLock(lock);
   // eslint-disable-next-line no-console
-  console.log(remove ? "[wezard-sync] removed." : "[wezard-sync] synced.");
+  console.log(remove ? "[agentteam-sync] removed." : "[agentteam-sync] synced.");
 };
 
 await main();

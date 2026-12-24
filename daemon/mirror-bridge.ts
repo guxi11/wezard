@@ -6,6 +6,7 @@ import { charterInContext, charterPreamble, charterToRearm } from "../shared/cha
 import { codexSessions, codexSessionForPane, recordCodexPaneSession } from "../shared/codex.js";
 import { codexHookLaunchArgs, codexHookCommand, inspectCodexHooks, trustCodexHookSet, type CodexHook } from "../shared/codex-hooks.js";
 import { fileURLToPath } from "node:url";
+import { PANE_MARK_FORMAT } from "../shared/brand-ids.js";
 import { envBoth, envOf } from "../shared/home.js";
 // Mirror-mode bridge.
 //
@@ -1856,11 +1857,11 @@ const probePane = async (paneId: string, jsonlPath: string): Promise<PaneProbe> 
 
 /** respawn 起来新 pane 之后收掉旧的: 旧 pane 的 CLI 已退回 shell (probe `shell`) 而绑定已改指
  *  新 pane, 没人再认领这具空壳 —— 不收的话每次重生泄漏一个 pty, 崩退循环里很快占满本机
- *  (僵尸回收要等 6h 空闲)。只收带 `@wezard_managed` 且前台仍是 shell 的: 用户手开的 pane、
+ *  (僵尸回收要等 6h 空闲)。只收带 `@agentteam_managed` (或旧 `@wezard_managed`) 且前台仍是 shell 的: 用户手开的 pane、
  *  又被人用起来的 pane 都不碰。 */
 const retireShellPane = async (pane: string): Promise<void> => {
   if (!pane) return;
-  const r = await runTmux(["display-message", "-p", "-t", pane, "#{@wezard_managed}\t#{pane_current_command}"]);
+  const r = await runTmux(["display-message", "-p", "-t", pane, `${PANE_MARK_FORMAT}\t#{pane_current_command}`]);
   const [managed = "", cmd = ""] = r.ok ? r.stdout.trim().split("\t") : [];
   if (managed === "1" && SHELL_RE.test(cmd)) await runTmux(["kill-pane", "-t", pane]);
 };
@@ -3160,7 +3161,7 @@ interface AttachState {
   muteUntilInject?: boolean;
   /** 待发的宪章 preamble: claude/codebuddy 的 spawn 不再 --append-system-prompt
    *  (冷启动实测 +1.4s), 宪章改由这个 pane 的**首条注入**顶在最前面带进去
-   *  (`<system-reminder wezard="charter">…</system-reminder>`, 见 charterPreamble)。
+   *  (`<system-reminder agentteam="charter">…</system-reminder>`, 见 charterPreamble)。
    *  挂上它的时机 = 一切「pane 里住进了一个还没读过宪章的会话」的时刻: newSession、
    *  死 pane 重生、/clear 与压缩后的重挂 (armCharter), 以及 reload 后按 transcript
    *  判据重建绑定 (attach → shared/charter-rearm.ts)。注入确认 ok 后由注入方清除;
@@ -3597,10 +3598,10 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       ? buildChatUrl(publicBaseOf(cfg.daemon), cfg.daemon.host, cfg.daemon.port, turnId, roleUniq(target), target)
       : undefined;
 
-  // `[mirror]` / `[wezard]` 系统提示不是答给谁的话, 不标方向。
+  // `[mirror]` / `[agentteam]` (旧 `[wezard]`) 系统提示不是答给谁的话, 不标方向。
   const withLinkedTag = (a: AttachState, content: string, seq?: string, turnId?: string): string =>
     withLinkedTagHeader(a.target, content, chatTurnUrl(a.target, turnId ?? a.briefTurnId), seq,
-      /^\[(mirror|wezard)\]/.test(content.trim()) ? undefined : a.replyTo);
+      /^\[(mirror|agentteam|wezard)\]/.test(content.trim()) ? undefined : a.replyTo);
 
   // 空正文一票否决 (近源拦截): 剥掉可能存在的路由头 (`.name:` / `[.name](url):`)
   // 后没有可见内容就不发。中央 chat-gate (last-response 的 SDK 包装) 是最后一道
@@ -3610,11 +3611,11 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
 
   // 推到本轮的频道 (人从别的群叫它 → 回那个群)。私聊轮的正文 brief 下在上游
   // turnSilent 已被拦下; 非 brief 的逐条推送在这里兜一道 —— 只放 `[mirror]` /
-  // `[wezard]` 系统提示 (它们回 home)。
+  // `[agentteam]` 系统提示 (它们回 home)。
   const sendStandalone = (a: AttachState, content: string, stillWanted?: () => boolean): void => {
     const eventId = a.activeEventId;
     if (!hasVisibleBody(content) || !eventOwned(eventId)) return;
-    if (isPrivate(a) && !/^\[(mirror|wezard)\]/.test(content.trim())) return;
+    if (isPrivate(a) && !/^\[(mirror|agentteam|wezard)\]/.test(content.trim())) return;
     // P7-S2 严格群: 系统提示照放, 模型正文一律走 chat_reply / chat_say。
     const chatId = replyChatId(a);
     const room = roomOfPrincipal(a.channel || a.target);
@@ -3650,7 +3651,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     if (externalImportNoticed.has(key)) return;
     externalImportNoticed.add(key);
     const text = "[mirror] ⚠ pane 停在「Allow external CLAUDE.md file imports?」确认框, 需要回 CLI 手动点 Yes 才会继续"
-      + " —— wezard 未代按: 该 cwd 的外部导入没有全部落进 wrc.externalImports.allow。";
+      + " —— agentteam 未代按: 该 cwd 的外部导入没有全部落进 wrc.externalImports.allow。";
     if (a) sendStandalone(a, text);
     else log.warn({ target, blocked }, "external imports prompt waiting for a human (无附着, 只落日志)");
   };
@@ -6513,7 +6514,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       // transcript 复制成新文件。所以必须先说一句话, 分身才会有自己的 sid —— 这句话
       // 顺便就是它的开场白 (「你是谁、继承了什么、准备接什么」)。
       const hello = args.bootstrap?.trim()
-        || "（wezard 分身初始化）用一句话说明: 你是谁、从谁那里继承了哪些上下文、准备接什么活。不要复述这条指令。";
+        || "（agentteam 分身初始化）用一句话说明: 你是谁、从谁那里继承了哪些上下文、准备接什么活。不要复述这条指令。";
       // 子宪章随开场白一起进 pane (此刻还没有附着, 不走 charterPending): 分叉继承了
       // 父亲转录里父亲的 preamble, 子宪章必须声明取代那份继承来的身份。codex 例外 ——
       // 它的宪章仍在 developer_instructions 里。
@@ -8626,7 +8627,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       // claude session instead of getting "not attached".
       const a = await boundOrRestored(principal);
       if (!a) {
-        await replyOnInbound(inbound, inRoom, withTagHeader(principal, "[wezard] 本聊天还没有会话 — 发 `/new` 开一个"));
+        await replyOnInbound(inbound, inRoom, withTagHeader(principal, "[agentteam] 本聊天还没有会话 — 发 `/new` 开一个"));
         return;
       }
       // 人说的普通消息不再问「你现在忙不忙」: 忙就贴进去, 顺序交给 CLI 自己的输入队列 ——
@@ -8953,7 +8954,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         // feedback (the skip-stream path otherwise leaves WeCom silent).
         if (armMigration) {
           // room 口径: 出站门已废, 确认就是一条普通 standalone (裸 "cleared"),
-          // 不再加 [wezard] 前缀 —— 系统行前缀的写法只留 daemon 系统行那一处。
+          // 不再加 [agentteam] 前缀 —— 系统行前缀的写法只留 daemon 系统行那一处。
           sendStandalone(a, "cleared");
           a.clearRebind = { baseline: preClearBaseline! };
           startMigrationWatcher(a, preClearBaseline!, jsonlIsPostClearChild, 0, true);

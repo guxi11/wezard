@@ -71,7 +71,7 @@ export const mentionsSelf = (botNames: readonly string[], text: string): boolean
   atTokens(text).some((t) => isBot(botNames, t));
 
 /** 内置机器人名 (恒生效, 与 `wrc.botNames` 合并后才拿来比)。 */
-export const BUILTIN_BOT_NAMES = ["wezard"] as const;
+export const BUILTIN_BOT_NAMES = ["agentteam", "wezard"] as const;
 
 const LEAD_NOISE = /^[\s\u200b-\u200d\u2060\ufeff]+/u;
 /** 消息开头点了 `.name` (显式寻址 wizard, 与 inbound 的 parseTag 同一把尺子)。 */

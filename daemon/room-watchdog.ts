@@ -115,7 +115,7 @@ export const createRoomWatchdog = (deps: WatchdogDeps) => {
     let written = 0;
     // 正文带第几次: judge 的去重 (同作者 / 同正文 / 同 re, 10 分钟内) 会把这几次重试吞成
     // 「已有一条」—— 重试就白记了; 带次数也是给模型的事实 (它知道这是重建而不是新活)。
-    const text = "[wezard] 你的 pane 不在了 (两次扫描确认), 会话与绑定都还在 —— 正在重建 pane (第 " + attempt + " 次), 起来就是这同一个会话。你名下的 duty 仍开着 (见下): 接着做完, 用 chat_reply 交代。";
+    const text = "[agentteam] 你的 pane 不在了 (两次扫描确认), 会话与绑定都还在 —— 正在重建 pane (第 " + attempt + " 次), 起来就是这同一个会话。你名下的 duty 仍开着 (见下): 接着做完, 用 chat_reply 交代。";
     for (const room of rooms) {
       const s = deps.stateOf(room);
       if (!s || !s.members.has("wizard:" + uid)) continue;

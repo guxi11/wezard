@@ -1,5 +1,6 @@
 // Read code-mode transcripts as data. Never evaluate the recorded JavaScript.
 import { parse } from "acorn";
+import { canonicalToolName, isOurMcpTool } from "./brand-ids.js";
 import { stripSigil } from "./session-label.js";
 
 export const HINT_TOOL = /(?:^|__)(delegate|clone_wizard|spawn_wizard|stop_wizard|schedule_task|chat_ask|chat_reply|chat_say|notify|send_file)$/;
@@ -40,7 +41,7 @@ export const toolReplies = (value: unknown, depth = 0): Facts[] => {
 type Syntax = { type: string; [key: string]: any };
 const UNKNOWN = Symbol("not static");
 
-/** 静态成员链: `mcp.wezard.chat_ask` / `mcp["wezard"].chat_ask` / `tools.mcp__wezard__x`。
+/** 静态成员链: `mcp.agentteam.chat_ask` (旧 pane: `mcp.wezard.…`) / `mcp["agentteam"].chat_ask` / `tools.mcp__agentteam__x`。
  *  调用结果、下标变量这些算不出名字的段一律返回 undefined —— 认不出就不猜。 */
 const memberPath = (n: Syntax | undefined): string | undefined => {
   if (!n) return undefined;
@@ -78,16 +79,14 @@ const literal = (n: Syntax | undefined, bindings: Map<string, unknown>): unknown
 /** 记进 transcript 的工具调用有好几种拼写, 归一成一种 (`accept` / HINT_TOOL 只认它):
  *  Claude code-mode 的 `tools.mcp__wezard__x` / `tools.exec_command`, CodeBuddy 的
  *  `mcp_wezard.x` 与 `mcp.wezard.x` (沙箱把命名空间和工具拆成两段)。 */
-const TOOL_SPELLINGS = ["mcp__wezard__", "mcp_wezard.", "mcp.wezard."] as const;
 const toolNameOf = (path: string): string | undefined => {
-  // tools.* 是 code-mode 的容器: 剩下那一段本身就是工具名。
-  if (path.startsWith("tools.")) return path.slice("tools.".length);
-  const spelling = TOOL_SPELLINGS.find((s) => path.startsWith(s));
-  return spelling === undefined ? undefined : "mcp__wezard__" + path.slice(spelling.length);
+  // tools.* 是 code-mode 的容器: 剩下那一段本身就是工具名 (新旧 server 名都归一成新名)。
+  if (path.startsWith("tools.")) { const rest = path.slice("tools.".length); return canonicalToolName(rest) ?? rest; }
+  return canonicalToolName(path);
 };
 
 export interface HintCall { toolName: string; toolInput: Facts }
-export const callsInExec = (source: string, accept: (name: string) => boolean = (name) => name.startsWith("mcp__wezard__") && HINT_TOOL.test(name)): HintCall[] => {
+export const callsInExec = (source: string, accept: (name: string) => boolean = (name) => isOurMcpTool(name) && HINT_TOOL.test(name)): HintCall[] => {
   if (source.length > 200_000) return [];
   try {
     // allowReturnOutsideFunction: REPL 的 code 是函数体, 顶层 return 是常态 —— 不放开整个解析直接失败。

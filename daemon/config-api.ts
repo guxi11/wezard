@@ -140,7 +140,7 @@ export const configGet = (
   }
   const head = p.length
     ? `${p.join(".")} · ${r.desc}${r.gate === "card" ? "  ✋" : ""}`
-    : `wezard 配置 (${sourcePath}) —— config_get({path}) 逐层展开; config_set({path, value, dryRun:true}) 先看 diff 再改`;
+    : `agentteam 配置 (${sourcePath}) —— config_get({path}) 逐层展开; config_set({path, value, dryRun:true}) 先看 diff 再改`;
   const kids = childKeys(r.core)
     .map((k) => resolve(ConfigSchema, [...p, k])!)
     .filter((c) => visible(c, secrets))

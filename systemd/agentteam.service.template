@@ -1,5 +1,5 @@
 [Unit]
-Description=wezard daemon (WeCom remote control for Claude Code)
+Description=agentteam daemon (WeCom remote control for Claude Code)
 After=network-online.target
 Wants=network-online.target
 
