@@ -9,7 +9,7 @@ pass() { exit 0; }
 PAYLOAD=$(cat) || pass
 
 # 归属闸门同 pre-tool-use.sh: 只管 wezard 自己 spawn 的会话。
-if [[ "${WEZARD_MANAGED:-}" != "1" ]]; then
+if [[ "${AGENTTEAM_MANAGED:-${WEZARD_MANAGED:-}}" != "1" ]]; then
   [[ -n "${TMUX_PANE:-}" ]] && command -v tmux >/dev/null 2>&1 || pass
   [[ "$(tmux show-options -pqv -t "$TMUX_PANE" @wezard_managed 2>/dev/null || true)" == "1" ]] || pass
 fi
@@ -17,8 +17,15 @@ command -v jq >/dev/null 2>&1 || pass
 command -v curl >/dev/null 2>&1 || pass
 
 # 控制面 = daemon 的 unix socket (规则同 pre-tool-use.sh; 不再读旧的 WEZARD_DAEMON_URL)。
-STATE_DIR="${WEZARD_STATE_DIR:-${HOME:-}/.wezard/state}"
-SOCK="${WEZARD_DAEMON_SOCK:-$STATE_DIR/run/daemon.sock}"
+# home 目录: $AGENTTEAM_HOME → $WEZARD_HOME → ~/.agentteam (还没迁的老机器回落 ~/.wezard);
+# 规则同 shared/home.ts。环境变量同理: AGENTTEAM_* 优先, WEZARD_* 回落 (旧 pane 启动行里只有后者)。
+AT_HOME="${AGENTTEAM_HOME:-${WEZARD_HOME:-}}"
+if [[ -z "$AT_HOME" ]]; then
+  AT_HOME="${HOME:-}/.agentteam"
+  [[ -e "$AT_HOME" || -L "$AT_HOME" || ! -d "${HOME:-}/.wezard" ]] || AT_HOME="${HOME:-}/.wezard"
+fi
+STATE_DIR="${AGENTTEAM_STATE_DIR:-${WEZARD_STATE_DIR:-$AT_HOME/state}}"
+SOCK="${AGENTTEAM_DAEMON_SOCK:-${WEZARD_DAEMON_SOCK:-$STATE_DIR/run/daemon.sock}}"
 URL="http://wezard/room/stop-check"
 BODY=$(jq -c --arg pane "${TMUX_PANE:-}" '{sessionId:(.session_id // ""), tmuxPane:$pane, stopHookActive:(.stop_hook_active // false)}' <<<"$PAYLOAD" 2>/dev/null) || pass
 RESP=$(curl -sS --noproxy '*' --unix-socket "$SOCK" --max-time 5 -H 'content-type: application/json' -d "$BODY" "$URL" 2>/dev/null) || pass

@@ -53,13 +53,21 @@ const loadChromium = async () => {
   return undefined;
 };
 
+// 状态目录: 规则同 shared/home.ts ($AGENTTEAM_HOME → $WEZARD_HOME → ~/.agentteam, 没迁的老机器回落 ~/.wezard)。
+const AT_HOME = (() => {
+  const e = process.env.AGENTTEAM_HOME || process.env.WEZARD_HOME;
+  if (e) return resolve(e.replace(/^~(?=\/|$)/, homedir()));
+  const fresh = join(homedir(), ".agentteam");
+  return existsSync(fresh) || !existsSync(join(homedir(), ".wezard")) ? fresh : join(homedir(), ".wezard");
+})();
+
 // ── 守护进程地址 + 票据 ────────────────────────────────────────────────────────────────
 const readConfig = () => {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  const path = [process.env.WEZARD_CONFIG, "~/.wezard/config.jsonc", "~/.wezard/config.json"].filter(Boolean).map(expand).find(existsSync);
+  const path = [process.env.AGENTTEAM_CONFIG || process.env.WEZARD_CONFIG, join(AT_HOME, "config.jsonc"), join(AT_HOME, "config.json")].filter(Boolean).map(expand).find(existsSync);
   const cfg = path ? parseJsonc(readFileSync(path, "utf8")) ?? {} : {};
   const d = cfg.daemon ?? {};
-  const stateDir = expand(d.stateDir ?? "~/.wezard/state");
+  const stateDir = expand(d.stateDir ?? join(AT_HOME, "state"));
   return { root, host: d.host ?? "127.0.0.1", port: viewPortOf(stateDir) ?? d.port ?? 17890, stateDir };
 };
 
@@ -92,7 +100,7 @@ const target = (() => {
 
 const outPath = (() => {
   if (o.out) return resolve(expand(o.out));
-  const dir = join(HOME, ".wezard", "shots");
+  const dir = join(AT_HOME, "shots");
   mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const tag = (o.role ?? "page").replace(/[^\w.-]+/g, "_").slice(0, 40);
@@ -101,7 +109,7 @@ const outPath = (() => {
 mkdirSync(dirname(outPath), { recursive: true });
 
 // ── 单实例锁: 3.7GB 的机器上并发两个 chromium 会被 earlyoom 点名 ────────────────────────
-const lockFile = join(HOME, ".wezard", "shots", ".lock");
+const lockFile = join(AT_HOME, "shots", ".lock");
 mkdirSync(dirname(lockFile), { recursive: true });
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const takeLock = () => {

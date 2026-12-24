@@ -18,6 +18,12 @@
 - 定时陈旧清理丢了 `noMirror`, 绑定 room 里收账行会发进企微 (`daemon/index.ts`)。
 
 ### Changed
+- **BREAKING · 状态目录 / 环境变量 / 服务名改名 wezard → agentteam (R2; 设计 `docs/evolve/agentteam-transport.md` §5)** — 默认状态目录 `~/.wezard` → `~/.agentteam`, 服务名 `com.wezard.daemon|svr` → `com.agentteam.daemon|svr`、`wezard.service` / `wezard-svr.service` → `agentteam.service` / `agentteam-svr.service`; 老机器升级后零感知, 数据不丢:
+  - **自动迁移 (`shared/home.ts` `migrateHome`; `daemon/index.ts` 在 `loadConfig` 之前、`cli/wezard.sh` 起手、`scripts/install.sh` 各调一次, 三处同语义)**: 仅当 `~/.wezard` 是真目录且 `~/.agentteam` 不存在 → 原子 `rename` 成 `~/.agentteam`, 再留软链 `~/.wezard → ~/.agentteam`, config 里写死的绝对路径、task 文件、在跑 pane 的启动行、旧 hook 都靠这条软链继续可用; 两者都在 / `~/.wezard` 已是软链 / 显式设了 `$AGENTTEAM_HOME`·`$WEZARD_HOME` / 任何一步失败 → 不动, 只打日志, 绝不删数据 (软链没建成会把 rename 回滚; 迁移没成时 home 回落仍在用的 `~/.wezard`, 不会掉进空目录)。控制 socket 的「目录不能是软链」检查只看 `run/` 这一级, 走软链祖先路径的客户端照常连得上 (`tests/home-migrate.test.ts` 覆盖)。
+  - **home 单一派生**: `$AGENTTEAM_HOME` → `$WEZARD_HOME` → `~/.agentteam`; `shared/` · `cli/` 里的 `~/.wezard` 字面量 (config 各缺省值改成惰性派生、`SECRETS_PATH`、daemon-token、tasks、codex、init / sync / skills / stats-backfill / ext …) 与 `hooks/*.sh`、`cli/wezard.sh` 都从它 (或同规则的 shell 片段) 派生。
+  - **环境变量**: 读侧 `AGENTTEAM_*` 优先、`WEZARD_*` 回落 (`envOf`, shell 侧 `${AGENTTEAM_X:-${WEZARD_X:-…}}`); 写侧两套都写 —— spawn 启动行、headless 注入 env、codex `-c` 覆盖与 hook 命令、`session-mcp-sock.json`、task-gate。旧 pane 启动行里只有 `WEZARD_*`, 新脚本照样认。
+  - **服务名**: launchd / systemd 模板与 `install.sh` / `uninstall.sh` / `wezard.sh` / `hooks/pre-tool-use.sh` 改新名; `install.sh` 发现旧 unit / plist 就先停用并删掉再装新的 (免得新旧两份抢同一个 socket), `uninstall` 两套名字都清, 升级后尚未重装时 `wezard.sh` 与 hook 继续认旧名。模板**文件名**暂沿用旧名 (`package.json` 的 `files` 清单按它列, 随 R1 一起改)。
+  - 测试: `tests/home-migrate.test.ts` (只有旧目录 → 迁移 + 软链 / 两者都在 → 不动 / 已是软链 → 不动 / 显式 home 不迁 / 环境变量优先级与写侧两套 / 软链祖先路径上的 socket / shell 侧同语义)。
 - **停滞泳道图例拆成三组, 消除「橙 / 红 / 蓝」同色异义 (admin 消息 824)** — 原来标题写「橙底 / 红底」(条带背景 = 状态), 下面图例的橙 / 红 (催办 / 群通报) 却是事件标记, 读起来互相矛盾; 现在分「条带 · 状态」(淡色方块, 与图上底色一致) / 「标记 · 账本事件」(图例里画的就是图上那个形状: 三角 / 菱形 / 方块 / 圆点 / 空心圆) / 「连线 · 依赖」, 标题只描述结构, 含义只写在各图例项上。
 - `rooms.staleGc.autoRunMin` 缺省 0 → 60: 空闲满 `minIdleMin` (1440) 且无未关子件 / 活跃 plan / 不在等人的账自动 canceled (不唤醒), 不再只靠手动 `wezard rooms gc`。
 

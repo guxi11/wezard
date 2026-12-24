@@ -18,6 +18,7 @@ import { EFFORTS } from "../shared/effort.js";
 import { TIERS } from "../shared/config.js";
 import { PlanInputSchema, PlanUpdateSchema } from "../shared/plan.js";
 import { present, recovery } from "./output.js";
+import { envOf } from "../shared/home.js";
 
 // daemon 内回打自己与 pane 里的 stdio 走同一条路径: resolveSelf 复用, 不改。
 // 地址是 unix socket (env WEZARD_DAEMON_SOCK, daemon 启动时自己设), 每次调用现读。
@@ -267,7 +268,7 @@ export const createWezardServer = (): McpServer => {
   // 工具面 —— 每个注册的工具都占模型的上下文, 而这些要么人在 IM 里有对应命令 (`/sessions`
   // `/chats`), 要么由 chat_ask / room_read 覆盖。路由都还在; `WEZARD_MCP_EXTRA=1` 把它们挂回来。
   const registerRare: typeof server.registerTool =
-    process.env.WEZARD_MCP_EXTRA === "1" ? server.registerTool.bind(server) : ((() => undefined) as never);
+    envOf("WEZARD_MCP_EXTRA") === "1" ? server.registerTool.bind(server) : ((() => undefined) as never);
 
   // v3 §2: 工作区是身份属性 —— set_workspace 只记录 (pendingCwd), 此后新开的会话/化身
   // 在该目录启动; 不再驱动 handoff, 也不再有 keep 问句那一支。

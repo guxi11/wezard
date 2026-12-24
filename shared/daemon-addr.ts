@@ -4,6 +4,7 @@
 // 只依赖 node 内建模块: mcp/relay.ts 每个 pane 一个进程, 不能为这一个函数拖进 zod / SDK。
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { envOf, homeRef } from "./home.js";
 
 /** 解析用的最小配置形状 (daemon.socket / daemon.stateDir), 免得这里 import 整个 Config。 */
 export interface DaemonAddrCfg {
@@ -25,16 +26,16 @@ export const defaultSocketIn = (stateDir: string): string => join(expand(stateDi
 export const daemonSocketPath = (cfg: DaemonAddrCfg): string =>
   cfg.daemon.socket?.trim() ? expand(cfg.daemon.socket.trim()) : defaultSocketIn(cfg.daemon.stateDir);
 
-/** 读不到配置的客户端 (hook / relay): env `WEZARD_DAEMON_SOCK` → `${WEZARD_STATE_DIR:-~/.wezard/state}/run/daemon.sock`。 */
+/** 读不到配置的客户端 (hook / relay): env `AGENTTEAM_DAEMON_SOCK` / `WEZARD_DAEMON_SOCK` → `${…STATE_DIR:-<home>/state}/run/daemon.sock`。 */
 export const socketFromEnv = (env: NodeJS.ProcessEnv = process.env): string =>
-  env.WEZARD_DAEMON_SOCK?.trim() || defaultSocketIn(env.WEZARD_STATE_DIR?.trim() || "~/.wezard/state");
+  envOf("WEZARD_DAEMON_SOCK", env)?.trim() || defaultSocketIn(envOf("WEZARD_STATE_DIR", env)?.trim() || homeRef("state"));
 
 /** 能读配置的客户端 (CLI): env 优先 (daemon 起的子进程都带), 其次配置, 最后缺省。 */
 export const clientSocketPath = (cfg?: DaemonAddrCfg, env: NodeJS.ProcessEnv = process.env): string =>
-  env.WEZARD_DAEMON_SOCK?.trim() || (cfg ? daemonSocketPath(cfg) : socketFromEnv(env));
+  envOf("WEZARD_DAEMON_SOCK", env)?.trim() || (cfg ? daemonSocketPath(cfg) : socketFromEnv(env));
 
 /** 路径过长则返回人话错误, 否则 undefined (启动时检查, 超长直接报错退出)。 */
 export const sockPathProblem = (path: string): string | undefined =>
   Buffer.byteLength(path) > MAX_SOCK_PATH_BYTES
-    ? `unix socket 路径过长 (${Buffer.byteLength(path)} 字节 > ${MAX_SOCK_PATH_BYTES}, sun_path 的上限): ${path} —— 把 daemon.socket 设短一点, 例如 ~/.wezard/d.sock`
+    ? `unix socket 路径过长 (${Buffer.byteLength(path)} 字节 > ${MAX_SOCK_PATH_BYTES}, sun_path 的上限): ${path} —— 把 daemon.socket 设短一点, 例如 ~/.agentteam/d.sock`
     : undefined;

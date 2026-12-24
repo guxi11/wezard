@@ -5,7 +5,10 @@ OS="$(uname -s)"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
 # label | systemd unit | entry script (for the pkill sweep)
+# 新旧两套名字都清: 改名前装的机器上可能只有旧的, 装过新版的只有新的, 半途升级的两者并存。
 SERVICES=(
+  "com.agentteam.daemon|agentteam.service|dist/daemon/index.js"
+  "com.agentteam.svr|agentteam-svr.service|dist/svr/index.js"
   "com.wezard.daemon|wezard.service|dist/daemon/index.js"
   "com.wezard.svr|wezard-svr.service|dist/svr/index.js"
 )

@@ -20,6 +20,7 @@ import { DAEMON_TOKEN_FILE, DAEMON_TOKEN_HEADER } from "../shared/daemon-token.j
 import { createWezardServer, mcpIdentity } from "../mcp/tools.js";
 import { toolLatency } from "./tool-latency.js";
 import { json, readBody, type Handler, type HttpServer } from "./http.js";
+import { envOf } from "../shared/home.js";
 
 const PANE_HEADER = "x-wezard-pane";
 const SESSION_HEADER = "x-wezard-session";
@@ -28,7 +29,7 @@ const SESSION_HEADER = "x-wezard-session";
 const RELAY_HEADER = "x-wezard-relay";
 /** initialize 之后多久还没见过 tools/list 就判「这个会话的工具面没被发现」。CLI 的 MCP 工具面是
  *  延迟加载的 (Claude Code 走 ToolSearch), 但注册本身一直在; 看不见是发现层的问题, 不是配置。 */
-const DISCOVERY_GRACE_MS = Number(process.env.WEZARD_MCP_DISCOVERY_MS) || 30_000;
+const DISCOVERY_GRACE_MS = Number(envOf("WEZARD_MCP_DISCOVERY_MS")) || 30_000;
 
 // Mirrors the stdio side's env reading: an empty value or a template that never
 // got expanded (`${WEZARD_PANE}` left verbatim in a config) is no identity at all.

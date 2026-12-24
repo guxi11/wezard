@@ -2,16 +2,47 @@
 # wezard CLI — talks to the local wezard daemon over its unix socket and toggles launchd/systemd.
 set -uo pipefail
 
-LABEL="com.wezard.daemon"
 HOME_DIR="$HOME"
 OS="$(uname -s)"
 
+# ── 改名 wezard → agentteam: 状态目录 / 服务名 ───────────────────────────────
+# home 目录: $AGENTTEAM_HOME → $WEZARD_HOME → ~/.agentteam (没迁成的老机器回落 ~/.wezard);
+# 规则与 shared/home.ts 同一套。
+resolve_home() {
+  local h="${AGENTTEAM_HOME:-${WEZARD_HOME:-}}"
+  if [[ -n "$h" ]]; then printf '%s' "${h/#\~/$HOME_DIR}"; return; fi
+  if [[ -e "$HOME_DIR/.agentteam" || -L "$HOME_DIR/.agentteam" || ! -d "$HOME_DIR/.wezard" ]]; then printf '%s' "$HOME_DIR/.agentteam"
+  else printf '%s' "$HOME_DIR/.wezard"; fi
+}
+# 只有 ~/.wezard 是真目录、~/.agentteam 不存在 (且没显式指定 home) 时: 原子 mv + 留软链
+# ~/.wezard → ~/.agentteam (config 里的绝对路径 / task / 在跑 pane 的启动行 / 旧 hook 靠它继续可用)。
+# 其余一律不动, 失败只打日志, 绝不删数据; 软链没建成就回滚 mv。同 shared/home.ts migrateHome。
+migrate_home() {
+  [[ -n "${AGENTTEAM_HOME:-}${WEZARD_HOME:-}" ]] && return 0
+  local old="$HOME_DIR/.wezard" new="$HOME_DIR/.agentteam"
+  [[ -d "$old" && ! -L "$old" && ! -e "$new" && ! -L "$new" ]] || return 0
+  if ! mv "$old" "$new" 2>/dev/null; then echo "[wezard] migrate ~/.wezard → ~/.agentteam failed — keeping ~/.wezard" >&2; return 0; fi
+  if ln -s "$new" "$old" 2>/dev/null; then echo "[wezard] state dir migrated: ~/.wezard → ~/.agentteam (~/.wezard kept as a symlink)" >&2
+  else mv "$new" "$old" 2>/dev/null; echo "[wezard] migrate: symlink failed, rolled back — keeping ~/.wezard" >&2; fi
+  return 0
+}
+migrate_home
+AT_HOME="$(resolve_home)"
+
+# 服务名: 新装 com.agentteam.* / agentteam*.service; 升级后还没重装 (旧 unit 仍在, 新的不在) 就继续用旧名,
+# 这样 reload / stop 在 install.sh 换名之前也照常工作。
+LABEL="com.agentteam.daemon"; UNIT="agentteam.service"
+case "$OS" in
+  Darwin) [[ ! -f "$HOME_DIR/Library/LaunchAgents/$LABEL.plist" && -f "$HOME_DIR/Library/LaunchAgents/com.wezard.daemon.plist" ]] && LABEL="com.wezard.daemon" ;;
+  Linux)  [[ ! -f "$HOME_DIR/.config/systemd/user/$UNIT" && -f "$HOME_DIR/.config/systemd/user/wezard.service" ]] && UNIT="wezard.service" ;;
+esac
+
 # 控制面 = daemon 的 unix socket (别的 uid 连不上)。路径规则同 shared/daemon-addr.ts:
-# env WEZARD_DAEMON_SOCK → config daemon.socket → ${stateDir}/run/daemon.sock → ~/.wezard/state/run/daemon.sock。
+# env AGENTTEAM_DAEMON_SOCK / WEZARD_DAEMON_SOCK → config daemon.socket → ${stateDir}/run/daemon.sock → <home>/state/run/daemon.sock。
 # 读不到 daemon 时没法问 /status, 所以配置在这里按文本粗读 (只看 "daemon": {…} 块里的键)。
 daemon_conf() {
   local f
-  for f in "${WEZARD_CONFIG:-}" "$HOME_DIR/.wezard/config.jsonc" "$HOME_DIR/.wezard/config.json"; do
+  for f in "${AGENTTEAM_CONFIG:-${WEZARD_CONFIG:-}}" "$AT_HOME/config.jsonc" "$AT_HOME/config.json"; do
     [[ -n "$f" && -f "$f" ]] || continue
     sed -e 's|^[[:space:]]*//.*||' -e 's|[[:space:]]//.*$||' "$f" | awk -v k="$1" '
       /"daemon"[[:space:]]*:[[:space:]]*\{/ { on = 1 }
@@ -23,11 +54,11 @@ daemon_conf() {
 }
 resolve_sock() {
   local v
-  if [[ -n "${WEZARD_DAEMON_SOCK:-}" ]]; then v="$WEZARD_DAEMON_SOCK"
+  if [[ -n "${AGENTTEAM_DAEMON_SOCK:-${WEZARD_DAEMON_SOCK:-}}" ]]; then v="${AGENTTEAM_DAEMON_SOCK:-$WEZARD_DAEMON_SOCK}"
   else
     v="$(daemon_conf socket)"
     if [[ -z "$v" ]]; then
-      v="$(daemon_conf stateDir)"; v="${v:-$HOME_DIR/.wezard/state}"; v="${v%/}/run/daemon.sock"
+      v="$(daemon_conf stateDir)"; v="${v:-$AT_HOME/state}"; v="${v%/}/run/daemon.sock"
     fi
   fi
   printf '%s' "${v/#\~/$HOME_DIR}"
@@ -87,7 +118,7 @@ wezard <subcommand>
                          outward-facing agent bridge (CoC): enroll (owner approves a card), ask a wizard, collect answers
   update                 npm i -g wezard@latest + repoint/restart daemon + sync (one command, see /wezard:update)
   uninstall              full teardown: stop daemon + unsync + plugin uninstall + remove daemon (run before `npm uninstall -g`)
-                         add `--purge` to also delete ~/.wezard state
+                         add `--purge` to also delete the state dir (~/.agentteam)
   version                print wezard version
   help
 EOF
@@ -143,17 +174,17 @@ wait_down() { local end=$((SECONDS + 30)); while (( SECONDS < end )); do probe |
 # minimal images where D-Bus is unreachable). Detached background node process,
 # pidfile-tracked so svc_unregister can find it again. augmentedPath isn't
 # needed here — the CLI itself already runs with the user's interactive PATH.
-PIDFILE="$HOME_DIR/.wezard/daemon.pid"
+PIDFILE="$AT_HOME/daemon.pid"
 DAEMON_ENTRY="$REPO_ROOT/dist/daemon/index.js"
 nohup_start() {
   [[ -f "$DAEMON_ENTRY" ]] || { echo "[wezard] missing $DAEMON_ENTRY — run 'npm run build'" >&2; return 1; }
-  mkdir -p "$HOME_DIR/.wezard"
+  mkdir -p "$AT_HOME"
   # Unlike systemd, nohup hands the daemon the caller's env — and `reload` is
   # routinely run from inside a wizard's own tmux pane. A daemon carrying
   # $TMUX/$TMUX_PANE gets its `tmux new-session` refused as nested.
   env -u TMUX -u TMUX_PANE nohup "$(command -v node)" "$DAEMON_ENTRY" \
-    >> "$HOME_DIR/.wezard/daemon.stdout.log" \
-    2>> "$HOME_DIR/.wezard/daemon.stderr.log" &
+    >> "$AT_HOME/daemon.stdout.log" \
+    2>> "$AT_HOME/daemon.stderr.log" &
   echo $! > "$PIDFILE"
 }
 nohup_stop() {
@@ -187,7 +218,7 @@ ensure_up() {
       # detached node process. reload/restart already ran graceful_stop, but a
       # stale nohup pid may still be around — clear it before relaunching.
       if have_systemd_user; then
-        systemctl --user restart wezard.service 2>/dev/null || { echo "[wezard] systemctl --user restart failed" >&2; return 1; }
+        systemctl --user restart "$UNIT" 2>/dev/null || { echo "[wezard] systemctl --user restart failed" >&2; return 1; }
       else
         echo "[wezard] no systemd user session (container?) — starting daemon via nohup" >&2
         nohup_stop
@@ -212,7 +243,7 @@ daemon_pid() {
   case "$OS" in
     Darwin) p="$(launchctl print "gui/$(id -u)/${LABEL}" 2>/dev/null | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\).*/\1/p' | head -1)" ;;
     Linux)
-      if have_systemd_user; then p="$(systemctl --user show wezard.service -p MainPID --value 2>/dev/null)"
+      if have_systemd_user; then p="$(systemctl --user show "$UNIT" -p MainPID --value 2>/dev/null)"
       else p="$(cat "$PIDFILE" 2>/dev/null)"; fi ;;
   esac
   [[ "$p" =~ ^[1-9][0-9]*$ ]] && echo "$p"
@@ -251,7 +282,7 @@ svc_unregister() {
     Darwin) launchctl bootout "gui/$(id -u)/${LABEL}" 2>/dev/null \
               || launchctl unload "$PLIST" 2>/dev/null || true ;;
     Linux)
-      if have_systemd_user; then systemctl --user stop wezard.service 2>/dev/null || true
+      if have_systemd_user; then systemctl --user stop "$UNIT" 2>/dev/null || true
       else nohup_stop; fi ;;
   esac
 }
@@ -313,8 +344,8 @@ case "$cmd" in
     ;;
   pending) http_get /pending | jq . 2>/dev/null || http_get /pending ;;
   rooms)
-    # 归档管理走控制 socket 的口令路由 (POST /rooms/*), 口令现读 ~/.wezard/daemon-token。
-    tok="$(cat "$HOME_DIR/.wezard/daemon-token" 2>/dev/null || true)"
+    # 归档管理走控制 socket 的口令路由 (POST /rooms/*), 口令现读 <home>/daemon-token。
+    tok="$(cat "$AT_HOME/daemon-token" 2>/dev/null || true)"
     rooms_req() { curl -sS --noproxy '*' --unix-socket "$SOCK" --max-time 300 -H "x-wezard-token: $tok" -H 'content-type: application/json' "$@"; }
     sub="${1:-list}"; shift || true
     case "$sub" in
@@ -367,11 +398,11 @@ case "$cmd" in
     ;;
   logs)
     log_path=$(http_get /status 2>/dev/null | jq -r '.logFile // empty' 2>/dev/null || true)
-    log_path="${log_path:-$HOME_DIR/.wezard/daemon.log}"
+    log_path="${log_path:-$AT_HOME/daemon.log}"
     # On the nohup fallback path there's no daemon.log — stdout/stderr go to
     # separate files. Prefer whichever actually exists so `logs` isn't empty.
-    if [[ ! -f "$log_path" && -f "$HOME_DIR/.wezard/daemon.stderr.log" ]]; then
-      log_path="$HOME_DIR/.wezard/daemon.stderr.log"
+    if [[ ! -f "$log_path" && -f "$AT_HOME/daemon.stderr.log" ]]; then
+      log_path="$AT_HOME/daemon.stderr.log"
     fi
     if [[ ! -f "$log_path" ]]; then
       echo "[wezard] daemon has never started — no log file at $log_path" >&2
@@ -434,15 +465,15 @@ case "$cmd" in
     daemon_home() {
       case "$OS" in
         Darwin) [[ -f "$PLIST" ]] && sed -n 's|.*<string>\(.*\)/dist/daemon/index.js</string>.*|\1|p' "$PLIST" | head -1 ;;
-        Linux)  local u="$HOME_DIR/.config/systemd/user/wezard.service"
+        Linux)  local u="$HOME_DIR/.config/systemd/user/$UNIT"
                 [[ -f "$u" ]] && sed -n 's|^WorkingDirectory=||p' "$u" | head -1 ;;
       esac
     }
     is_dev_checkout() { [[ -d "$1/.git" || -f "$1/tsconfig.json" ]]; }
     svr_registered() {
       case "$OS" in
-        Darwin) [[ -f "$HOME_DIR/Library/LaunchAgents/com.wezard.svr.plist" ]] ;;
-        Linux)  [[ -f "$HOME_DIR/.config/systemd/user/wezard-svr.service" ]] ;;
+        Darwin) [[ -f "$HOME_DIR/Library/LaunchAgents/com.agentteam.svr.plist" || -f "$HOME_DIR/Library/LaunchAgents/com.wezard.svr.plist" ]] ;;
+        Linux)  [[ -f "$HOME_DIR/.config/systemd/user/agentteam-svr.service" || -f "$HOME_DIR/.config/systemd/user/wezard-svr.service" ]] ;;
       esac
     }
 
@@ -483,7 +514,7 @@ case "$cmd" in
   uninstall)
     # Order matters: stop the daemon FIRST so it can't rewrite settings/lock
     # files mid-teardown; then strip MCP/env from agent settings; then remove
-    # the plist/unit + Claude plugin registration. State at ~/.wezard is
+    # the plist/unit + Claude plugin registration. State at ~/.agentteam is
     # preserved unless `--purge` is given.
     purge=0
     [[ "${1:-}" == "--purge" ]] && purge=1
@@ -492,12 +523,18 @@ case "$cmd" in
     SYNC_SCRIPT="$REPO_ROOT/dist/cli/sync.js"
     [[ -f "$SYNC_SCRIPT" ]] && "$NODE_BIN" "$SYNC_SCRIPT" --remove || true
     bash "$REPO_ROOT/scripts/uninstall.sh"
-    rm -f "$HOME_DIR/.wezard/sync.lock.json"
+    rm -f "$AT_HOME/sync.lock.json"
     if (( purge )); then
-      rm -rf "$HOME_DIR/.wezard"
-      echo "[wezard] state purged (~/.wezard removed)"
+      # 状态目录 + 迁移时留下的 ~/.wezard 软链 (只删链本身); 路径异常 (空 / $HOME / /) 一律不动。
+      if [[ -n "$AT_HOME" && "$AT_HOME" != "/" && "$AT_HOME" != "$HOME_DIR" ]]; then
+        rm -rf "$AT_HOME"
+        [[ -L "$HOME_DIR/.wezard" ]] && rm -f "$HOME_DIR/.wezard"
+        echo "[wezard] state purged ($AT_HOME removed)"
+      else
+        echo "[wezard] refusing to purge suspicious state dir '$AT_HOME'" >&2
+      fi
     else
-      echo "[wezard] cleaned. state kept at ~/.wezard — remove with 'wezard uninstall --purge' or 'rm -rf ~/.wezard'"
+      echo "[wezard] cleaned. state kept at $AT_HOME — remove with 'wezard uninstall --purge' or 'rm -rf $AT_HOME'"
     fi
     echo "[wezard] safe to 'npm uninstall -g wezard' now"
     ;;

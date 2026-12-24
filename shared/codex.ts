@@ -2,6 +2,7 @@ import { readdirSync, openSync, readSync, closeSync, readFileSync, mkdirSync, wr
 import { join } from "node:path";
 import type { NormalizedTranscriptLine } from "./cli-backends.js";
 import { expandHome } from "./paths.js";
+import { homeRef } from "./home.js";
 
 export interface CodexPaneSession {
   sessionId: string;
@@ -10,7 +11,7 @@ export interface CodexPaneSession {
   pane: string;
   startedAt: number;
 }
-let stateDir = "~/.wezard/state";
+let stateDir = homeRef("state");
 export const bindCodexStateDir = (dir: string): void => { stateDir = dir; };
 
 /** SessionStart supplies the actual thread/pane identity, even before a prompt. */

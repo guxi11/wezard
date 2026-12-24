@@ -26,17 +26,18 @@ import { DAEMON_TOKEN_HEADER, readDaemonToken } from "../shared/daemon-token.js"
 import { sleep } from "../shared/std.js";
 import { cliSocketPath } from "../shared/cli-socket.js";
 import { daemonRequest } from "../shared/daemon-client.js";
+import { homeRef } from "../shared/home.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = pathResolve(here, "..", "..");
 
-const CONFIG = "~/.wezard/config.jsonc";
-const SECRETS = "~/.wezard/secrets.json";
+const CONFIG = homeRef("config.jsonc");
+const SECRETS = homeRef("secrets.json");
 const CLAIM_PHRASE = "将本对话设置为默认会话";
 const SVR_HOST = "0.0.0.0";
 const SVR_PORT = 17891;
-const SVR_STATE = "~/.wezard/svr";
-const SVR_TOKEN_FILE = "~/.wezard/svr-token";
+const SVR_STATE = homeRef("svr");
+const SVR_TOKEN_FILE = homeRef("svr-token");
 
 // ── Pretty output (no ink — keep deps light) ─────────────────────────
 const c = {
@@ -147,7 +148,7 @@ const waitSvrReady = async (port: number, timeoutMs: number): Promise<void> => {
     await sleep(500);
   }
   throw new Error(
-    `svr did not answer /healthz on :${port} — 查看 ~/.wezard/svr.stderr.log (端口占用?)`,
+    `svr did not answer /healthz on :${port} — 查看 ~/.agentteam/svr.stderr.log (端口占用?)`,
   );
 };
 
@@ -340,7 +341,7 @@ const main = async (): Promise<void> => {
     { path: ["bot", "websocketUrl"], value: "wss://openws.work.weixin.qq.com" },
     { path: ["defaultChat"], value: "" },
     { path: ["wrc", "defaultCli"], value: backendNameFor(primary) },
-    { path: ["wrc", "cwd"], value: "~/.wezard/workspace" },
+    { path: ["wrc", "cwd"], value: homeRef("workspace") },
     { path: ["wrc", "allowFrom"], value: [] },
     { path: ["approval", "enabled"], value: enableHook },
     { path: ["approval", "matcher"], value: ".*" },
@@ -378,7 +379,7 @@ const main = async (): Promise<void> => {
 // 这里只保证"知识"到位 —— 所以离线 / 没装 CLI 的用户也不该在这一步失败。
 const installBundledSkills = (): void => {
   const stateDir = (() => {
-    try { return expandHome(loadConfig().config.daemon.stateDir); } catch { return expandHome("~/.wezard/state"); }
+    try { return expandHome(loadConfig().config.daemon.stateDir); } catch { return expandHome(homeRef("state")); }
   })();
   const reports = ensureBundledSkills(stateDir);
   for (const r of reports) {

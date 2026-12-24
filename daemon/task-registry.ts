@@ -14,6 +14,7 @@ import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import { expandHome } from "../shared/paths.js";
+import { homeRef } from "../shared/home.js";
 import { loadJsonMap } from "../shared/json-map-store.js";
 import {
   TASK_EXT, TASKS_DIR, fileOfTaskId, normalizeTask, renderTaskFile, taskIdOfFile,
@@ -46,7 +47,7 @@ export const openTaskRegistry = async (
 ): Promise<TaskRegistry> => {
   const dir = expandHome(dirPath);
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  const state = loadJsonMap<TaskState>("~/.wezard/task-state.json", undefined, { strict: true });
+  const state = loadJsonMap<TaskState>(homeRef("task-state.json"), undefined, { strict: true });
 
   let tasks = new Map<string, TaskRecord>();
   let errors: Record<string, string> = {};

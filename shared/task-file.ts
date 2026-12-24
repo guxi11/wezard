@@ -17,10 +17,11 @@
 //
 // 本模块只做纯的那一半: 形状、校验、模板渲染、路径。加载与执行在 daemon/。
 import { basename, join } from "node:path";
+import { homeRef } from "./home.js";
 import type { Trigger, TriggerHelpers } from "./trigger.js";
 import { describeTrigger, toTrigger } from "./trigger.js";
 
-export const TASKS_DIR = "~/.wezard/tasks";
+export const TASKS_DIR = homeRef("tasks");
 export const TASK_EXT = ".task.mjs";
 
 /** gate 拿到的环境。`sh` 的 cwd 默认就是这条任务目标 wizard 的工作区。 */

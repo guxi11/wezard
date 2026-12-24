@@ -1,5 +1,6 @@
 import { recordCodexPaneSession } from "../shared/codex.js";
 import { codexHookLaunchArgs, codexHookCommand, prepareCodexSession, codexSandboxLaunchArgs, codexSandboxMode, codexSandboxArgConflict } from "../shared/codex-hooks.js";
+import { envOf, envPairs } from "../shared/home.js";
 // Auto-spawn helper for mirror mode.
 //
 // Goal: from a WeCom inbound, materialize a fresh `claude` process inside a
@@ -86,7 +87,7 @@ const SESSION_GONE_RE = /can't find session|no server running|session not found/
 const NO_CONVERSATION_RE = /No conversation found/;
 
 export const TMUX_TIMEOUT_MS = ((): number => {
-  const raw = Number(process.env.WEZARD_TMUX_TIMEOUT_MS);
+  const raw = Number(envOf("WEZARD_TMUX_TIMEOUT_MS"));
   return Number.isFinite(raw) && raw >= 0 ? raw : 10_000;
 })();
 
@@ -197,7 +198,6 @@ const ANTI_UPDATE_ENV = ["-e", "DISABLE_AUTO_UPDATE=true", "-e", "DISABLE_UPDATE
 // hooks.json), 每个人自己开的 CLI 会话也会触发它。只有 wezard spawn 出来的 CLI
 // 进程带这个变量, hook 据此把别的会话原样交回 CLI 的权限流程 —— 子进程 (子代理 /
 // 工具 exec 出来的命令) 自然继承, 所以它只加在启动行上, 不加在 pane 的 shell env。
-const MANAGED_ENV = "WEZARD_MANAGED=1";
 
 /** 启动行的环境前缀: 归属标记 + hook / wezard MCP 需要的 daemon 地址。这几项原来由
  *  `wezard sync` 写进全机 settings.json 的 env —— 那会让每个人自己开的 CLI 也带着
@@ -205,15 +205,15 @@ const MANAGED_ENV = "WEZARD_MANAGED=1";
 const launchEnv = (cfg: Config, backendName?: string): string[] => {
   const stateDir = expandHome(cfg.daemon.stateDir);
   const env = [
-    MANAGED_ENV,
+    ...envPairs("WEZARD_MANAGED", "1"),
     // wizard 不用 claude.ai 远程连接器 (Gmail / Drive / Docs ...): 关掉省每进程约 10~12MB、
     // 启动时的连接请求和提示里的工具名。不认该变量的后端 (codebuddy / codex) 直接忽略。
     "ENABLE_CLAUDEAI_MCP_SERVERS=false",
     // 控制面是 unix socket: hook / relay / codex-hook 都从这个变量找它。不再带旧的
     // WEZARD_DAEMON_BASE / WEZARD_DAEMON_URL (TCP 地址)。
-    `WEZARD_DAEMON_SOCK=${shQuote(daemonSocketPath(cfg))}`,
-    `WEZARD_STATE_DIR=${shQuote(stateDir)}`,
-    `WEZARD_HOOK_TIMEOUT=${cfg.approval.hookTimeoutSec}`,
+    ...envPairs("WEZARD_DAEMON_SOCK", shQuote(daemonSocketPath(cfg))),
+    ...envPairs("WEZARD_STATE_DIR", shQuote(stateDir)),
+    ...envPairs("WEZARD_HOOK_TIMEOUT", String(cfg.approval.hookTimeoutSec)),
   ];
   // tclaude 启动时会拉更新清单, 发现新版本就在 TTY 上问 "Update tclaude to x? [Y/n]",
   // 吞掉首条注入 (只认 "1" 为跳过)。只在 wezard spawn 的进程里设, 不影响人手跑的那份。
@@ -287,7 +287,7 @@ const warmInflight = new Set<string>();
 // reload 后池是空的, warm session 里却可能留着上一个进程的 pane —— 第一次补位前清一次。
 let warmSwept = false;
 
-const warmEnabled = (): boolean => process.env.WEZARD_WARM_SHELL !== "0";
+const warmEnabled = (): boolean => envOf("WEZARD_WARM_SHELL") !== "0";
 const warmSessionOf = (cfg: Config): string => `${cfg.wrc.tmuxPrefix}-warm`;
 
 /** 槽键 = realpath 后的 cwd: `-c` 收的是原样字符串, 但同一个目录的两种写法该占一槽。 */
@@ -480,7 +480,7 @@ const pooledSids = new Set<string>();
 const claimedSids = new Map<string, number>();
 
 const sparePoolEnabled = (cfg: Config): boolean =>
-  process.env.WEZARD_SPARE_POOL !== "0" && cfg.wrc.sparePool.enabled;
+  envOf("WEZARD_SPARE_POOL") !== "0" && cfg.wrc.sparePool.enabled;
 
 export const sparePoolFencedSids = (now = Date.now()): string[] => {
   for (const [sid, at] of claimedSids) if (now - at > SPARE_FENCE_MS) claimedSids.delete(sid);
@@ -1320,6 +1320,7 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
         "-c", `mcp_servers.wezard.command=${JSON.stringify(process.execPath)}`,
         "-c", `mcp_servers.wezard.args=${JSON.stringify([mcpEntry(cfg.daemon.mcpTransport)])}`,
         "-c", `mcp_servers.wezard.env.WEZARD_DAEMON_SOCK=${JSON.stringify(daemonSocketPath(cfg))}`,
+        "-c", `mcp_servers.wezard.env.AGENTTEAM_DAEMON_SOCK=${JSON.stringify(daemonSocketPath(cfg))}`,
         "-c", `mcp_servers.wezard.env.TMUX_PANE=${JSON.stringify(pane)}`,
         "-c", `mcp_servers.wezard.env.CODEX_THREAD_ID=${JSON.stringify(sessionId)}`,
       ] : []),

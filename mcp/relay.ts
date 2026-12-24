@@ -20,9 +20,10 @@ import { request } from "node:http";
 import { createInterface } from "node:readline";
 import { socketFromEnv } from "../shared/daemon-addr.js";
 import { DAEMON_TOKEN_HEADER, readDaemonToken } from "../shared/daemon-token.js";
+import { envOf } from "../shared/home.js";
 
 // WEZARD_RELAY_RETRY_MS 只给测试缩短窗口用。
-const RETRY_WINDOW_MS = Number(process.env.WEZARD_RELAY_RETRY_MS) || 15_000;
+const RETRY_WINDOW_MS = Number(envOf("WEZARD_RELAY_RETRY_MS")) || 15_000;
 const RETRY_STEP_MS = 500;
 
 const sock = socketFromEnv();

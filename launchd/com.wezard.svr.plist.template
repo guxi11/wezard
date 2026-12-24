@@ -2,11 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Detail relay. `scripts/install.sh svr` materializes the real plist into
      ~/Library/LaunchAgents with absolute paths. host/port come from
-     ~/.wezard/config.jsonc (svr.*) — no CLI args here. -->
+     ~/.agentteam/config.jsonc (svr.*) — no CLI args here. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.wezard.svr</string>
+    <string>com.agentteam.svr</string>
 
     <key>ProgramArguments</key>
     <array>
@@ -41,8 +41,8 @@
     <integer>10</integer>
 
     <key>StandardOutPath</key>
-    <string>__HOME__/.wezard/svr.stdout.log</string>
+    <string>__AT_HOME__/svr.stdout.log</string>
     <key>StandardErrorPath</key>
-    <string>__HOME__/.wezard/svr.stderr.log</string>
+    <string>__AT_HOME__/svr.stderr.log</string>
 </dict>
 </plist>

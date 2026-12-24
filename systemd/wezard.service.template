@@ -15,8 +15,8 @@ RestartSec=5
 # own sessions on the same socket — on each reload / restart / crash. Stop only
 # the node process; panes outlive it by design (the next daemon re-attaches).
 KillMode=process
-StandardOutput=append:__HOME__/.wezard/daemon.stdout.log
-StandardError=append:__HOME__/.wezard/daemon.stderr.log
+StandardOutput=append:__AT_HOME__/daemon.stdout.log
+StandardError=append:__AT_HOME__/daemon.stderr.log
 Environment=NODE_ENV=production
 
 [Install]

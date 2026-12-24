@@ -6,6 +6,7 @@ import { charterInContext, charterPreamble, charterToRearm } from "../shared/cha
 import { codexSessions, codexSessionForPane, recordCodexPaneSession } from "../shared/codex.js";
 import { codexHookLaunchArgs, codexHookCommand, inspectCodexHooks, trustCodexHookSet, type CodexHook } from "../shared/codex-hooks.js";
 import { fileURLToPath } from "node:url";
+import { envBoth, envOf } from "../shared/home.js";
 // Mirror-mode bridge.
 //
 // Strategy: a running interactive `claude` exposes no local IPC. Its only
@@ -1984,7 +1985,7 @@ const injectViaTmux = async (target: string, text: string, images: string[], log
   // 替用户点掉框并吞掉这条消息。放到 codebuddy 早退之后就等于只保护了 claude。
   // Escape hatch: WEZARD_MODAL_GUARD=0, in case a future TUI layout trips it.
   // askq「聊聊这个」的 text 动作带 bypassModalGuard —— 贴入目标就是这只面板。
-  if (process.env.WEZARD_MODAL_GUARD !== "0" && !bypassModalGuard) {
+  if (envOf("WEZARD_MODAL_GUARD") !== "0" && !bypassModalGuard) {
     const modal = await detectModalPicker(target);
     if (modal.modal) {
       log.warn({ target, title: modal.title, backendName }, "mirror inject: modal picker on pane, refusing to inject");
@@ -2269,7 +2270,7 @@ const injectViaTmuxText = async (target: string, text: string, log: Logger, fres
   const sendEnter = async (): Promise<{ ok: boolean; reason?: string; transport?: boolean }> => {
     // A picker can open after the pre-paste gate, especially during a delayed
     // render. Check again before every Enter; askq text entry keeps its bypass.
-    if (process.env.WEZARD_MODAL_GUARD !== "0" && !bypassModalGuard) {
+    if (envOf("WEZARD_MODAL_GUARD") !== "0" && !bypassModalGuard) {
       const modal = await detectModalPicker(target);
       if (modal.modal || !modal.screen.trim())
         return { ok: false, reason: "native picker or unreadable pane before submission; refusing Enter" };
@@ -2453,10 +2454,11 @@ const injectViaSpawn = async (args: InjectArgs): Promise<InjectResult> => {
       // headless 这条也是 wezard 发起的会话: 带上归属标记, 它的工具调用才走 IM
       // 审批 (缺了它 hook 会当成别人的会话交回本地 CLI —— 而这里根本没有 TTY 可点)。
       env: {
-        ...process.env, PATH: augmentedPath(process.env.PATH), WEZARD_MANAGED: "1",
-        WEZARD_DAEMON_SOCK: daemonSocketPath(cfg),
-        WEZARD_STATE_DIR: expandHome(cfg.daemon.stateDir),
-        WEZARD_HOOK_TIMEOUT: String(cfg.approval.hookTimeoutSec),
+        ...process.env, PATH: augmentedPath(process.env.PATH),
+        ...envBoth("WEZARD_MANAGED", "1"),
+        ...envBoth("WEZARD_DAEMON_SOCK", daemonSocketPath(cfg)),
+        ...envBoth("WEZARD_STATE_DIR", expandHome(cfg.daemon.stateDir)),
+        ...envBoth("WEZARD_HOOK_TIMEOUT", String(cfg.approval.hookTimeoutSec)),
         // tclaude 的更新检查 / 提示只属于人手交互会话, wezard 的一次性注入不参与。
         ...(backend.name === "tclaude" ? { TCLAUDE_SKIP_UPDATE: "1" } : {}),
       },
@@ -7333,7 +7335,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     // `wezard use cli` 同一票否决: 本地原生框是给人的, daemon 代按就等于审批没回退。
     const guard = () => maintenanceValid(a, pane, sid, gen, signal)
       && (cliOf(a) === "codex" || (cfg.approval.enabled && readHookMode(cfg.daemon.stateDir) === "wecom"))
-      && process.env.WEZARD_PICKER_SENTINEL !== "0";
+      && envOf("WEZARD_PICKER_SENTINEL") !== "0";
     if (!guard()) return;
     await withPaneInput(pane, async (live) => {
       const valid = () => guard() && live();
@@ -7468,7 +7470,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     }, { guard });
   };
   const pickerTick = (): void => {
-    if (process.env.WEZARD_PICKER_SENTINEL === "0") return;
+    if (envOf("WEZARD_PICKER_SENTINEL") === "0") return;
     for (const a of byTarget.values()) {
       if (!a.tmuxPane || (cliOf(a) !== "codex" && (!cfg.approval.enabled || readHookMode(cfg.daemon.stateDir) === "cli"))) continue;
       const pane = a.tmuxPane, sid = a.sessionId, gen = a.injectGen ?? 0;
@@ -8826,7 +8828,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         // fine — pure noise. A genuinely dropped message still surfaces as the
         // `[mirror] ✗` hard failure above. Opt back in with
         // WEZARD_WARN_UNCERTAIN_INJECT=1 if you want the (noisy) heads-up.
-        if (r.uncertain && !armMigration && process.env.WEZARD_WARN_UNCERTAIN_INJECT === "1") {
+        if (r.uncertain && !armMigration && envOf("WEZARD_WARN_UNCERTAIN_INJECT") === "1") {
           sendStandalone(a, `[mirror] ⚠️ 消息已发送,但目标会话似乎正忙或未响应(输入框未清空),可能未被处理。可稍后重试,或用 \`/sessions\` 切到其它会话。`);
         }
         // Follow a user-initiated same-dir fork (/clear or manual restart in the
