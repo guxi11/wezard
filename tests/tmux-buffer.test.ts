@@ -24,7 +24,7 @@ for (const [version, named] of [
   });
   assert.deepEqual(await paste("%12345", "hello 中文\nsecond line"), { ok: true });
   const buffer = named ? calls[1]!.slice(1, 3) : [];
-  if (named) assert.match(buffer[1]!, /^wezard-\d+-\d+$/);
+  if (named) assert.match(buffer[1]!, /^corps-\d+-\d+$/);
   assert.deepEqual(calls, [
     ["-V"], ["load-buffer", ...buffer, "-"],
     ["paste-buffer", ...buffer, "-p", "-d", "-t", "%12345"],

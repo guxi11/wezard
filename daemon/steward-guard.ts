@@ -7,7 +7,7 @@
 import { isOurToolRef } from "../shared/brand-ids.js";
 import { BASH_CMD, unquote } from "../shared/repl-script.js";
 
-/** 不占预算: 分派与协作本身 (wezard MCP)、不碰工作区的元工具, 以及读工作区 ——
+/** 不占预算: 分派与协作本身 (corps MCP)、不碰工作区的元工具, 以及读工作区 ——
  *  Read / Grep / Glob 与 cat / grep / git show 之类只读命令只看不改, 放它看。 */
 const FREE = new Set(["ToolSearch", "TodoWrite", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "Skill", "Read", "Grep", "Glob", "NotebookRead", "LSP"]);
 /** 亲手干活: 管家一次都不做。 */
@@ -16,9 +16,9 @@ const HANDS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "Agent", "T
 /** 只读的 shell 命令: 只认命令位 (行首或 `;` `&&` `||` `(` `$(` 之后) —— 管道后面的 grep / head 读的是上游输出 (`git log | grep x`), 不算。
  *  清单按 12-04~07 的 reject 日志补全: git status/log/branch/tag/remote/rev-parse 这些看一眼状态的命令
  *  以前全算 look (每轮 budget = 4), 管家光「看看它在哪」就把配额用光, 正事只能 delegate。
- *  tmux 只认列 / 读类子命令 (send-keys / kill-* 不算); `./cli/wezard.sh status|logs` 同理。
+ *  tmux 只认列 / 读类子命令 (send-keys / kill-* 不算); `./cli/corps.sh status|logs` 同理。
  *  写操作仍由下面的 bashWrites 先判 (find -delete / -exec 也在那里拦)。 */
-const SHELL_READ = /(?:^|[;&|(]\s*|\$\(\s*)(?:cat|head|tail|sed|awk|grep|egrep|rg|ag|less|more|bat|nl|xxd|od|ls|find|wc|jq|file|stat|du|df|tree|which|type|command|git\s+(?:show|diff|blame|grep|status|log|shortlog|ls-files|ls-tree|rev-parse|rev-list|describe|branch|tag|remote|cat-file|show-ref|name-rev)|tmux\s+(?:list-[\w-]+|display-message|capture-pane|show-options|show-environment)|(?:\.\/)?cli\/wezard\.sh\s+(?:status|logs?))\b/;
+const SHELL_READ = /(?:^|[;&|(]\s*|\$\(\s*)(?:cat|head|tail|sed|awk|grep|egrep|rg|ag|less|more|bat|nl|xxd|od|ls|find|wc|jq|file|stat|du|df|tree|which|type|command|git\s+(?:show|diff|blame|grep|status|log|shortlog|ls-files|ls-tree|rev-parse|rev-list|describe|branch|tag|remote|cat-file|show-ref|name-rev)|tmux\s+(?:list-[\w-]+|display-message|capture-pane|show-options|show-environment)|(?:\.\/)?cli\/corps\.sh\s+(?:status|logs?))\b/;
 const shellReads = (cmd: string): boolean =>
   cmd.split(/\n/).some((line) => SHELL_READ.test(line.replace(/\|\|/g, ";").replace(/\|[^|;&]*/g, "")));
 
@@ -43,7 +43,7 @@ type Kind = "free" | "hands" | "look";
 // CodeBuddy 把一切工具调用 (Read / Bash / MCP) 包进 REPL 这一个工具的 code 参数里,
 // 只按 toolName 判会把管家的读和 delegate 全记成自查看吃配额; 配额一满连 delegate
 // 也被拒 —— 管家唯一合法的出路被自己人堵死 (死锁)。所以 REPL 下钻到内层调用名判:
-// 读 / 派活 (mcp.agentteam.* / 旧 mcp_wezard.*) 放行, 写文件 / 开子代理 / 写文件的 Bash 仍按原规则拦。
+// 读 / 派活 (mcp.corps.* / 旧代 mcp_agentteam.* / mcp_wezard.*) 放行, 写文件 / 开子代理 / 写文件的 Bash 仍按原规则拦。
 /** REPL 自带的元调用 (工具发现); ToolSearch 同级, 不碰工作区。 */
 const REPL_META = new Set(["REPL.searchTools", "REPL.describeTool", "REPL.describeTools"]);
 /** 调用位: 名字前不能是 `.` 或标识符字符 —— rows.map( 不算工具调用。 */

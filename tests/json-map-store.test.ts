@@ -18,7 +18,7 @@ const t = (name: string, fn: () => void): void => {
   }
 };
 
-const dir = mkdtempSync(join(tmpdir(), "wezard-json-map-"));
+const dir = mkdtempSync(join(tmpdir(), "corps-json-map-"));
 const file = join(dir, "map.json");
 const mtime = (): bigint => statSync(file, { bigint: true }).mtimeNs;
 // 文件系统的 mtime 粒度可能粗到几 ms, 紧挨着的两次写会得到同一个 mtime —— 先把 mtime 拨回 1970, 之后「变了 = 重写过」才成立。

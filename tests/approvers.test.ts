@@ -1,4 +1,4 @@
-// approval.approvers 点击闸 (agentteam P2-cut-cards): 不配 = 谁点都算 (今天的行为); 配了 = 不在名单的点击不生效、卡不变、回一句可见的拒绝。
+// approval.approvers 点击闸 (corps P2-cut-cards): 不配 = 谁点都算 (今天的行为); 配了 = 不在名单的点击不生效、卡不变、回一句可见的拒绝。
 //   1. 纯函数: principalOf / approverAllowed (企微裸 id ≡ user: ≡ wecom:; feishu: / slack: 带前缀匹配; chat: 之类是发卡去处不是人)
 //   2. makeApprovalActionHandler (假 CardPort): 审批卡 / 批量卡 / askq / 计划 / 确认 / 取消窗口 都被拦, 展开完整命令与终态再点不拦; 拒绝通知 30s 同人同卡只回一次
 //   3. /ask 的点击处理 (makeAskActionHandler)

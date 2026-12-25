@@ -1,4 +1,4 @@
-// Track the last response wezard emitted to each chat target, so the inbound
+// Track the last response corps emitted to each chat target, so the inbound
 // router can suppress redundant `quote` blocks when the user replies to our
 // most recent message. We treat the FINAL bubble (`finish=true` of a stream)
 // AND any markdown sendMessage push as "the response" — because the standalone
@@ -10,12 +10,12 @@
 // Implemented as a one-shot SDK-level wrap rather than threading a tracker
 // through every call site (~30+) — single seam, every reply path covered.
 //
-// In-memory only by design: a `wezard reload` clears the map; the next
+// In-memory only by design: a `corps reload` clears the map; the next
 // inbound after reload will miss dedup once. Acceptable in production (rare
 // reloads); in dev just avoid reloading mid-conversation when testing.
 import type { WSClient, WsFrame, BaseMessage, WsFrameHeaders } from "@wecom/aibot-node-sdk";
 import type { Logger } from "pino";
-import { SYSTEM_AUTHOR } from "../shared/brand-ids.js";
+import { SYSTEM_AUTHOR, systemHeadRe } from "../shared/brand-ids.js";
 import { rawTagHeader, parseTagHeader, resolveTagTarget, targetOfTagUrl } from "../shared/session-label.js";
 /** 聊天键的规范形 (原 chat-records.ts, 随其退役搬来): 裸 chatid → base principal。 */
 const chatPrincipalOf = (chatid: string): string => {
@@ -113,7 +113,7 @@ export interface OutboundNote {
   /** 流 id / 终句合成 id; 空串 = 由记录侧分配。 */
   id: string;
   kind: "wizard" | "system";
-  /** wizard = 裸名; system = "agentteam" (旧行 "wezard") / ""。 */
+  /** wizard = 裸名; system = "corps" (旧行 "agentteam" / "wezard") / ""。 */
   author: string;
   text: string;
 }
@@ -127,8 +127,8 @@ export const installResponseTracker = (client: WSClient, log?: Logger, ownTransp
   const origSendMessage = client.sendMessage.bind(client);
 
   // P7-S1 出站记录: 终句/推送落一行到聊天账本。只读 content, 不动它。
-  // 作者反解: 头认得出 = wizard 裸名; 剥头后 [agentteam]/[mirror] 前缀与认不出头的 = 系统。
-  const SYS_PREFIX = /^\[(agentteam|wezard|mirror)\]/;
+  // 作者反解: 头认得出 = wizard 裸名; 剥头后 [corps]/[mirror] 前缀与认不出头的 = 系统。
+  const SYS_PREFIX = systemHeadRe("mirror");
   const classify = (content: string): { kind: "wizard" | "system"; author: string; text: string } => {
     const t = content.trim();
     const h = parseTagHeader(t);

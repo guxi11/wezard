@@ -35,16 +35,16 @@ const t2 = ensureMeWizard(store, "other");
 assert.equal(t2, "user:other#me", "每用户一个");
 assert.notEqual(store.get(t2)!.name, rec.name);
 
-// ①b 默认工作区 = 用户的 wezard 配置根 (人 2026-11-24 纠正「换成用户 wezard 配置目录」),
+// ①b 默认工作区 = 用户的 corps 配置根 (人 2026-11-24 纠正「换成用户 corps 配置目录」),
 //    不是业务仓库; 存量记录缺它 (旧版本没写) 才补, 已给的不覆盖。
-assert.equal(meWorkspaceOf("/Users/x/.wezard/config.jsonc"), "/Users/x/.wezard");
+assert.equal(meWorkspaceOf("/Users/x/.corps/config.jsonc"), "/Users/x/.corps");
 assert.equal(meWorkspaceOf(""), "", "没有 sourcePath 就不写, 留给 CLI 缺省");
 assert.equal(rec.workspace, undefined, "建时没给工作区就不写这个字段");
-assert.equal(ensureMeWizard(store, "tester", "/Users/x/.wezard"), t1, "幂等");
-assert.equal(store.get(t1)!.workspace, "/Users/x/.wezard", "存量记录缺工作区 → 补上");
-assert.equal(identityWorkspaceOf(store, t1), "/Users/x/.wezard", "起会话读的就是它");
-ensureMeWizard(store, "tester", "/elsewhere/.wezard");
-assert.equal(store.get(t1)!.workspace, "/Users/x/.wezard", "已有值不被覆盖");
+assert.equal(ensureMeWizard(store, "tester", "/Users/x/.corps"), t1, "幂等");
+assert.equal(store.get(t1)!.workspace, "/Users/x/.corps", "存量记录缺工作区 → 补上");
+assert.equal(identityWorkspaceOf(store, t1), "/Users/x/.corps", "起会话读的就是它");
+ensureMeWizard(store, "tester", "/elsewhere/.corps");
+assert.equal(store.get(t1)!.workspace, "/Users/x/.corps", "已有值不被覆盖");
 
 // ── ② me-room: 开房 (me=host, 人入座) + judge 全套沿用 ──────────────────
 const ME = W(uid(9));
@@ -211,6 +211,7 @@ assert.equal(namesMe(".me 看一眼"), true);
 assert.equal(namesMe("这周有空看下吗 .me"), true, "句中点名也算 (频道没有开头 tag 的概念)");
 assert.equal(namesMe("\u{1F9D9} me 看下"), true, "单体 🧙 me 同一套记号 (渲染形态)");
 assert.equal(namesMe("\u{1F9D9}\u200D\u2642\uFE0F me 看下"), true, "旧的 man-mage 全序列 🧙‍♂️ me 仍认 (存量消息)");
+for (const e of ["\u{1F934}", "\u{1F9D1}\u200D\u2708\uFE0F", "\u{1F46E}", "\u{1F920}", "\u{1F477}"]) assert.equal(namesMe(`${e} me 看下`), true, `档位 emoji ${e} me 同一套记号`);
 assert.equal(namesMe("me 看下"), false, "裸 me 不是点名");
 assert.equal(namesMe("看下 .mailer 那个"), false, "别的 .名字 不归 me");
 
@@ -227,7 +228,7 @@ const mhub = createRoomHub({
   live: async () => false, idle: async () => true, interrupt: async () => {}, paste: async () => "ok",
 });
 const cdeps = {
-  store, workspace: "/Users/x/.wezard", state: (r: string) => cstore.get(r),
+  store, workspace: "/Users/x/.corps", state: (r: string) => cstore.get(r),
   write: (r: string, ops: readonly RoomOp[]) => { mhub.write(r, ops); },
   append: (r: string, d: Draft) => mhub.append(r, d),
   ensureSession: (t: string) => { coldStarts.push(t); },
@@ -241,7 +242,7 @@ assert.ok(c1?.ok, "点名 .me → 落行");
 assert.equal(c1!.row.room, meRoomId("chatter"), "落他的私有 me-room");
 assert.ok(c1!.row.wake.includes(cmeRec.uid!), "开 duty 唤醒 me");
 assert.equal(cstore.get("chat:topic1"), undefined, "发生地零行 (host / perceptron 看不见这句)");
-assert.equal(store.get(cme)!.workspace, "/Users/x/.wezard", "频道这条路也把配置根写成 me 的工作区");
+assert.equal(store.get(cme)!.workspace, "/Users/x/.corps", "频道这条路也把配置根写成 me 的工作区");
 assert.deepEqual(coldStarts, [cme], "me 冷着就顺手起会话");
 assert.equal(cstore.get(meRoomId("chatter"))!.byId.get(c1!.row.id)!.src, "chat:topic1", "行上记发生地");
 // 评论 (没 @ 机器人) 一样; 走帖子源时 src 是帖子 room, post 可省。

@@ -46,7 +46,7 @@ const clearReply = closure(mirror,
   assert.deepEqual(sent, ["created", "created"], "/new sends one result and no tip-only message");
   let watched = 0;
   const a: any = {};
-  // strictChat 由测试注入: /clear 的确认在严格群带 [agentteam] 前缀 (见 strict-new-ack.test)。
+  // strictChat 由测试注入: /clear 的确认在严格群带 [corps] 前缀 (见 strict-new-ack.test)。
   new Function("cfg", "armMigration", "sendStandalone", "a", "preClearBaseline", "startMigrationWatcher", "jsonlIsPostClearChild", "strictChat",
     transpile(clearReply))(cfg, true, (_a: unknown, text: string) => sent.push(text), a, "baseline", () => watched++, () => true, () => false);
   assert.equal(sent.at(-1), "cleared");
@@ -70,7 +70,7 @@ const bridge = {
   newSession: async (...args: any[]) => { spawned.push(args); return { ok: false, reason: "spawn denied" }; },
   chatRoster: () => [{ base: "user:tester", name: "team", self: true, targets: ["user:tester#worker"] }],
   sessionInfo: (who: string) => (who === "user:tester" ? sessionInfoStub : undefined),
-  peers: async () => [{ target: "user:tester#worker", cwd: "/repo/current", cli: "codex", label: "🧙", paneAlive: true, busy: false, self: true, summary: "done" }],
+  peers: async () => [{ target: "user:tester#worker", cwd: "/repo/current", cli: "codex", label: "👮", paneAlive: true, busy: false, self: true, summary: "done" }],
 };
 installInboundRouter(client as any, cfg, pino({ level: "silent" }), bridge as any,
   "/private/tmp/unused-slash-reply-test.jsonc", (() => {}) as any);
@@ -86,7 +86,7 @@ const run = async (command: string): Promise<string> => {
 assert.equal(await run("/pwd"), "/repo/current");
 // newSession(who, name, {silent, model}): CLI 后端由全局 defaultCli 决定, 不再是位置参数;
 // 认不出的 token (如旧写法的 "codex") 一律当正文, 模型槽只吃别名/slug。
-assert.equal(await run("/new gpt-6.1-sol"), "[agentteam] /new failed: spawn denied");
+assert.equal(await run("/new gpt-6.1-sol"), "[corps] /new failed: spawn denied");
 assert.equal(spawned[0]![2].model, "gpt-6.1-sol");
 assert.equal(spawned[0]![2].silent, false);
 // /name、/chats 已下线 (756ac5b / 101712f): 不再是命令, 按普通文本转发, 命名走 wizard_identity。
@@ -107,12 +107,12 @@ assert.equal(spawned.length, spawnedBefore, "/model never spawns or injects");
 
 const sessions = closure(inbound, "const renderSessionsList =", "// /peers —");
 const renderSessions = new Function(transpile(`${sessions}\nreturn renderSessionsList;`))();
-assert.equal(renderSessions([], ""), "[agentteam] 未发现正在运行的 Agent 会话");
-assert.equal(renderSessions([{ cli: "codex", label: "🧙", sessionId: "12345678abcdef", cwd: "/repo/current" }], "12345678abcdef"),
-  "[agentteam] 正在运行的会话：\n🧙 `12345678` current ⬅️ 当前");
+assert.equal(renderSessions([], ""), "[corps] 未发现正在运行的 Agent 会话");
+assert.equal(renderSessions([{ cli: "codex", label: "👮", sessionId: "12345678abcdef", cwd: "/repo/current" }], "12345678abcdef"),
+  "[corps] 正在运行的会话：\n👮 `12345678` current ⬅️ 当前");
 const preview = renderSyncReport({ cwd: "/repo", roots: ["claude", "codex"], items: [{ key: "file", status: "copy", targets: ["codex"] }], applied: false } as any);
 assert.match(preview, /预演模式,未写入。$/);
 assert.doesNotMatch(preview, /执行同步|cfgsync apply/);
-assert.equal(renderAccounts(cfg, []), "[agentteam] 还没有绑定微信。");
+assert.equal(renderAccounts(cfg, []), "[corps] 还没有绑定微信。");
 assert.doesNotMatch(renderAccounts(cfg, [{ chatId: "wx_test", state: "live", outbox: [] }] as any), /\/wx bind|\/wx unbind/);
 console.log("Slash replies: concise results, preserved errors and actions, no random or instructional tips");

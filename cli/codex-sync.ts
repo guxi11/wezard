@@ -2,13 +2,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from
 import { basename, dirname, join } from "node:path";
 import { parse } from "jsonc-parser";
 import { patchJsonc } from "../shared/config-writer.js";
-import { codexRequest, inspectCodexHooks, isWezardCodexHook } from "../shared/codex-hooks.js";
+import { codexRequest, inspectCodexHooks, isCorpsCodexHook } from "../shared/codex-hooks.js";
 
 interface HookHandler { type?: string; command?: string; [key: string]: unknown }
 interface HookGroup { hooks?: HookHandler[]; [key: string]: unknown }
 const EVENTS = ["PreToolUse", "PermissionRequest", "SessionStart"] as const;
 
-/** Own only wezard handlers and their exact trust hashes in Codex's hooks.json. */
+/** Own only corps handlers and their exact trust hashes in Codex's hooks.json. */
 export const syncCodexHooks = async (path: string, bin: string, cwd: string, command: string, timeout: number, remove: boolean): Promise<void> => {
   if (basename(path) !== "hooks.json") throw new Error("Codex sync target must be hooks.json, not config.toml/settings.json");
   mkdirSync(dirname(path), { recursive: true });
@@ -17,7 +17,7 @@ export const syncCodexHooks = async (path: string, bin: string, cwd: string, com
   const doc = parse(original) as { hooks?: Record<string, HookGroup[]>; state?: Record<string, { trusted_hash?: string; enabled?: boolean }> };
   if (!doc || typeof doc !== "object") throw new Error("Invalid Codex hooks.json");
   const current = await inspectCodexHooks(bin, cwd, [], dirname(path));
-  const own = current.filter((h) => h.sourcePath === canonicalPath && isWezardCodexHook(h.command));
+  const own = current.filter((h) => h.sourcePath === canonicalPath && isCorpsCodexHook(h.command));
   const configPath = join(dirname(path), "config.toml");
   const read = await codexRequest<{ layers: Array<{ name: { type: string; file?: string; profile?: string | null }; version: string; config: { hooks?: { state?: Record<string, { trusted_hash?: string; enabled?: boolean }> } } }> }>(
     bin, cwd, "config/read", { includeLayers: true, cwd }, [], dirname(path),
@@ -34,11 +34,11 @@ export const syncCodexHooks = async (path: string, bin: string, cwd: string, com
   };
   const groups = EVENTS.map((event) => {
     const others = (doc.hooks?.[event] ?? []).flatMap((group) => {
-      const hooks = (group.hooks ?? []).filter((h) => !isWezardCodexHook(h.command));
+      const hooks = (group.hooks ?? []).filter((h) => !isCorpsCodexHook(h.command));
       return hooks.length ? [{ ...group, hooks }] : [];
     });
     return { path: ["hooks", event], value: remove ? others : [...others, {
-      matcher: ".*", hooks: [{ type: "command", command, timeout: event === "SessionStart" ? 10 : timeout, statusMessage: event === "SessionStart" ? "登记 agentteam 会话" : "等待企业微信审批" }],
+      matcher: ".*", hooks: [{ type: "command", command, timeout: event === "SessionStart" ? 10 : timeout, statusMessage: event === "SessionStart" ? "登记 corps 会话" : "等待企业微信审批" }],
     }] };
   });
   patchJsonc(path, [
@@ -48,12 +48,12 @@ export const syncCodexHooks = async (path: string, bin: string, cwd: string, com
   try {
     if (remove) { if (own.length) await writeTrust(cleanedState); return; }
     const added = (await inspectCodexHooks(bin, cwd, [], dirname(path))).filter((h) => h.sourcePath === canonicalPath && h.command === command);
-    if (added.length !== EVENTS.length) throw new Error("Codex did not load the agentteam session/approval hooks");
+    if (added.length !== EVENTS.length) throw new Error("Codex did not load the corps session/approval hooks");
     // Trust state belongs in config.toml, not hooks.json; use Codex's writer to
     // preserve TOML and update only exact reviewed definitions, never all hooks.
     await writeTrust({ ...cleanedState, ...Object.fromEntries(added.map((h) => [h.key, { enabled: true, trusted_hash: h.currentHash }])) });
     const verified = (await inspectCodexHooks(bin, cwd, [], dirname(path))).filter((h) => h.sourcePath === canonicalPath && h.command === command);
-    if (verified.length !== EVENTS.length || verified.some((h) => h.trustStatus !== "trusted")) throw new Error("Codex did not trust the exact agentteam hook definitions");
+    if (verified.length !== EVENTS.length || verified.some((h) => h.trustStatus !== "trusted")) throw new Error("Codex did not trust the exact corps hook definitions");
   } catch (err) {
     writeFileSync(path, original);
     throw err;

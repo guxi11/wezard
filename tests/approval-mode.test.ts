@@ -67,7 +67,7 @@ t("老 key 留在盘上不报错 (zod 忽略未知键)", () => {
 });
 
 // ── config_get 里要能看见迁移成了什么 (硬约束) ────────────────────────
-const tmp = mkdtempSync(join(tmpdir(), "wezard-mode-mig-"));
+const tmp = mkdtempSync(join(tmpdir(), "corps-mode-mig-"));
 try {
   const cfgPath = join(tmp, "config.jsonc");
   writeFileSync(cfgPath, JSON.stringify({ bot: { botId: "t", secret: "t" }, approval: { danger: { skipAll: true } } }));

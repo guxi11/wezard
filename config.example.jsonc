@@ -1,5 +1,5 @@
-// Declarative config for wezard. Copy to ~/.wezard/config.jsonc and edit.
-// All paths support `~`. Secrets (botId/secret) can also live in ~/.wezard/secrets.json
+// Declarative config for corps. Copy to ~/.corps/config.jsonc and edit.
+// All paths support `~`. Secrets (botId/secret) can also live in ~/.corps/secrets.json
 // (same shape, deep-merged on top — keep secrets out of dotfile repos).
 {
   "$schema": "./schema.json",
@@ -22,8 +22,8 @@
     // 浏览器视图 (rolepage / 详情页) 的只读 TCP 监听; port 0 = 不开。控制路由在这上面一律 410。
     "host": "127.0.0.1",
     "port": 17890,
-    "stateDir": "~/.wezard/state",
-    "logFile": "~/.wezard/daemon.log",
+    "stateDir": "~/.corps/state",
+    "logFile": "~/.corps/daemon.log",
     "logLevel": "info"           // trace|debug|info|warn|error
   },
 
@@ -74,9 +74,9 @@
     //   | "Bash(npm run test:*)" 前缀(冒号-星) | "Bash(python3 .claude/skills/*)"
     // 安全语义: 复合命令(&&/;/|)逐段校验、段首 VAR= 前缀剥掉、含 $()/反引号不命中;
     // AskUserQuestion / ExitPlanMode / EnterPlanMode 永不可被规则放行。
-    // 默认 ["ToolSearch", "mcp__agentteam", "mcp__wezard"] (deferred 工具的 schema 查询 + agentteam 自家 MCP, 含旧名 wezard); 这里显式写出会
-    // 整份覆盖默认值 —— 自定义时想保留它们就把 "ToolSearch" / "mcp__agentteam" 一并写上 (判定层对自家 server 另有内置短路)。
-    "allowRules": ["ToolSearch", "mcp__agentteam", "mcp__wezard"],  // 例: ["Bash(git log *)", "Bash(python3 .claude/skills/*)"]
+    // 默认 ["ToolSearch", "mcp__corps", "mcp__agentteam", "mcp__wezard"] (deferred 工具的 schema 查询 + corps 自家 MCP, 含旧代 agentteam / wezard); 这里显式写出会
+    // 整份覆盖默认值 —— 自定义时想保留它们就把 "ToolSearch" / "mcp__corps" 一并写上 (判定层对自家 server 另有内置短路)。
+    "allowRules": ["ToolSearch", "mcp__corps", "mcp__agentteam", "mcp__wezard"],  // 例: ["Bash(git log *)", "Bash(python3 .claude/skills/*)"]
     // 三层语义 deny > ask > allow, 对齐 Claude Code permissions:
     // denyRules 命中直接拒绝不发卡(Bash 复合命令任一段命中即拒);
     // askRules 命中必发卡, 压过 allowRules / ⏱自动放行窗口 / 会话缓存 —— 给
@@ -167,7 +167,7 @@
   },
 
   // ── CLI hook / MCP sync ──────────────────────────────────────────
-  // `wezard sync` writes hooks/MCP/permissions into every target settings.json
+  // `corps sync` writes hooks/MCP/permissions into every target settings.json
   // listed below. Multi-CLI setups (claude + codebuddy 同时装) 列多项即可。
   // kind: "claude" (含 claude-internal 等 fork) | "codebuddy" | "codex"
   // Codex uses hooks.json and exact trust hashes in config.toml, not settings.json.
@@ -186,13 +186,13 @@
     ]
   },
 
-  // ── Standalone detail relay (wezard svr) ────────────────────────
-  // `wezard svr` 读这里作为默认参数, CLI --host/--port 仍可覆盖。省略整段等于
+  // ── Standalone detail relay (corps svr) ────────────────────────
+  // `corps svr` 读这里作为默认参数, CLI --host/--port 仍可覆盖。省略整段等于
   // 用硬编码兜底 (0.0.0.0:17891)。改到 80 让详情页 URL 用标准端口 (需 root)。
   "svr": {
     "host": "0.0.0.0",
     "port": 17891,
-    "stateDir": "~/.wezard/svr",
-    "tokenFile": "~/.wezard/svr-token"
+    "stateDir": "~/.corps/svr",
+    "tokenFile": "~/.corps/svr-token"
   }
 }

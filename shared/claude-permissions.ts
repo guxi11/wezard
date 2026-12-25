@@ -1,7 +1,7 @@
 // 从 Claude Code 的 settings.json 一次性导入 permissions → approval 三层规则。
 //
-// 设计取向: 只在 `wezard init`(或手动 --import-claude-permissions) 时读一次,
-// 不做运行时耦合 —— Claude 配置格式演进不影响 daemon; 导入后规则由 wezard
+// 设计取向: 只在 `corps init`(或手动 --import-claude-permissions) 时读一次,
+// 不做运行时耦合 —— Claude 配置格式演进不影响 daemon; 导入后规则由 corps
 // 自管(审批卡的「✅总是」按钮继续生长 allowRules)。
 //
 // 映射: permissions.allow → approval.allowRules

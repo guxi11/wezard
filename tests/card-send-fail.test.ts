@@ -64,7 +64,7 @@ const handler = makeApproveHandler({
   },
 });
 const server = createServer((req, res) => { void handler(req, res, new URL(req.url ?? "/", "http://localhost"), {} as never); });
-const root = mkdtempSync(join(tmpdir(), "wezard-card-send-fail-"));
+const root = mkdtempSync(join(tmpdir(), "corps-card-send-fail-"));
 const sock = join(root, "d.sock");
 await new Promise<void>((resolve) => server.listen(sock, resolve));
 let seq = 0;

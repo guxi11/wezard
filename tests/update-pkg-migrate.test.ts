@@ -1,14 +1,14 @@
-// `wezard update` 包名收口: npm 包名 corps-cli + 旧全局包 (wezard / agentcorps / squadchat) 迁移。
+// `corps update` 包名收口: npm 包名 corps-cli + 旧全局包 (wezard / agentcorps / squadchat) 迁移。
 // 运行: npx tsx tests/update-pkg-migrate.test.ts
 //
-// 用假的 `npm` 可执行文件 (PATH 最前) 驱动真的 cli/wezard.sh update, 把每条 npm 调用记进日志,
+// 用假的 `npm` 可执行文件 (PATH 最前) 驱动真的 cli/corps.sh update, 把每条 npm 调用记进日志,
 // 断言「调了哪些命令、什么顺序」。假 npm 在 <fake-root> 里真的增删包目录, 所以 update 的
 // re-exec (__update-finish, 跑装好的那份脚本) 也是真跑 —— HOME 指向空目录, 于是 daemon 没装、
 // 收尾只打印并退出 0。
 //
 // 钉住的点:
 //   ① 只装了旧 wezard → 「需要更新」, 且 **先 uninstall 旧包, 再 install corps-cli** (同名 bin 会 EEXIST;
-//      先 install --force 再卸旧会把新包的 bin 链一起删掉, 见 cli/wezard.sh 注释)。
+//      先 install --force 再卸旧会把新包的 bin 链一起删掉, 见 cli/corps.sh 注释)。
 //   ② corps-cli 已是最新、没旧包 → 只做 `npm view` / `npm root -g`, 不装不卸。
 //   ③ 旧版 corps-cli → 直接 install, 不卸任何东西。
 //   ④ 装新包失败 → 把旧包装回去 (best effort) 且退出非 0。
@@ -22,7 +22,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const REAL_SCRIPT = join(REPO, "cli", "wezard.sh");
+const REAL_SCRIPT = join(REPO, "cli", "corps.sh");
 const LATEST = "3.0.24";
 
 let passed = 0;
@@ -42,10 +42,10 @@ const t = (name: string, fn: () => void): void => {
 // FAKE_FAIL_INSTALL=1 → 装 corps-cli 失败 (已卸的包不会回来, 除非脚本自己装回去)。
 const FAKE_NPM = `#!/bin/bash
 echo "$*" >> "$FAKE_LOG"
-mkpkg() { # <name> <version>: 装一个带真 wezard.sh 的包目录
+mkpkg() { # <name> <version>: 装一个带真 corps.sh 的包目录
   mkdir -p "$FAKE_ROOT/$1/cli"
   printf '{"name":"%s","version":"%s"}' "$1" "$2" > "$FAKE_ROOT/$1/package.json"
-  cp "$FAKE_SCRIPT" "$FAKE_ROOT/$1/cli/wezard.sh"
+  cp "$FAKE_SCRIPT" "$FAKE_ROOT/$1/cli/corps.sh"
 }
 case "$1" in
   view) [ "$2" = corps-cli ] && [ "$3" = version ] && { echo "$FAKE_LATEST"; exit 0; }; exit 1 ;;
@@ -75,15 +75,15 @@ const run = (opts: { pkgs: Record<string, string>; failInstall?: boolean; unit?:
   for (const [name, ver] of Object.entries(opts.pkgs)) {
     mkdirSync(join(root, name, "cli"), { recursive: true });
     writeFileSync(join(root, name, "package.json"), JSON.stringify({ name, version: ver }));
-    copyFileSync(REAL_SCRIPT, join(root, name, "cli", "wezard.sh"));
+    copyFileSync(REAL_SCRIPT, join(root, name, "cli", "corps.sh"));
   }
   if (opts.unit) {
     // Linux 的 daemon unit (macOS 读的是 plist, 该用例只在 Linux 跑)。
     mkdirSync(join(home, ".config", "systemd", "user"), { recursive: true });
-    writeFileSync(join(home, ".config", "systemd", "user", "agentteam.service"), `[Service]\nWorkingDirectory=${opts.unit}\n`);
+    writeFileSync(join(home, ".config", "systemd", "user", "corps.service"), `[Service]\nWorkingDirectory=${opts.unit}\n`);
   }
-  // fromPkg: 从装在全局目录里的那份脚本跑 (真实场景: 旧包里的 wezard.sh 在卸自己的包目录)。
-  const script = opts.fromPkg ? join(root, opts.fromPkg, "cli", "wezard.sh") : REAL_SCRIPT;
+  // fromPkg: 从装在全局目录里的那份脚本跑 (真实场景: 旧包里的 corps.sh 在卸自己的包目录)。
+  const script = opts.fromPkg ? join(root, opts.fromPkg, "cli", "corps.sh") : REAL_SCRIPT;
   const r = spawnSync("bash", [script, "update"], {
     encoding: "utf8",
     env: {

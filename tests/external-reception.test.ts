@@ -9,18 +9,18 @@ import { evaluateAllow } from "../shared/allow-rules.js";
 import type { Config } from "../shared/config.js";
 
 const recv = { reception: "recv", principals: ["CoC"] };
-const chatReply = "mcp__wezard__chat_reply";
+const chatReply = "mcp__corps__chat_reply";
 
-// ① 接待 wizard 调 wezard 工具: 不发卡 (否则它连交代都做不了)
+// ① 接待 wizard 调 corps 工具: 不发卡 (否则它连交代都做不了)
 assert.equal(forceCardFor(recv, chatReply, { re: "x", text: "y" }), false, "chat_reply 不发卡");
-assert.equal(forceCardFor(recv, "mcp_wezard.room_read", { room: "adhoc:1" }), false, "CodeBuddy 写法也认");
-assert.equal(forceCardFor(recv, "REPL", { code: "await mcp_wezard.chat_reply({ re: 'x' }); await mcp_wezard.delegate({ task: 't' })" }), false, "REPL 里只调 wezard 工具也不发卡");
+assert.equal(forceCardFor(recv, "mcp_corps.room_read", { room: "adhoc:1" }), false, "CodeBuddy 写法也认");
+assert.equal(forceCardFor(recv, "REPL", { code: "await mcp_corps.chat_reply({ re: 'x' }); await mcp_corps.delegate({ task: 't' })" }), false, "REPL 里只调 corps 工具也不发卡");
 assert.equal(forceCardFor(recv, "REPL", { code: "const a = 1 + 2; console.log(a)" }), false, "纯计算不发卡");
 
 // ② 接待 wizard 调真执行面: 发卡
 assert.equal(forceCardFor(recv, "Bash", { command: "ls" }), true, "Bash 发卡");
 assert.equal(forceCardFor(recv, "REPL", { code: "await Bash({ command: 'ls' })" }), true, "REPL 里调 Bash 发卡");
-assert.equal(forceCardFor(recv, "REPL", { code: "await Read({ file_path: '/etc/hosts' })" }), true, "REPL 里调非 wezard 工具发卡");
+assert.equal(forceCardFor(recv, "REPL", { code: "await Read({ file_path: '/etc/hosts' })" }), true, "REPL 里调非 corps 工具发卡");
 
 // ③ 普通 wizard 不受影响: 发卡判据为假, allowRules 照常生效
 assert.equal(forceCardFor(undefined, "Bash", { command: "ls" }), false, "非接待 wizard 不进强制发卡");

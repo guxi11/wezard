@@ -76,7 +76,7 @@ export const createFakeLark = (): FakeLark => {
 
   const client: FeishuClient = {
     api: {
-      botInfo: async () => (botFail ? failOf("fake: invalid app secret", { code: botFail.retryable ? 99991400 : 10003 }) : { ok: true, openId: BOT_OPEN_ID, name: "wezard" }),
+      botInfo: async () => (botFail ? failOf("fake: invalid app secret", { code: botFail.retryable ? 99991400 : 10003 }) : { ok: true, openId: BOT_OPEN_ID, name: "corps" }),
       create: async (to, msgType, content) => out({ how: "create", to, msgType, content }),
       reply: async (replyTo, msgType, content, inThread) => out({ how: "reply", replyTo, inThread, msgType, content }),
       patch: async (id, content) => (expired ? failOf("Message can only be modified within 14 days after sending.", { code: 230031 }) : (patches.push({ id, content }), { ok: true })),
@@ -135,7 +135,7 @@ export const messageEventFixture = (over: { message?: Partial<LarkMessageEvent["
       chat_type: "group",
       message_type: "text",
       content: JSON.stringify({ text: "@_user_1 hello" }),
-      mentions: [{ key: "@_user_1", id: { union_id: "on_bot", user_id: "", open_id: BOT_OPEN_ID }, name: "wezard", tenant_key: "736588c9260f175e", mentioned_type: "bot" }],
+      mentions: [{ key: "@_user_1", id: { union_id: "on_bot", user_id: "", open_id: BOT_OPEN_ID }, name: "corps", tenant_key: "736588c9260f175e", mentioned_type: "bot" }],
       ...over.message,
     },
   },
@@ -184,7 +184,7 @@ export const createFeishuRig = (opts: { inboxDir?: string } = {}): ContractRig &
     cfg: { appId: "cli_a5fb0ae6a4000000", appSecret: "secret", domain: "feishu", botName: "" },
     log: pino({ level: "silent" }),
     client: fake.client,
-    inboxDir: opts.inboxDir ?? "/tmp/wezard-feishu-test-inbox",
+    inboxDir: opts.inboxDir ?? "/tmp/corps-feishu-test-inbox",
   });
   let k = 0;
   return {

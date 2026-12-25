@@ -1,4 +1,4 @@
-// 飞书 Transport 适配器 (agentteam 阶段 2 · P2-feishu)。设计见 docs/evolve/agentteam-transport.md; 契约见 shared/transport.ts。
+// 飞书 Transport 适配器 (corps 阶段 2 · P2-feishu)。设计见 docs/evolve/agentteam-transport.md; 契约见 shared/transport.ts。
 // 逻辑全是纯函数 + 可注入的 FeishuClient (client.ts), 真 SDK 只在 sdk.ts —— 所以测试不联网。
 //
 // caps 取值 (逐项对应官方文档的核实结论, 见 CHANGELOG / 交付说明):
@@ -37,7 +37,7 @@ export interface FeishuOpts {
   account?: string;
   /** 注入假 client (测试); 缺省 = 用 @larksuiteoapi/node-sdk 的真 client。 */
   client?: FeishuClient;
-  /** 入站附件落盘目录; 缺省 = <tmpdir>/wezard-feishu-inbox (integrate 接线时换成 daemon 的 inboxDir)。 */
+  /** 入站附件落盘目录; 缺省 = <tmpdir>/corps-feishu-inbox (integrate 接线时换成 daemon 的 inboxDir)。 */
   inboxDir?: string;
   now?: () => number;
 }
@@ -127,7 +127,7 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
   const client = opts.client ?? createLarkClient(cfg, log);
   const api = client.api;
   const caps = FEISHU_CAPS;
-  const inboxDir = opts.inboxDir ?? join(tmpdir(), "wezard-feishu-inbox");
+  const inboxDir = opts.inboxDir ?? join(tmpdir(), "corps-feishu-inbox");
 
   let sink: InboundSink | undefined;
   let conn: { close(): void } | undefined;

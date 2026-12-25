@@ -1,6 +1,6 @@
 # 多账号接入层: 同一平台多个 bot + 多平台并存 (阶段 1 契约)
 
-> 来源: admin 群 7aeb85fc 消息 979 拍板「多个 bot 共享同一个 wezard 团队」= 单 config · 一个 daemon · transports 命名实例 (不是多 daemon)。lead `.CarolXu0`。
+> 来源: admin 群 7aeb85fc 消息 979 拍板「多个 bot 共享同一个 corps 团队」= 单 config · 一个 daemon · transports 命名实例 (不是多 daemon)。lead `.CarolXu0`。
 > 阶段 1 = 飞书 / Slack 多实例; WeCom 多 bot 是阶段 2 (只出分解, 见 §8)。基线 wt/corps-merge b1f1dce。
 
 ## 1. 一句话

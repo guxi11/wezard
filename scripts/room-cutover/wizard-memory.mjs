@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync, copyFileSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const file = join(process.env.WEZARD_HOME || join(homedir(), ".wezard"), "wizards.json");
+const file = join(process.env.CORPS_HOME || join(homedir(), ".corps"), "wizards.json");
 const argv = process.argv.slice(2);
 const save = (obj) => { writeFileSync(file + ".tmp", JSON.stringify(obj, null, 2) + "\n"); renameSync(file + ".tmp", file); };
 const db = JSON.parse(readFileSync(file, "utf8"));
@@ -33,10 +33,10 @@ const RULES = [
     to: "终句不进任何群、不关任何 duty: 给人的结论用 chat_reply({re, text}) 交付; 正文别写 RESULT:/NEED: 这类旧回执标记。" },
   { startsWith: "技术取舍不归管家裁决",
     to: ["把人的原话转回原执行者 (tell_peer re), 让它自己继续", "把人的原话转回原执行者 (同一 room 里 chat_ask 点它), 让它自己继续"] },
-  { startsWith: "wezard 回执轮终句必须以行首", to: null },
+  { startsWith: "corps 回执轮终句必须以行首", to: null },
   { startsWith: "ledger resume 死循环的正解", to: null },
   { startsWith: ".review-1029 的 route e242a15.1", to: null },
-  { startsWith: "S2 已放行 (wezard 2026-11-13", to: ['read_chat({role:"wezard"}) 可读全文', "room_read 可读全文"] },
+  { startsWith: "S2 已放行 (corps 2026-11-13", to: ['read_chat({role:"corps"}) 可读全文', "room_read 可读全文"] },
 ];
 
 const patch = [];

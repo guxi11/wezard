@@ -14,15 +14,15 @@ import { URL } from "node:url";
 const root = mkdtempSync(join(tmpdir(), "wz-relay-"));
 const sock = join(root, "d.sock");
 const TOKEN = "test-token-123";
-// relay 每次现读 ~/.wezard/daemon-token: 把 HOME 指到临时目录。
+// relay 每次现读 ~/.corps/daemon-token: 把 HOME 指到临时目录。
 const homeWith = (name: string, token: string | null): string => {
   const h = join(root, name);
-  mkdirSync(join(h, ".wezard"), { recursive: true });
-  if (token !== null) writeFileSync(join(h, ".wezard", "daemon-token"), token);
+  mkdirSync(join(h, ".corps"), { recursive: true });
+  if (token !== null) writeFileSync(join(h, ".corps", "daemon-token"), token);
   return h;
 };
 const goodHome = homeWith("home-ok", TOKEN);
-process.env.WEZARD_DAEMON_SOCK = sock; // 进程内 MCP 工具 (daemonPost) 回打自己
+process.env.CORPS_DAEMON_SOCK = sock; // 进程内 MCP 工具 (daemonPost) 回打自己
 
 // 先设好 env 再 import: 工具层每次调用现读它, 但保险起见放在前面。
 const { registerMcpHttp } = await import("../daemon/mcp-http.js");
@@ -31,14 +31,14 @@ const { json, readBody } = await import("../daemon/http.js");
 const routes = new Map<string, (req: any, res: any, url: URL) => unknown>();
 const fakeHttp = { register: (k: string, h: any) => routes.set(k, h) } as any;
 const silent: any = { error: () => undefined, info: () => undefined, debug: () => undefined, warn: () => undefined, child: () => silent };
-registerMcpHttp(fakeHttp, { tokenOk: (req) => req.headers["x-wezard-token"] === TOKEN, log: silent });
+registerMcpHttp(fakeHttp, { tokenOk: (req) => req.headers["x-corps-token"] === TOKEN, log: silent });
 routes.set("POST /tasks/list", async (req, res) => {
   const body = await readBody(req) as { tmuxPane?: string; sessionId?: string };
   // 把 relay 带来的身份原样回显: 工具层 selfRef → daemonPost 把它放进 body
   json(res, 200, { ok: true, tasks: [{ id: "t1", pane: body.tmuxPane ?? null, sid: body.sessionId ?? null }] });
 });
 const mkServer = (): Server => createServer(async (req, res) => {
-  const url = new URL(req.url ?? "/", "http://wezard");
+  const url = new URL(req.url ?? "/", "http://corps");
   const h = routes.get(`${req.method} ${url.pathname}`);
   if (!h) return json(res, 404, { error: "not_found" });
   await h(req, res, url);
@@ -48,7 +48,7 @@ const listen = (s: Server): Promise<void> => new Promise((r) => s.listen(sock, r
 interface Relay { child: ChildProcess; send: (m: unknown) => void; next: (ms?: number) => Promise<any>; none: (ms: number) => Promise<void>; close: () => Promise<void> }
 const startRelay = (env: Record<string, string>): Relay => {
   const child = spawn(process.execPath, ["--import", "tsx", "mcp/relay.ts"], {
-    env: { PATH: process.env.PATH!, WEZARD_DAEMON_SOCK: sock, ...env },
+    env: { PATH: process.env.PATH!, CORPS_DAEMON_SOCK: sock, ...env },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const lines: any[] = [];
@@ -97,8 +97,8 @@ try {
   for (const g of got) {
     const out = JSON.parse(g.result.content[0].text);
     assert.equal(out.tasks[0].id, "t1");
-    assert.equal(out.tasks[0].pane, "%7", "x-wezard-pane 来自 TMUX_PANE");
-    assert.equal(out.tasks[0].sid, "sess-x", "x-wezard-session 来自 CLAUDE_CODE_SESSION_ID");
+    assert.equal(out.tasks[0].pane, "%7", "x-corps-pane 来自 TMUX_PANE");
+    assert.equal(out.tasks[0].sid, "sess-x", "x-corps-session 来自 CLAUDE_CODE_SESSION_ID");
   }
   await relay.close();
 
@@ -121,7 +121,7 @@ try {
 
   // ── daemon 在 relay 起来之后才到 (reload 空窗): 重试到连上 ──
   await new Promise<void>((r) => server.close(() => r()));
-  const gap = startRelay({ HOME: goodHome, WEZARD_RELAY_RETRY_MS: "10000" });
+  const gap = startRelay({ HOME: goodHome, CORPS_RELAY_RETRY_MS: "10000" });
   gap.send(INIT);
   await new Promise((r) => setTimeout(r, 1500));
   const late = mkServer();
@@ -140,7 +140,7 @@ try {
     req.on("end", () => req.socket.destroy()); // 请求体完整送达之后才断 (daemon 收到并在执行时 reload 退出)
   });
   await listen(dropper);
-  const lost = startRelay({ HOME: goodHome, WEZARD_RELAY_RETRY_MS: "10000" });
+  const lost = startRelay({ HOME: goodHome, CORPS_RELAY_RETRY_MS: "10000" });
   lost.send({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "list_tasks", arguments: {} } });
   const lostErr = await lost.next();
   assert.equal(lostErr.id, 5);
@@ -152,14 +152,14 @@ try {
   await new Promise<void>((r) => dropper.close(() => r()));
 
   // ── daemon 不在: 重试窗口过后, 带 id 的请求得到 JSON-RPC error, 通知静默 ──
-  const down = startRelay({ HOME: goodHome, WEZARD_RELAY_RETRY_MS: "1200" });
+  const down = startRelay({ HOME: goodHome, CORPS_RELAY_RETRY_MS: "1200" });
   const t0 = Date.now();
   down.send({ jsonrpc: "2.0", method: "notifications/initialized" });
   down.send({ jsonrpc: "2.0", id: 9, method: "tools/list" });
   const err = await down.next();
   assert.equal(err.id, 9);
   assert.equal(err.error.code, -32000);
-  assert.ok(err.error.message.includes(`agentteam daemon unreachable via ${sock}`), err.error.message);
+  assert.ok(err.error.message.includes(`corps daemon unreachable via ${sock}`), err.error.message);
   assert.ok(Date.now() - t0 < 15_000, "不挂起");
   await down.none(300); // 通知没有 id, 不回 error
   await down.close();

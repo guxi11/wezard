@@ -89,7 +89,7 @@ await t("命令根本没起来 (code null, 无 timedOut) = unknown", async () =>
 await t("真·卡住的 tmux (wait-for + 硬超时) = unknown, 不是 gone", async () => {
   // `tmux wait-for <channel>` 阻塞到有人 signal 同名 channel —— 一个真实存在、不会返回、
   // 也没有副作用的阻塞命令。超时由 runTmux 自己的硬超时给, 结果里必须带 timedOut。
-  const channel = `wezard-liveness-${process.pid}`;
+  const channel = `corps-liveness-${process.pid}`;
   const probe = withRunTmux(async () => runTmux(["wait-for", channel], { timeoutMs: 600 }));
   assert.equal(await probe("%7"), "unknown");
   const direct = await runTmux(["wait-for", channel], { timeoutMs: 600 });

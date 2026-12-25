@@ -5,8 +5,8 @@
 // 属于这个工作区。它们各存一份 markdown, 任何 wizard 出生时两份都注进宪章 —— 于是
 // 一个新来的不必被人再教一遍。是 md 而不是 json: 人也会直接打开改它。
 //
-//   ~/.wezard/memory/chats/<base>.md
-//   ~/.wezard/memory/workspaces/<cwd 编码>.md
+//   ~/.corps/memory/chats/<base>.md
+//   ~/.corps/memory/workspaces/<cwd 编码>.md
 //
 // 共享记忆只有一个写入者: wizard 的 `wizard_remember({scope})` 不再直写 md, 而是往
 // 同名的收件箱 (`memory/inbox/<chats|workspaces>/<key>.jsonl`) 投一条提议; 定时整理者
@@ -85,7 +85,7 @@ export const workspaceRootOf = (cwd: string): string => {
   }
 };
 
-/** 记忆根目录: stateDir 的兄弟 (`~/.wezard/state` → `~/.wezard/memory`)。 */
+/** 记忆根目录: stateDir 的兄弟 (`~/.corps/state` → `~/.corps/memory`)。 */
 export const memoryRoot = (stateDir: string): string => join(dirname(expandHome(stateDir)), "memory");
 
 const scopeDir = (scope: MemoryScope): string => (scope === "chat" ? "chats" : "workspaces");

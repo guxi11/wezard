@@ -1,4 +1,4 @@
-// 企业微信等"只该在 wezard 会话里出现"的 skill 也走**按会话注入** —— 全机
+// 企业微信等"只该在 corps 会话里出现"的 skill 也走**按会话注入** —— 全机
 // ~/.codebuddy/skills / ~/.claude/skills 里不留任何东西, 人自己开的 CLI 会话看不见它。
 //
 //   claude / claude-internal / codebuddy : `--plugin-dir <pluginDir>`
@@ -41,7 +41,7 @@ export const prepareSessionSkills = (stateDir: string): SessionSkillSpec | undef
   const dir = join(pluginDir, "skills");
   mkdirSync(dir, { recursive: true });
   writeIfChanged(join(pluginDir, ".claude-plugin", "plugin.json"),
-    `${JSON.stringify({ name: "wezard-session-skills", version: "0.0.0", description: "wezard 按会话注入的 skill" }, null, 2)}\n`);
+    `${JSON.stringify({ name: "corps-session-skills", version: "0.0.0", description: "corps 按会话注入的 skill" }, null, 2)}\n`);
   const names = skills.map((s) => s.name);
   // 上游删掉的 skill / 改名的目录: 插件里别留死链, 否则 CLI 还报它可用。
   for (const entry of readdirSync(dir)) if (!names.includes(entry)) rmSync(join(dir, entry), { force: true });

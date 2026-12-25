@@ -1,4 +1,4 @@
-// 一条定时任务 = 一份**可注入代码的配置**: `~/.wezard/tasks/<id>.task.mjs`。
+// 一条定时任务 = 一份**可注入代码的配置**: `~/.corps/tasks/<id>.task.mjs`。
 //
 // 为什么是文件而不是 config 里的一行记录: 定时任务天生是「到点跑一段逻辑」, 而
 // 逻辑写不进 json。旧形状里 wizard 只能通过人话解析器间接碰到「什么时候」, 碰不到
@@ -186,7 +186,7 @@ export const QUIET = "QUIET";
  * 新任务的源码。头上那段注释是 wizard 唯一的说明书 —— 它 Read 这个文件时看到的
  * 就是这些, 所以写全: 能改什么、gate 拿得到什么、改完要不要重启 (不要)。
  */
-export const renderTaskFile = (d: TaskDraft): string => `// agentteam 定时任务 · ${d.id}
+export const renderTaskFile = (d: TaskDraft): string => `// corps 定时任务 · ${d.id}
 // 这份文件**就是配置**: 直接改, 存盘即生效 (守护进程盯着这个目录, 不用 reload)。
 //
 //   when   何时放枪。人话 ("每个工作日晚上9:30") 或组合:

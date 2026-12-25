@@ -7,7 +7,7 @@
 // 要换的只有 MCP 那一路 —— 而启动行改不了, 只能重起: `sleepPane` 杀 pane、留绑定与身份,
 // 下一条注入 `--resume` 用新启动行拉起来 (带 session-mcp-sock.json / relay)。
 //
-// 判据是 pane 里 CLI 进程的 argv (`ps` / `/proc`), 不是 pane 的 env: argv 里**没有** wezard
+// 判据是 pane 里 CLI 进程的 argv (`ps` / `/proc`), 不是 pane 的 env: argv 里**没有**这些 TCP 时代的痕迹 (corps 的 pane 不带它们)
 // MCP 痕迹的 pane 不是这次升级造成的, 不碰。只回收空闲的 (没在跑一轮、没停在审批卡上),
 // 忙的等下一拍。纯函数 `isLegacyCtlArgs` / `legacyPaneIds` 可单测, IO 全由 deps 注入。
 import type { Logger } from "pino";
@@ -20,7 +20,7 @@ export interface ProcRow { ppid: number; cmd: string }
 // 锚在 `--mcp-config` 上, 免得 pane 里随手 `grep session-mcp.json` 的子进程被误当成 CLI。
 // codex: 旧版必带这条 `-c` 覆盖 (daemon/spawn-tmux.ts 老写法)。
 const LEGACY_CTL_RE =
-  /--mcp-config[ =]\S*session-mcp(?:-http)?\.json(?=\s|$)|mcp_servers\.wezard\.env\.WEZARD_DAEMON_BASE=/;
+  /--mcp-config[ =]\S*session-mcp(?:-http)?\.json(?=\s|$)|mcp_servers\.(?:wezard|agentteam)\.env\.(?:WEZARD|AGENTTEAM)_DAEMON_BASE=/;
 
 /** 这条 argv 是不是旧控制面时代启动的 agent CLI。 */
 export const isLegacyCtlArgs = (args: string): boolean => LEGACY_CTL_RE.test(args);
@@ -53,7 +53,7 @@ export interface ReaperDeps {
   log?: Logger;
   listPanes: () => Promise<{ ok: boolean; panes?: readonly PaneRef[]; error?: string }>;
   procs: () => Promise<ReadonlyMap<number, ProcRow>>;
-  /** wezard 自己绑定的 wizard: target + 它当前的 pane id。不在这张表里的 pane 一律不碰。 */
+  /** corps 自己绑定的 wizard: target + 它当前的 pane id。不在这张表里的 pane 一律不碰。 */
   bindings: () => ReadonlyArray<{ target: string; pane: string }>;
   isBusy: (target: string) => Promise<boolean>;
   sleepPane: (target: string) => Promise<{ ok: boolean; reason?: string }>;

@@ -1,6 +1,6 @@
 # 多账号接入层 阶段 2: WeCom 多 bot —— 分解与估算 (只出方案, 不开工)
 
-> 前置: 阶段 1 (docs/evolve/multi-account-transport.md) 合并。admin 979 拍板「多个 bot 共享同一个 wezard 团队」, 与 2026-11-25 删除的旧多 bot 栈 (`bots[]` + `~<bot>` 会话键后缀 + `sameBot` 隔离闸, CHANGELOG 3.0.x「多机器人整体删除」) 的取向相反: 旧栈把 bot 当**隔离维度**, 新栈把 bot 只当**接入口**, 团队 (名册 / 计划 / 日程 / 类表) 共享, 所以不复活 `sameBot` 闸, 也不复活 `~bot` 后缀。
+> 前置: 阶段 1 (docs/evolve/multi-account-transport.md) 合并。admin 979 拍板「多个 bot 共享同一个 corps 团队」, 与 2026-11-25 删除的旧多 bot 栈 (`bots[]` + `~<bot>` 会话键后缀 + `sameBot` 隔离闸, CHANGELOG 3.0.x「多机器人整体删除」) 的取向相反: 旧栈把 bot 当**隔离维度**, 新栈把 bot 只当**接入口**, 团队 (名册 / 计划 / 日程 / 类表) 共享, 所以不复活 `sameBot` 闸, 也不复活 `~bot` 后缀。
 
 ## 1. 形状
 - 配置: `transports.accounts.<name> = { kind: "wecom", botId, secret, websocketUrl?, approvers?, allowFrom? }`; 顶层 `bot` 仍是默认实例 (account `default`)。secrets 照旧按名深合并。

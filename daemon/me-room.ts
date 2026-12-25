@@ -18,7 +18,7 @@ import { allNames, baseOfKey, keyOf, normalizeTag, tagOfKey } from "../shared/se
 import { roomBubble } from "./message-format.js";
 import type { WizardStore } from "./wizard.js";
 
-/** 保留别名: `.me` / `🧙 me` 路由到说话人自己的分身 (inbound resolve 分流)。 */
+/** 保留别名: `.me` / `👮 me` 路由到说话人自己的分身 (inbound resolve 分流)。 */
 export const ME_TAG = "me";
 /** me 回复的末尾固定标注: 让人一眼看出这是独立在外的 .me 对话、不进本群记录。 */
 export const ME_MARK = "独立对话 · 不入本群记录";
@@ -32,8 +32,8 @@ export const meUserOf = (room: string): string => meUser(room.slice(3));
 export const meTargetOf = (userid: string): string => keyOf("user:" + meUser(userid), ME_TAG);
 export const isMeTarget = (target: string): boolean => baseOfKey(target).startsWith("user:") && tagOfKey(target) === ME_TAG;
 
-/** me 的默认工作区 (人 2026-11-24 纠正「不要这个目录, 换成用户 wezard 配置目录」): 用户的
- *  wezard 配置根 —— 就是 config 的 sourcePath 所在目录 (缺省 `~/.wezard`), 不是某条业务仓库。
+/** me 的默认工作区 (人 2026-11-24 纠正「不要这个目录, 换成用户 corps 配置目录」): 用户的
+ *  corps 配置根 —— 就是 config 的 sourcePath 所在目录 (缺省 `~/.corps`), 不是某条业务仓库。
  *  me 是用户自己的分身, 不属于任何项目。 */
 export const meWorkspaceOf = (sourcePath: string): string => (sourcePath ? dirname(sourcePath) : "");
 
@@ -89,7 +89,7 @@ export const ensureMeRoom = (d: MeRoomDeps, userid: string): string => {
   return room;
 };
 
-/** 这句里点名了 `.me` 吗 (`.me` / `🧙 me` 与 `.名字` 同一套记号)。频道 / 帖子没有
+/** 这句里点名了 `.me` 吗 (`.me` / `👮 me` 与 `.名字` 同一套记号)。频道 / 帖子没有
  *  「开头那个 tag 才是路由」的概念 —— 人话整段都在一处, 出现即点名。 */
 export const namesMe = (text: string): boolean => allNames(text).includes(ME_TAG);
 

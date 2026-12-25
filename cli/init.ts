@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// `wezard init` — interactive onboarding for new users.
+// `corps init` — interactive onboarding for new users.
 // Flow:
 //   1. Prompt creds + agent kind + hook toggle.
-//   2. Write ~/.wezard/config.jsonc + secrets.json (split secrets).
-//   3. Build (if needed), run `wezard sync` against chosen agent settings.json,
+//   2. Write ~/.corps/config.jsonc + secrets.json (split secrets).
+//   3. Build (if needed), run `corps sync` against chosen agent settings.json,
 //      install resident daemon.
 //   4. Arm bootstrap claim. Wait for the user to send a magic phrase in IM.
 //      That message bypasses allowFrom, sets defaultChat, and adds the sender.
@@ -77,7 +77,7 @@ const backendNameFor = (kind: AgentKind): CliBackendName => kind;
 const CLI_TIMEOUT_MS = 30_000;
 
 // ── HTTP helpers (talk to local daemon) ──────────────────────────────
-// 控制面是 daemon 的 unix socket (env WEZARD_DAEMON_SOCK → daemon.socket → 缺省)。
+// 控制面是 daemon 的 unix socket (env CORPS_DAEMON_SOCK → daemon.socket → 缺省)。
 const get = async (p: string): Promise<unknown> => (await daemonRequest("GET", p, { socketPath: cliSocketPath(), timeoutMs: CLI_TIMEOUT_MS })).json ?? {};
 const post = async (p: string, body: unknown): Promise<unknown> =>
   (await daemonRequest("POST", p, {
@@ -148,7 +148,7 @@ const waitSvrReady = async (port: number, timeoutMs: number): Promise<void> => {
     await sleep(500);
   }
   throw new Error(
-    `svr did not answer /healthz on :${port} — 查看 ~/.agentteam/svr.stderr.log (端口占用?)`,
+    `svr did not answer /healthz on :${port} — 查看 ~/.corps/svr.stderr.log (端口占用?)`,
   );
 };
 
@@ -172,10 +172,10 @@ const warnIfLanBlocked = async (base: string, ip: string): Promise<void> => {
 };
 
 // Register the local repo as a Claude Code marketplace and install the
-// `wezard` plugin from it: `commands/*.md` + the MCP server declared in
+// `corps` plugin from it: `commands/*.md` + the MCP server declared in
 // `.claude-plugin/plugin.json`. 审批 hook **不再**由插件全局注册 —— 它由
 // spawn 按会话注入 (shared/session-hooks.ts), 否则每个人自己开的 CLI 会话也会
-// 每次工具调用都跑一遍 wezard 的脚本。Idempotent: marketplace add re-uses the
+// 每次工具调用都跑一遍 corps 的脚本。Idempotent: marketplace add re-uses the
 // existing entry, install upgrades in place (老安装里的 hooks/hooks.json 会随
 // 插件目录一起失效/被覆盖).
 //
@@ -199,12 +199,15 @@ const installPlugin = (claudeBin: string): void => {
       `  手动: ${claudeBin} plugin marketplace add ${REPO}`,
     );
   }
-  const i = spawnSync(claudeBin, ["plugin", "install", "wezard@wezard-local", "--scope", "user"], { stdio: "inherit" });
+  // 改名前登记过的旧插件 / marketplace (`wezard@wezard-local`): 新旧同名命令 (/wezard:*) 会并存, 尽力卸掉; 没有就静默失败。
+  spawnSync(claudeBin, ["plugin", "uninstall", "wezard@wezard-local"], { stdio: "ignore" });
+  spawnSync(claudeBin, ["plugin", "marketplace", "remove", "wezard-local"], { stdio: "ignore" });
+  const i = spawnSync(claudeBin, ["plugin", "install", "corps@corps-local", "--scope", "user"], { stdio: "inherit" });
   if (i.status !== 0) {
     throw new Error(
       `plugin install 失败 (${describeSpawn(i)}) — hook 无法注册。\n` +
       `  常见原因: ${claudeBin} 版本过旧,不支持当前插件源类型 — 请先升级 ${claudeBin} 后重试 init。\n` +
-      `  手动: ${claudeBin} plugin install wezard@wezard-local --scope user`,
+      `  手动: ${claudeBin} plugin install corps@corps-local --scope user`,
     );
   }
 };
@@ -226,12 +229,12 @@ const waitDaemonReady = async (timeoutMs: number): Promise<void> => {
 // ── Claude permissions 一次性导入 ─────────────────────────────────────
 // 把 Claude Code settings.json 的 permissions.allow/ask/deny 映射进 approval
 // 三层规则(语法同源, 不兼容条目跳过)。只做一次性同步, 之后 allowRules 由
-// wezard 侧自管(不再回读 settings.json)。可随时用
-// `wezard-init --import-claude-permissions [settings.json 路径]` 重新同步(增量去重)。
+// corps 侧自管(不再回读 settings.json)。可随时用
+// `corps-init --import-claude-permissions [settings.json 路径]` 重新同步(增量去重)。
 const importClaudePerms = async (settingsPath: string, interactive: boolean): Promise<void> => {
   const perms = readClaudePermissions(settingsPath);
   if (!perms) {
-    log(c.dim(`  未读到 ${settingsPath} 的 permissions，跳过导入（保持 agentteam 自己的规则配置）`));
+    log(c.dim(`  未读到 ${settingsPath} 的 permissions，跳过导入（保持 corps 自己的规则配置）`));
     return;
   }
   const m = mapClaudePermissions(perms);
@@ -244,7 +247,7 @@ const importClaudePerms = async (settingsPath: string, interactive: boolean): Pr
     + (m.skipped.length ? c.dim(`（${m.skipped.length} 条引擎不支持将跳过）`) : ""));
   if (interactive) {
     const ok = await confirm({
-      message: "导入到企微审批规则？(allow→免审直行, ask→强制发卡, deny→直接拒绝；导入后由 agentteam 自管)",
+      message: "导入到企微审批规则？(allow→免审直行, ask→强制发卡, deny→直接拒绝；导入后由 corps 自管)",
       default: true,
     });
     if (!ok) return;
@@ -261,11 +264,11 @@ const hasTmux = (): boolean => spawnSync("tmux", ["-V"], { stdio: "ignore" }).st
 
 // ── Main flow ────────────────────────────────────────────────────────
 const main = async (): Promise<void> => {
-  log(c.bold("\nagentteam · 新用户引导\n"));
+  log(c.bold("\ncorps · 新用户引导\n"));
   log(c.dim("  目标：3 步内完成 → IM 授权转发 + 远程 CC 控制可用。\n"));
 
   if (!hasTmux()) {
-    log(c.red("  ✗ 未找到 tmux —— agentteam 的会话都跑在 tmux pane 里, 请先安装 (macOS: `brew install tmux`; Debian/Ubuntu: `apt install tmux`) 再重跑 `agentteam init`。"));
+    log(c.red("  ✗ 未找到 tmux —— corps 的会话都跑在 tmux pane 里, 请先安装 (macOS: `brew install tmux`; Debian/Ubuntu: `apt install tmux`) 再重跑 `corps init`。"));
     process.exit(1);
   }
 
@@ -369,13 +372,13 @@ const main = async (): Promise<void> => {
   // ── Step 1c: 一次性导入 Claude permissions → approval 规则 ───────
   // 多后端场景只读主后端 (agentKinds 的第一项) 的 settings.json: 导入是交互式的,
   // 逐个后端问一遍等于把引导流程拖成 N 轮; 其余后端的规则可事后用
-  // `wezard-init --import-claude-permissions <path>` 增量补进来 (内部去重)。
+  // `corps-init --import-claude-permissions <path>` 增量补进来 (内部去重)。
   if (enableHook) await importClaudePerms(settingsPathFor(primary), true);
 
 // ── Step 1d: 内置 skill 落地 ──────────────────────────────────────────
 // 包内 skills/ (企微文档套件) 拷进 <stateDir>/skills, spawn 时按会话挂进 pane
 // (shared/session-skills.ts)。默认装、不询问 (2026-11-22 人拍板); 不想要的用
-// "wezard skills remove", 之后不再装回。它首次使用会自己装 wecom-cli 并走审批卡,
+// "corps skills remove", 之后不再装回。它首次使用会自己装 wecom-cli 并走审批卡,
 // 这里只保证"知识"到位 —— 所以离线 / 没装 CLI 的用户也不该在这一步失败。
 const installBundledSkills = (): void => {
   const stateDir = (() => {
@@ -384,7 +387,7 @@ const installBundledSkills = (): void => {
   const reports = ensureBundledSkills(stateDir);
   for (const r of reports) {
     if (r.error) log(c.yellow("  ⚠ skill " + r.name + ": " + r.error + " (跳过)"));
-    else if (r.mode === "foreign") log(c.yellow("  ⚠ skill " + r.name + ": 已有你自己的版本, 保持不变 (agentteam skills install --force 可覆盖)"));
+    else if (r.mode === "foreign") log(c.yellow("  ⚠ skill " + r.name + ": 已有你自己的版本, 保持不变 (corps skills install --force 可覆盖)"));
     else if (r.mode === "held") log(c.dim("  skill " + r.name + ": 已按你的设置跳过"));
     else if (r.mode === "gone") log(c.dim("  skill " + r.name + ": 目录已删除, 不再自动安装"));
     else if (r.mode !== "current") {
@@ -431,7 +434,7 @@ const installBundledSkills = (): void => {
   // ── Step 3: spin up mirror pane ────────────────────────────────
   step(3, "拉起 mirror 会话");
   if (!enableHook) {
-    log(c.green("\n✅ 引导完成。后续可用 `agentteam status` / `agentteam logs -f` 观察。"));
+    log(c.green("\n✅ 引导完成。后续可用 `corps status` / `corps logs -f` 观察。"));
     return;
   }
   // 拉起 tmux+claude pane,然后让用户在 WeCom 发首条消息。
@@ -443,14 +446,14 @@ const installBundledSkills = (): void => {
   };
   if (!r.ok) {
     log(c.red(`  ✗ /mirror/spawn 失败: ${r.reason ?? "unknown"}`));
-    log(c.yellow("  可手动: tmux new-session -s wezard 后跑 claude;或在 WeCom 发任意消息触发 auto-spawn。"));
+    log(c.yellow("  可手动: tmux new-session -s corps 后跑 claude;或在 WeCom 发任意消息触发 auto-spawn。"));
     return;
   }
   log(c.green(`  ✓ tmux session=${c.bold(r.tmuxSession ?? "")} pane=${r.tmuxPane ?? ""} sid=${r.sessionId ?? ""}`));
-  log(c.dim(`  附加: tmux attach -t ${r.tmuxSession ?? "wezard"}`));
+  log(c.dim(`  附加: tmux attach -t ${r.tmuxSession ?? "corps"}`));
   log(`\n  ${c.bold("→ 现在去 WeCom 给机器人发一条消息(比如 \"hi\"):")}`);
   log(c.dim("    inbound → openStream → 注入 tmux pane → 输出回流为打字机气泡"));
-  log(c.green("\n✅ 引导完成。后续可用 `agentteam status` / `agentteam logs -f` 观察。"));
+  log(c.green("\n✅ 引导完成。后续可用 `corps status` / `corps logs -f` 观察。"));
 };
 
 const pollClaim = async (timeoutMs: number): Promise<string | undefined> => {
@@ -467,7 +470,7 @@ const pollClaim = async (timeoutMs: number): Promise<string | undefined> => {
   return undefined;
 };
 
-// 独立入口: `wezard-init --import-claude-permissions [settings.json 路径]`
+// 独立入口: `corps-init --import-claude-permissions [settings.json 路径]`
 // 只跑权限导入(增量去重), 不走完整引导。改完记得重启 daemon 生效。
 const importFlagIdx = process.argv.indexOf("--import-claude-permissions");
 const entry = importFlagIdx >= 0
@@ -477,7 +480,7 @@ const entry = importFlagIdx >= 0
 
 entry.catch((e) => {
   // eslint-disable-next-line no-console
-  console.error(c.red(`\n[agentteam-init] ${(e as Error).message}`));
+  console.error(c.red(`\n[corps-init] ${(e as Error).message}`));
   process.exit(1);
 });
 

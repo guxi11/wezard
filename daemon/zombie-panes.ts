@@ -5,7 +5,7 @@
 //
 // **宁漏勿错杀**: 判据是一串「且」, 任何一条拿不准就不动 (见 `skipReason`) ——
 //   · 在主 tmux session 里 (暖 shell 池 / 备用 CLI 住在 `<prefix>-warm`, 用户自己的 session 一概不碰);
-//   · 带 `@agentteam_managed` / 旧 `@wezard_managed` (我们自己起的 pane; 用户手开的 pane 没有这个标记);
+//   · 带 `@corps_managed` (旧代 `@agentteam_managed` / `@wezard_managed`) (我们自己起的 pane; 用户手开的 pane 没有这个标记);
 //   · 前台是 shell 且 pane 进程**没有任何子进程** (没有 agent CLI, 也没有 vim / tail / 后台任务);
 //   · 窗口里只有这一个 pane、没有人 attach 着看;
 //   · 窗口 `window_activity` 已空闲 ≥ idleMin (默认 6h; 刚起的 pane 在 spawn 的几秒里也是裸 bash,

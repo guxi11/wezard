@@ -66,7 +66,7 @@ class Client extends EventEmitter {
 const client = new Client();
 const handler = makeApproveHandler({ cfg, log, client: client as unknown as WSClient, getMirrorTarget: () => "user:tester#t" });
 const server = createServer((req, res) => { void handler(req, res, new URL(req.url ?? "/", "http://localhost"), {} as never); });
-const root = mkdtempSync(join(tmpdir(), "wezard-keepcard-"));
+const root = mkdtempSync(join(tmpdir(), "corps-keepcard-"));
 const sock = join(root, "d.sock");
 await new Promise<void>((r) => server.listen(sock, r));
 const post = (body: unknown): Promise<any> => new Promise((resolve, reject) => {

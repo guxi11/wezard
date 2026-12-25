@@ -1,4 +1,4 @@
-// Slack 传输适配器 (agentteam P2-slack): Socket Mode (WebSocket, 无需公网) 收事件与点击, Web API 发消息 / 卡片 / 文件。
+// Slack 传输适配器 (corps P2-slack): Socket Mode (WebSocket, 无需公网) 收事件与点击, Web API 发消息 / 卡片 / 文件。
 // 能力声明与依据见 docs/evolve/slack-transport.md; 契约见 shared/transport.ts。本文件只做编排: 纯函数在 addr / mrkdwn / blocks / inbound,
 // 网络只经 SlackApi 接口 (api.ts), 所以契约测试注入假 client 即可跑完整条链路。
 import { join } from "node:path";

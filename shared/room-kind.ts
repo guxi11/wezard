@@ -1,4 +1,4 @@
-// room 的语义种类 (agentteam 阶段 2 · P2-contract): 与传输正交的 kind 表, 取代「靠 id 前缀猜」。
+// room 的语义种类 (corps 阶段 2 · P2-contract): 与传输正交的 kind 表, 取代「靠 id 前缀猜」。
 // 设计见 docs/evolve/agentteam-transport.md §3。**只新增: shared/room.ts 的 RoomKind / isBoundRoom / roomMark 与
 // shared/room-view.ts 的 KIND_BY_PREFIX 原样不动**, 由后续 cut-room 节点改读这里。本文件不 import 它们 (shared/room.ts 体量大且
 // 将被别的节点改), 旧 RoomKind 值以字符串字面量重述; 推断结果与它们的一致性由 tests/transport-contract.test.ts 钉住。

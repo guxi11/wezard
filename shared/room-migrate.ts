@@ -193,7 +193,7 @@ interface LineDraft {
 /** 作者的发言依据: 人 = human, daemon = daemon, wizard 记 member (当时能说就说明当时是成员)。 */
 const speakOf = (who: Who): SpeakBasis => (who.kind === "human" ? "human" : who.kind === "daemon" ? "daemon" : "member");
 
-/** 老记录的一行 → 作者。人 = userid; wizard = 名字查名册; wezard / 空 = daemon。 */
+/** 老记录的一行 → 作者。人 = userid; wizard = 名字查名册; corps / 空 = daemon。 */
 const authorOfLine = (
   l: ChatLine,
   uidByName: (name: string | undefined) => string | undefined,

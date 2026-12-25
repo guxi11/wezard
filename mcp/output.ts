@@ -24,7 +24,7 @@ const wizardBriefs = (value: unknown): unknown => Array.isArray(value)
   : value;
 
 // 派活回包的 `said`: 模型转述「已交给谁」时唯一该原样抄的一句。起因 (2026-11-25): 在 CodeBuddy
-// 的 REPL 里 `await mcp.wezard.delegate(...)` 拿到的是**字符串** (实录: d = "{\"ok\":true,\"name\":\"TessDavis\",…}"),
+// 的 REPL 里 `await mcp.corps.delegate(...)` 拿到的是**字符串** (实录: d = "{\"ok\":true,\"name\":\"TessDavis\",…}"),
 // 模型写 `已经交给 .${d.name}` 就成 .undefined。名字在回包里一直是落定的 (claimSlot 出生前就分配),
 // 问题只在读法 —— 所以回包自带一句现成的人话; 名字真缺时也给一句人话, 不再是 undefined / null 拼的句子。
 const DISPATCH_TOOLS = new Set(["delegate", "chat_ask", "spawn_wizard", "clone_wizard"]);

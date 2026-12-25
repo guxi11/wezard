@@ -180,7 +180,7 @@ t("C 正例: Read / Write 工具的私钥路径", () => {
 t("D 反例: 带具体模式的 pkill -f (SIGTERM) 退回普通档", () => {
   safe('pkill -f "next dev -p 3100"');
   safe("pkill -f 'tsx daemon/index.ts'");
-  safe("pkill -f wezard-svr-worker");
+  safe("pkill -f corps-svr-worker");
   safe('lsof -ti:3100 | head -1; pkill -f "next dev -p 3100" ; echo done');
 });
 t("D 反例: 字样里的 kill / pkill 不是动作", () => {

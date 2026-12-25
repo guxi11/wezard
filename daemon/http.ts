@@ -3,7 +3,7 @@
 // <stateDir>/run/daemon.sock, dir 0700 / socket 0600): the kernel keeps every other uid
 // out, which a loopback TCP port never did. Routes that write sensitive state — config,
 // allowFrom claims, task files the daemon will execute — and the MCP endpoint /mcp still
-// require the daemon token (x-wezard-token, ~/.wezard/daemon-token, 0600): the socket
+// require the daemon token (x-corps-token, ~/.corps/daemon-token, 0600): the socket
 // stops other users, the token stops a model under the same uid from `curl --unix-socket`
 // around an approval card.
 // A browser cannot dial a unix socket, so an optional TCP listener (daemon.host/port)
@@ -147,7 +147,7 @@ export interface HttpServer {
 const VIEW_ROUTES: ReadonlySet<string> = new Set([...CHAT_ROUTE_KEYS, "GET /detail", "GET /healthz"]);
 
 const movedReason = (sock: string): string =>
-  `agentteam 控制面已迁到 unix socket (${sock}); 这个会话起于旧版, 需要重开 (daemon 会在它空闲时自动回收, 下一句话 --resume 重起)`;
+  `corps 控制面已迁到 unix socket (${sock}); 这个会话起于旧版, 需要重开 (daemon 会在它空闲时自动回收, 下一句话 --resume 重起)`;
 
 /** JSON-RPC 版的同一句话: 旧 http MCP 客户端按 id 收到明确原因, 而不是静默超时 (通知没有 id → 202 空体)。 */
 const rpcMoved = (body: unknown, sock: string): unknown => {
@@ -172,7 +172,7 @@ export const startHttp = (ctx: Ctx): HttpServer => {
   const dynamic = new Map<string, Handler>();
   const socketPath = daemonSocketPath(ctx.cfg);
   // 进程内 MCP (mcp/tools.ts 的 daemonPost 回打自己) 与 daemon 起的子进程都读它。
-  process.env.WEZARD_DAEMON_SOCK = socketPath;
+  process.env.CORPS_DAEMON_SOCK = socketPath;
 
   /** viewOnly: TCP 视图监听 —— 只放行 VIEW_ROUTES, 其余 410。 */
   const listener = (viewOnly: boolean) => async (req: IncomingMessage, res: ServerResponse): Promise<void> => {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // room 切换 · 2a 步 (只读): 用指定 dist 的 loadConfig 解析一份 config, 不连 WS、不起 daemon。
-// 用法: WEZARD_CONFIG=<config 副本> node scripts/room-cutover/config-check.mjs [<dist 目录>]
+// 用法: CORPS_CONFIG=<config 副本> node scripts/room-cutover/config-check.mjs [<dist 目录>]
 //   dist 缺省 = 本脚本所在仓库的 dist。exit 0 = 解析通过; exit 1 = 校验失败 (打印 zod 问题清单)。
 // 只读: 不写任何文件; secrets.json 照 daemon 的方式合并读入 (只读)。
 import { resolve, dirname, join } from "node:path";
@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(process.argv[2] ?? join(here, "..", "..", "dist"));
 const mod = join(dist, "shared", "config.js");
 if (!existsSync(mod)) { console.error("config-check: 找不到 " + mod + " (先 npm run build)"); process.exit(2); }
-if (!process.env.WEZARD_CONFIG) { console.error("config-check: 必须用 WEZARD_CONFIG 指向要检查的副本 (不默认读线上文件)"); process.exit(2); }
+if (!process.env.CORPS_CONFIG) { console.error("config-check: 必须用 CORPS_CONFIG 指向要检查的副本 (不默认读线上文件)"); process.exit(2); }
 const { loadConfig } = await import(pathToFileURL(mod).href);
 try {
   const { config, sourcePath } = loadConfig();

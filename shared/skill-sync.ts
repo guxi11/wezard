@@ -1,6 +1,6 @@
 // 包内 skills/<name>/ 是随 npm 走的权威副本, <stateDir>/skills/<name>/ 才是 CLI 真正读到的
 // 落地 (挂载见 session-skills.ts)。物化不是 rsync: 一份 stamp
-// (<stateDir>/skills/.wezard-skills.json) 记着我们上次写下的每个文件的 sha, 于是
+// (<stateDir>/skills/.corps-skills.json, 旧名 .wezard-skills.json 读侧回落) 记着我们上次写下的每个文件的 sha, 于是
 // 「用户改过的」「用户删过的」「上游删掉的」都能区分开 —— 覆盖用户自己的东西是这里
 // 唯一不可接受的错, 比拿不到新版严重。合并规则见 planSkillMerge。
 import { createHash } from "node:crypto";
@@ -10,12 +10,14 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const STAMP_FILE = ".wezard-skills.json";
+export const STAMP_FILE = ".corps-skills.json";
+/** 改名前的 stamp 文件名: 读侧回落 (否则升级后已物化的 skill 会被当成「用户自己的」永不更新), 写新文件后顺手删掉。 */
+export const LEGACY_STAMP_FILES: readonly string[] = [".agentteam-skills.json", ".wezard-skills.json"];
 
 export interface SkillFile { rel: string; sha: string }
 
 export interface SkillStamp {
-  /** 上次物化时的 wezard 版本 + 包内内容签名 —— 两者都没变就完全不做盘上比较。 */
+  /** 上次物化时的 corps 版本 + 包内内容签名 —— 两者都没变就完全不做盘上比较。 */
   version: string;
   sig: string;
   /** 上次由我们写下的每个文件 (rel → sha)。 */
@@ -149,7 +151,8 @@ export const skillDirOf = (stateDir: string, name: string): string => join(state
 /** stamp 损坏 / 半写 → 当作没有 (最坏结果是重新收编或跳过, 不会误覆盖)。 */
 export const readStamps = (stateDir: string): SkillStamps => {
   try {
-    const parsed = JSON.parse(readFileSync(stampsPath(stateDir), "utf8"));
+    const file = [stampsPath(stateDir), ...LEGACY_STAMP_FILES.map((f) => join(stateDir, "skills", f))].find(existsSync);
+    const parsed = JSON.parse(readFileSync(file ?? stampsPath(stateDir), "utf8"));
     return parsed && typeof parsed === "object" ? (parsed as SkillStamps) : {};
   } catch { return {}; }
 };
@@ -158,6 +161,7 @@ const writeStamps = (stateDir: string, stamps: SkillStamps): void => {
   const p = stampsPath(stateDir);
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, JSON.stringify(stamps, null, 2) + "\n");
+  for (const f of LEGACY_STAMP_FILES) rmSync(join(dirname(p), f), { force: true });
 };
 
 const applyMerge = (stateDir: string, name: string, bundleDir: string, plan: SkillMerge, stamps: SkillStamps): void => {

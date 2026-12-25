@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
@@ -27,7 +28,9 @@ if (!chromium) {
 }
 
 const SHELL = readFileSync(join(root, "tests", "fixture-room-graph.html"), "utf8");
-const APP = readFileSync(join(root, "web", "chat.js"), "utf8");
+// 与线上同一份脚本: chat-render 的 chatScript() = 注入的 WZ (发言头原子 + 档位 emoji) + web/chat.js —— chat.js 取默认头像 / 图例 emoji 要靠 WZ.tierEmoji,
+// 单读 web/chat.js 会缺它。chatScript 是 TS, 借 tsx 跑一次拿正文 (tsx 与 playwright 同是 devDependency)。
+const APP = execFileSync(process.execPath, ["--import", "tsx", "-e", 'import { chatScript } from "./shared/chat-render.ts"; process.stdout.write(chatScript().body);'], { cwd: root, encoding: "utf8", maxBuffer: 16 << 20 });
 
 // ── fixture 负载 (与 tests/room-view-api.test.ts 同形) ─────────────────
 const A = "w" + "1".padStart(12, "0"), B = "w" + "2".padStart(12, "0");
@@ -159,8 +162,9 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = "http://127.0.0.1:" + server.address().port;
 
 // 本机的 Chrome 就够 (不为了这一条验收去下载 playwright 配对的 Chromium)。
-// 无桌面机器缺的系统库: scripts/shot-setup.sh 解在 ~/.cache/wezard-shot-libs, 存在就挂进 LD_LIBRARY_PATH (与 shot.mjs 同口径)。
-const shotLibs = join(process.env.HOME ?? "", ".cache", "wezard-shot-libs", "root", "usr", "lib", "x86_64-linux-gnu");
+// 无桌面机器缺的系统库: scripts/shot-setup.sh 解在 ~/.cache/corps-shot-libs, 存在就挂进 LD_LIBRARY_PATH (与 shot.mjs 同口径)。
+const shotLibsOf = (brand) => join(process.env.HOME ?? "", ".cache", `${brand}-shot-libs`, "root", "usr", "lib", "x86_64-linux-gnu");
+const shotLibs = ["corps", "agentteam", "wezard"].map(shotLibsOf).find(existsSync) ?? shotLibsOf("corps");
 const launchOpts = existsSync(shotLibs)
   ? { env: { ...process.env, LD_LIBRARY_PATH: [shotLibs, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") }, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] }
   : {};
@@ -206,7 +210,7 @@ try {
   const all = await page.evaluate(() => ({
     items: [...document.querySelectorAll(".rv-list .ci")].map((b) => b.getAttribute("data-room")),
     label: document.querySelector(".rv-list .sp[data-dd=win] .sp-btn").textContent.trim(),
-    saved: localStorage.getItem("wezard.role.winMin"),
+    saved: localStorage.getItem("corps.role.winMin"),
   }));
   assert.deepEqual(all.items, [G, OLD, DM], "「全部」= 整本账 (群聊组 G/OLD, 会话组 DM): " + JSON.stringify(all));
   assert.equal(all.label, "全部");
@@ -245,7 +249,7 @@ try {
   assert.equal(errs.length, 0, "页面没有脚本错误: " + errs.join(" / "));
   // 默认 2d: 3 天前的老 room 不在范围里 (ROOMS 有 3 间, 画 2 间)。
   // 两人 room (DM) 不画节点: alice—bob 之间直接一条可点的线, 点它 = 打开那个 room。
-  // room 图标: 多人群聊 👥 / 人与 wizard 的单聊 💬 / 频道 #️⃣ / 帖子 📄 / 只有 wizard 的 room 🧙 (图节点 + 图例); 类型文字只在 tooltip。
+  // room 图标: 多人群聊 👥 / 人与 wizard 的单聊 💬 / 频道 #️⃣ / 帖子 📄 / 只有 wizard 的 room 👮 (图节点 + 图例); 类型文字只在 tooltip。
   const icons = await page.evaluate(() => ({
     nodes: [...document.querySelectorAll(".rv-room text")].map((t) => t.textContent.trim().split(" ")[0]),
     tip: ((document.querySelector(".rv-room title") || {}).textContent || ""),
@@ -253,7 +257,7 @@ try {
   }));
   assert.deepEqual(icons.nodes, ["👥"], "群 G (多人群聊) 的节点图标 = 👥: " + JSON.stringify(icons));
   assert.match(icons.tip, /群聊 · 企微群/, "类型文字留在 tooltip: " + icons.tip);
-  assert.deepEqual(icons.legend.filter((e) => e !== "👤"), ["👥", "💬", "📄", "#️⃣", "🧙"], "图例 room 图标 (群聊 / 单聊 / 帖子 / 存档频道 room / wizard room); 频道本身是虚线框 (.lg.frm), 不是图标: " + JSON.stringify(icons.legend));
+  assert.deepEqual(icons.legend.filter((e) => e !== "👤"), ["👥", "💬", "📄", "#️⃣", "👮"], "图例 room 图标 (群聊 / 单聊 / 帖子 / 存档频道 room / wizard room); 频道本身是虚线框 (.lg.frm), 不是图标: " + JSON.stringify(icons.legend));
   assert.equal(await page.evaluate(() => document.querySelectorAll(".rv-legend .lg.frm").length), 1, "图例有一个「频道」框样例");
   assert.equal(counts.rooms, 1, "room 节点数 = 2d 内有动静的 ≥3 人 room 数 (两人 room 改成连线)");
   assert.deepEqual(counts.directLinks, [DM], "两人 room 画成成员之间的线");
@@ -770,7 +774,7 @@ try {
   const graphOf = async (extra, win, role) => {
     globalThis.__extraRooms = extra.rooms || []; globalThis.__extraNodes = extra.nodes || [];
     const pg = await browser.newPage({ viewport: { width: 1100, height: 800 } });
-    await pg.addInitScript((w) => { localStorage.setItem("wezard.role.side", "graph"); if (w !== undefined) localStorage.setItem("wezard.role.winMin", String(w)); }, win);
+    await pg.addInitScript((w) => { localStorage.setItem("corps.role.side", "graph"); if (w !== undefined) localStorage.setItem("corps.role.winMin", String(w)); }, win);
     await pg.goto(base + "/role?id=t-ticket" + (role ? "&role=" + encodeURIComponent(role) : "") + "&room=", { waitUntil: "load" });
     await pg.waitForSelector(".rv-person", { timeout: 5000 });
     await pg.waitForTimeout(300);
@@ -791,12 +795,12 @@ try {
     globalThis.__extraRooms = []; globalThis.__extraNodes = [];
     return read;
   };
-  // 1) 单聊 (HM: 一个人 + 一个 wizard 的 wecom-dm, 上面已入 ROOMS) = 💬; 多人群 = 👥; 只有 wizard 的 ≥3 人 adhoc = 🧙。
+  // 1) 单聊 (HM: 一个人 + 一个 wizard 的 wecom-dm, 上面已入 ROOMS) = 💬; 多人群 = 👥; 只有 wizard 的 ≥3 人 adhoc = 👮。
   const ADHOC = "adhoc:abc123";
   const adhoc = roomFact(ADHOC, "adhoc", [A, B, C].map((id, i) => ({ who: who("wizard", id), name: "w" + i, via: "invite", since: 9 + i, ord: i + 1, host: i === 0 })), who("wizard", A));
   const icoG = await graphOf({ rooms: [adhoc], nodes: [] });
   const icoOf = (id) => icoG.rooms[icoG.roomIds.indexOf(id)].split(" ")[0];
-  assert.deepEqual([icoOf(G), icoOf(HM), icoOf(ADHOC)], ["👥", "💬", "🧙"], "群 G 👥 / 单聊 HM 💬 / 三 wizard adhoc 🧙: " + JSON.stringify(icoG));
+  assert.deepEqual([icoOf(G), icoOf(HM), icoOf(ADHOC)], ["👥", "💬", "👮"], "群 G 👥 / 单聊 HM 💬 / 三 wizard adhoc 👮: " + JSON.stringify(icoG));
 
   // 3) 可见性只有一条规则: 窗口内有消息的 room (最后一条消息在窗口内; 「全部」= 所有 room) → 它的成员及连线。
   //    不在任何这种 room 里的会话不显示: 没有「活跃 / 在跑 / 未读 / 未决 duty」的例外 (唯一保留的是正在看的 room, 见上面「选中的 room 滑出时间窗」)。
@@ -847,7 +851,7 @@ try {
   const polyRoom = roomFact("adhoc:poly1", "adhoc", polyNodes.map((n, i) => ({ who: who("wizard", n.uid), name: n.name, via: "invite", since: 50 + i, ord: i + 1, host: i === 0 })), who("wizard", polyNodes[0].uid));
   globalThis.__extraRooms = [polyRoom]; globalThis.__extraNodes = polyNodes;
   const polyPg = await browser.newPage({ viewport: { width: 1100, height: 800 } });
-  await polyPg.addInitScript(() => localStorage.setItem("wezard.role.side", "graph"));
+  await polyPg.addInitScript(() => localStorage.setItem("corps.role.side", "graph"));
   await polyPg.goto(base + "/role?id=t-ticket&room=", { waitUntil: "load" });
   await polyPg.waitForSelector(".rv-person", { timeout: 5000 });
   await polyPg.waitForTimeout(300);
@@ -899,7 +903,7 @@ try {
   const unreadRecent = { ...unreadMine, last: { seq: 9, at: Date.now() - 60_000 } };   // 图只画窗口内有消息的 room, 红点要在窗口内的 room 上看
   globalThis.__extraRooms = [unreadRecent, dutyRoom]; globalThis.__extraNodes = [];
   const pgD = await browser.newPage({ viewport: { width: 1100, height: 800 } });
-  await pgD.addInitScript(() => localStorage.setItem("wezard.role.side", "graph"));
+  await pgD.addInitScript(() => localStorage.setItem("corps.role.side", "graph"));
   await pgD.goto(base + "/role?id=t-ticket&room=", { waitUntil: "load" });
   await pgD.waitForSelector(".rv-room", { timeout: 5000 });
   await pgD.waitForTimeout(300);
@@ -930,7 +934,7 @@ try {
     ], who("wizard", B))];
     globalThis.__extraNodes = [];
     const pg = await browser.newPage({ viewport: { width: 1100, height: 800 } });
-    await pg.addInitScript(() => localStorage.setItem("wezard.role.side", "graph"));
+    await pg.addInitScript(() => localStorage.setItem("corps.role.side", "graph"));
     await pg.goto(base + "/role?id=t-ticket&room=", { waitUntil: "load" });
     await pg.waitForSelector('.rv-room[data-room="' + ZZ + '"]', { timeout: 5000 });
     await pg.waitForTimeout(300);
@@ -972,7 +976,7 @@ try {
     globalThis.__channels = [{ id: "CiCMchan", name: "研发频道" }];
     globalThis.__extraNodes = [{ target: "chat:CiCMchan#monitor", kind: "wizard", uid: MU, name: "mon", label: "mon", base: CH, tag: "monitor", chat: "", busy: false, alive: true, lastTs: T0 + 5000, rels: [] }];
     const pg = await browser.newPage({ viewport: { width: 1100, height: 800 } });
-    await pg.addInitScript(() => { localStorage.setItem("wezard.role.side", "graph"); });
+    await pg.addInitScript(() => { localStorage.setItem("corps.role.side", "graph"); });
     await pg.goto(base + "/role?id=t-ticket&room=", { waitUntil: "load" });
     await pg.waitForSelector(".rv-room", { timeout: 5000 });
     await pg.waitForTimeout(400);
@@ -1020,7 +1024,7 @@ try {
     globalThis.__world = { uidTargets: demo.uidTargets, chatNames: demo.chatNames, names: demo.names, humanNames: demo.humanNames };
     for (const [label, viewport] of [["桌面", { width: 1100, height: 800 }], ["窄屏", { width: 390, height: 844 }]]) {
       const pg = await browser.newPage({ viewport });
-      await pg.addInitScript(() => { localStorage.setItem("wezard.role.side", "graph"); localStorage.setItem("wezard.role.winMin", "0"); });
+      await pg.addInitScript(() => { localStorage.setItem("corps.role.side", "graph"); localStorage.setItem("corps.role.winMin", "0"); });
       await pg.goto(base + "/role?id=t-ticket&room=", { waitUntil: "load" });
       await pg.waitForSelector(".rv-frame", { state: "attached", timeout: 5000 });
       // 窄屏深链进来直接是 detail (.reading), 先点 ‹ 回到图那一页。

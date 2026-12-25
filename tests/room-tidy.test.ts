@@ -6,7 +6,7 @@ import { uid, W } from "./room-fixture.js";
 
 const T0 = 1_000_000_000_000;
 const HOUR = 3600_000;
-const DAEMON_W: Who = { kind: "daemon", id: "wezard" };
+const DAEMON_W: Who = { kind: "daemon", id: "corps" };
 const mk = (id: string, kind: "adhoc" | "dm" | "wecom-group", members: Who[]): RoomState => {
   const s = foldRoom(id, [{ op: "open", at: T0, room: id, kind, by: DAEMON_W } as never]);
   members.forEach((who, i) => applyOp(s, { op: "join", at: T0 + i, room: id, who, ord: s.nextOrd, via: "spawn", by: DAEMON_W }));

@@ -104,7 +104,7 @@ const names = { nameOf: (w: Who) => w.id, roomLabel: (r: string) => r };
     { op: "join", at: 2, room: bound, who: W(B), ord: 2, via: "spawn", by: W(A) },
   ]);
   hub.write(bound, [{ op: "notice", at: 3, room: bound, text: "只修 bug", by: H("T1") }]);
-  const v = hub.append(bound, { author: DAEMON, kind: "system", origin: "daemon", sys: "notice", text: "[agentteam] 📌 群公告: 只修 bug" });
+  const v = hub.append(bound, { author: DAEMON, kind: "system", origin: "daemon", sys: "notice", text: "[corps] 📌 群公告: 只修 bug" });
   assert.ok(v.ok);
   if (v.ok) {
     assert.deepEqual(v.row.wake, [], "系统行不唤醒任何成员");

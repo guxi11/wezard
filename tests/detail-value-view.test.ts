@@ -5,7 +5,7 @@ import { renderToolBody } from "../shared/detail-render.js";
 import type { TurnDetailRecord, TurnItem } from "../shared/detail-store.js";
 
 const code = [
-  "const r = await mcp_wezard.delegate({",
+  "const r = await mcp_corps.delegate({",
   "  task: \"line one\\nline two\",",
   "  tier: \"light\",",
   "});",
@@ -22,7 +22,7 @@ assert.match(html, /<summary>input raw<\/summary>/);
 assert.match(html, /<summary>output<\/summary>/);
 assert.match(html, /<summary>output raw<\/summary>/);
 // 代码里的换行是真换行 (不是一行转义过的 \\n); 原文那份仍在 input raw 里。
-assert.ok(html.includes("class=\"vt-str\">const r = await mcp_wezard.delegate({\n  task:"), "输入字符串应按原文换行");
+assert.ok(html.includes("class=\"vt-str\">const r = await mcp_corps.delegate({\n  task:"), "输入字符串应按原文换行");
 assert.ok(/<summary>input raw<\/summary><pre><code>[^]*?\\\\n/.test(html), "input raw 应保留转义换行");
 // 结果里套了一层 JSON 字符串: 拆开渲染, 带 json 角标。
 assert.ok(html.includes("class=\"vt-flag\">json</span>"), "JSON 字符串应拆开渲染");

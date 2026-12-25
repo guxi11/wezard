@@ -55,7 +55,7 @@ try {
   assert.equal(statSync(made).isDirectory(), true);
   assert.deepEqual(validateOnboardingWorkspace(made, { create: true }), { ok: true, abs: made, created: false }, "已存在当普通目录");
   assert.equal(validateOnboardingWorkspace(join(dir, "no", "deep"), { create: true }).ok, false, "父目录不存在 = 拒 (只建一级)");
-  assert.equal(validateOnboardingWorkspace("/tmp/wezard-onboard-test", { create: true }).ok, false, "$HOME 外 = 拒");
+  assert.equal(validateOnboardingWorkspace("/tmp/corps-onboard-test", { create: true }).ok, false, "$HOME 外 = 拒");
   assert.equal(validateOnboardingWorkspace(join(dir, "absent"), {}).ok, false, "不带 create 必须已存在");
   assert.equal(validateOnboardingWorkspace("aiservice/agent-team", { create: true }).ok, false, "相对路径 = 拒");
   assert.equal(validateOnboardingWorkspace("~foo", {}).ok, false, "~user 形 = 拒");
@@ -129,7 +129,7 @@ try {
   assert.equal(needsOnboarding(cfg, store, B), false, "绑定后不再引导");
   assert.equal(stewardRoute(cfg, store, B).target, B, "裸消息落管家锚点");
   assert.equal(identityWorkspaceOf(store, B), ws, "管家会话将起在给的目录");
-  assert.match(renderOnboardingDone(bound), /^\[agentteam\] ✅ 引导完成/, "完成确认是 daemon 系统行 (严格门放行)");
+  assert.match(renderOnboardingDone(bound), /^\[corps\] ✅ 引导完成/, "完成确认是 daemon 系统行 (严格门放行)");
 
   // 已有管家名入口: 不新建、工作区跟身份走。
   const C = "chat:wrNAME";
@@ -199,12 +199,12 @@ try {
 
   // ── 工具面 = 白名单三项 (2026-11-20): chat_reply / chat_say / onboard_bind ──
   const guideRec = g.get("chat:wrG#guide-2");
-  for (const t of ["mcp__wezard__chat_reply", "mcp__wezard__chat_say", "mcp__wezard__onboard_bind"]) {
+  for (const t of ["mcp__corps__chat_reply", "mcp__corps__chat_say", "mcp__corps__onboard_bind"]) {
     assert.equal(guideRefusal(guideRec, t), "", t + " 放");
   }
-  assert.match(guideRefusal(guideRec, "mcp__wezard__set_workspace"), /只有 chat_reply \/ chat_say \(本群 room\) \/ onboard_bind 三件工具/);
+  assert.match(guideRefusal(guideRec, "mcp__corps__set_workspace"), /只有 chat_reply \/ chat_say \(本群 room\) \/ onboard_bind 三件工具/);
   assert.match(guideRefusal(guideRec, "handoff"), /\(handoff 被拒\)/, "白名单外照旧拒");
-  assert.equal(guideRefusal(g.get("chat:wrG#guide"), "mcp__wezard__set_workspace"), "", "人手 .guide 不受限");
+  assert.equal(guideRefusal(g.get("chat:wrG#guide"), "mcp__corps__set_workspace"), "", "人手 .guide 不受限");
   assert.equal(guideRefusal(undefined, "handoff"), "");
 
   // ── CodeBuddy REPL (PTC) 包装: 白名单看脚本里实际调了什么 (2026-11-23) ──
@@ -212,23 +212,23 @@ try {
   const repl = (code: string) => ({ code, description: "probe" });
   const replRefusal = (code: string) => guideRefusal(guideRec, "REPL", repl(code));
   for (const c of [
-    'return await mcp.wezard.chat_reply({ re: "x.1", text: "好的" });',
-    'await mcp.wezard.chat_say({ text: "稍等" }); return 1;',
-    'const r = await mcp.wezard.onboard_bind({ workspace: "/Users/x/y", create: true }); return JSON.stringify(r);',
-    'const tp = mcp.wezard.chat_reply; return await tp({ re: "x.1", text: "ok" });',
-    'const { onboard_bind: bind } = mcp.wezard; return await bind({ name: "fix" });',
-    'return JSON.stringify(await tools.mcp__wezard__chat_say({ text: "hi" }));',
-    'return await mcp_wezard.onboard_bind({ workspace: "/Users/x/y" });',
+    'return await mcp.corps.chat_reply({ re: "x.1", text: "好的" });',
+    'await mcp.corps.chat_say({ text: "稍等" }); return 1;',
+    'const r = await mcp.corps.onboard_bind({ workspace: "/Users/x/y", create: true }); return JSON.stringify(r);',
+    'const tp = mcp.corps.chat_reply; return await tp({ re: "x.1", text: "ok" });',
+    'const { onboard_bind: bind } = mcp.corps; return await bind({ name: "fix" });',
+    'return JSON.stringify(await tools.mcp__corps__chat_say({ text: "hi" }));',
+    'return await mcp_corps.onboard_bind({ workspace: "/Users/x/y" });',
     "return 1 + 1;",
   ]) assert.equal(replRefusal(c), "", "REPL 放行: " + c.slice(0, 40));
   for (const c of [
-    "return await mcp.wezard.handoff({});",
-    'await mcp.wezard.chat_reply({ re: "x.1", text: "ok" }); return await mcp.wezard.set_workspace({ cwd: "/x" });',
+    "return await mcp.corps.handoff({});",
+    'await mcp.corps.chat_reply({ re: "x.1", text: "ok" }); return await mcp.corps.set_workspace({ cwd: "/x" });',
     'return await Bash({ command: "ls" });',
     'return await Read({ file_path: "/etc/passwd" });',
     'const f = (await import("node:fs")).readFileSync; return f("/x");',
     'return new Function("return 1")();',
-    'const nm = "chat_reply"; return await mcp.wezard[nm]({});',
+    'const nm = "chat_reply"; return await mcp.corps[nm]({});',
   ]) assert.match(replRefusal(c), /三件工具/, "REPL 拒: " + c.slice(0, 40));
   assert.match(replRefusal("return {"), /三件工具/, "脚本解析不了 = 拒");
   assert.match(guideRefusal(guideRec, "REPL"), /三件工具/, "没有脚本的 REPL = 拒");
@@ -329,7 +329,7 @@ try {
   const deep = planOnboardBind({ caller: guideRec, onboarding: true, workspace: join(dir, "nope", "deeper"), create: true, judge: judgeAt("chat:wrBIN") });
   assert.equal(deep.ok, false, "父目录不存在 = 拒 (只建一级)");
   if (!deep.ok) { assert.equal(deep.status, 400); assert.match(deep.reason, /父目录/); }
-  const outside = planOnboardBind({ caller: guideRec, onboarding: true, workspace: "/tmp/wezard-onboard-outside", create: true, judge: judgeAt("chat:wrBIN") });
+  const outside = planOnboardBind({ caller: guideRec, onboarding: true, workspace: "/tmp/corps-onboard-outside", create: true, judge: judgeAt("chat:wrBIN") });
   assert.equal(outside.ok, false, "$HOME 外 = 拒");
   if (!outside.ok) assert.match(outside.reason, /\$HOME/);
   assert.equal(planOnboardBind({ caller: guideRec, onboarding: true, judge: judgeAt("chat:wrBIN") }).ok, false, "两个都不给 = 400");
@@ -398,34 +398,34 @@ try {
     await approve(mkReq({ session_id: sid, tool_name: tool, tool_input: toolInput, cwd: dir }) as never, mkRes());
     return JSON.parse(replies[replies.length - 1]!.body ?? "{}") as { decision: string; reason?: string };
   };
-  for (const tool of ["mcp__wezard__handoff", "mcp__wezard__set_workspace", "mcp__wezard__spawn_wizard", "mcp__wezard__delegate", "mcp__wezard__chat_ask", "Bash", "Read"]) {
+  for (const tool of ["mcp__corps__handoff", "mcp__corps__set_workspace", "mcp__corps__spawn_wizard", "mcp__corps__delegate", "mcp__corps__chat_ask", "Bash", "Read"]) {
     const d = await decide("s-guide", tool, { cwd: "/Users/zzy/org" });
     assert.equal(d.decision, "deny", "引导化身调白名单外的 " + tool + " 一律拒");
     assert.match(d.reason ?? "", /三件工具/);
   }
-  for (const tool of ["mcp__wezard__chat_reply", "mcp__wezard__chat_say", "mcp__wezard__onboard_bind"]) {
+  for (const tool of ["mcp__corps__chat_reply", "mcp__corps__chat_say", "mcp__corps__onboard_bind"]) {
     const d = await decide("s-guide", tool, { re: "x.1", text: "好的" });
     assert.equal(d.decision, "allow", "白名单放行 " + tool);
   }
   const human = await decide("s-human", "Read", { file_path: "/x" });
   assert.equal(human.decision, "allow", "人手开的 .guide 照常 (matcher 外放行), 不吃引导拒绝");
-  const replAllow = await decide("s-guide", "REPL", { code: 'return await mcp.wezard.onboard_bind({ workspace: "/Users/x/y" });' });
+  const replAllow = await decide("s-guide", "REPL", { code: 'return await mcp.corps.onboard_bind({ workspace: "/Users/x/y" });' });
   assert.equal(replAllow.decision, "allow", "REPL 里只调白名单工具 = 放行 (2026-11-23 修复)");
-  const replDeny = await decide("s-guide", "REPL", { code: "return await mcp.wezard.handoff({});" });
+  const replDeny = await decide("s-guide", "REPL", { code: "return await mcp.corps.handoff({});" });
   assert.equal(replDeny.decision, "deny", "REPL 里调白名单外的照旧拒");
   assert.match(replDeny.reason ?? "", /三件工具/);
 
   // ── 引导话术带候选管家类 (类名 + 工作区 + 简述) ───────────────────
   const cls = loadClassStore(join(dir, "classes-guide.json"));
-  cls.create({ id: "chat:wrA", name: "wezard", role: "steward", workspace: "/home/x/wezard", description: "主仓管家\n负责 daemon" });
+  cls.create({ id: "chat:wrA", name: "corps", role: "steward", workspace: "/home/x/corps", description: "主仓管家\n负责 daemon" });
   cls.create({ id: "chat:wrB", name: "docs", role: "worker", workspace: "/home/x/docs" });
   const cands = guideCandidatesOf(cls.all());
-  assert.deepEqual(cands.map((c) => c.name), ["wezard"], "只列 steward 类, worker 类不进候选");
+  assert.deepEqual(cands.map((c) => c.name), ["corps"], "只列 steward 类, worker 类不进候选");
   assert.equal(cands[0]!.description, "主仓管家 负责 daemon", "简述压成一行");
   const opening = renderGuideOpening(cands);
-  assert.match(opening, /· wezard @ \/home\/x\/wezard — 主仓管家/, "开场话术列出类名 + 工作区 + 简述");
+  assert.match(opening, /· corps @ \/home\/x\/corps — 主仓管家/, "开场话术列出类名 + 工作区 + 简述");
   assert.ok(opening.includes(GUIDE_TWO_WAYS), "开场话术讲清两条路: 回类名新开实例 / 给目录新建");
-  assert.match(renderGuideRetry("没认出目录", cands), /没认出目录[\s\S]*· wezard @/, "重试话术同样带候选");
+  assert.match(renderGuideRetry("没认出目录", cands), /没认出目录[\s\S]*· corps @/, "重试话术同样带候选");
   assert.doesNotMatch(renderGuideOpening(), /本机已有的管家类/, "没有候选: 整段省略, 不留空标题");
   assert.doesNotMatch(renderGuideRetry(""), /本机已有的管家类/, "重试无候选同样省略");
 

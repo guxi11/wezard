@@ -1,4 +1,4 @@
-// 企微 Transport 适配器 (agentteam 阶段 2 · P2-wecom): 第一个照 shared/transport.ts 契约实现的传输。
+// 企微 Transport 适配器 (corps 阶段 2 · P2-wecom): 第一个照 shared/transport.ts 契约实现的传输。
 //
 // **本节点不接线**: 没有任何调用方用它, daemon/index.ts 也不 `register` 它 —— approval / ask / mirror-bridge / inbound 与
 // monkey-patch 栈 (installChannelTransport / weixin-port / last-response) 原样工作。后面 cut-room / cut-cards / cut-bridge 三个节点
