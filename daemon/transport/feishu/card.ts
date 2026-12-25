@@ -11,7 +11,7 @@
 //   回调结构        https://open.feishu.cn/document/feishu-cards/card-callback-communication
 // 卡片内容上限 30KB (发送 / 更新接口的 230025), 所以长正文在这里截断。
 import type { Card, CardAction, CardButton, Selection } from "../../../shared/transport.js";
-import { humanId } from "./addr.js";
+import { makeAddr } from "./addr.js";
 import type { LarkCardEvent } from "./types.js";
 
 type J = Record<string, unknown>;
@@ -169,20 +169,22 @@ const selectionsOf = (form: Record<string, unknown> | undefined, exclusive: stri
  * `card.action.trigger` (拍平后的事件) → CardAction; 不是 wezard 发的卡 / 缺关键字段 = undefined。
  * key 取值: 按钮 / 表单提交 = 回传值里的 k; 折叠按钮组 = action.option (被点的菜单项 key)。
  */
-export const actionOfCallback = (ev: LarkCardEvent, now: number): CardAction | undefined => {
+export const actionOfCallback = (ev: LarkCardEvent, now: number, account?: string): CardAction | undefined => {
   const v = asValue(ev.action?.value);
   const open = ev.operator?.open_id;
   if (!v?.c || !open) return undefined;
   const key = ev.action.tag === "overflow" ? ev.action.option : v.k;
   if (key === undefined || key === "") return undefined;
   const msgId = ev.context?.open_message_id;
+  const acct = account ? { account } : {};
   return {
     transport: "feishu",
+    ...acct,
     card: v.c,
     key,
     selections: selectionsOf(ev.action.form_value, v.x ?? []),
-    actor: humanId(open),
+    actor: makeAddr(account).humanId(open),
     at: msOf(ev.create_time, now),
-    handle: { transport: "feishu", data: { cardId: v.c, ...(msgId ? { messageId: msgId } : {}), ...(ev.context?.open_chat_id ? { chatId: ev.context.open_chat_id } : {}) } },
+    handle: { transport: "feishu", ...acct, data: { cardId: v.c, ...(msgId ? { messageId: msgId } : {}), ...(ev.context?.open_chat_id ? { chatId: ev.context.open_chat_id } : {}) } },
   };
 };

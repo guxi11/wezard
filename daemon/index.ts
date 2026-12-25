@@ -52,6 +52,7 @@ import { initDetailPersistence, makeDetailHandler, chatHandlers, configureRemote
 import { EMPTY_FACTS, type WorldFacts, type WorldFactWizard } from "../shared/world.js";
 import { clearAutoWindow, initAutoWindowPersistence, setAutoWindow } from "./session-cache.js";
 import { chatOutboundMiddleware, routeRegistryMedia, fileRouteOf, makeMessageHandler, mayCoverPlaceholder, planOutbound, registryRoomOf, topicOutboundSource } from "./outbound.js";
+import { chatOwnerIn } from "../shared/chat-owner.js";
 import { createTransportRegistry } from "./transports.js";
 import { createWecomTransport, type TopicRoomFacts } from "./transport/wecom/index.js";
 import { createWeixinTransport } from "./transport/weixin/transport.js";
@@ -390,6 +391,12 @@ const main = async (): Promise<void> => {
   // 飞书 / Slack: 凭据节在 cfg.transports.* —— 没配就不注册 (of(room) 对它们的 id 前缀自然落空)。
   if (cfg.transports.feishu) registry.register(createFeishuTransport({ cfg: cfg.transports.feishu, log: log.child({ mod: "feishu" }), inboxDir }));
   if (cfg.transports.slack) registry.register(createSlackTransport({ cfg: cfg.transports.slack, log: log.child({ mod: "slack" }), inboxDir }));
+  // 命名账号 (cfg.transports.accounts): 同一平台可多个 bot, 按 kind 起适配器实例, 日志 child 带 account。
+  for (const [account, acct] of Object.entries(cfg.transports.accounts)) {
+    // 日志的 account 字段由适配器自己 child 上 (单一处), 这里只带 mod
+    const o = { log: log.child({ mod: acct.kind }), inboxDir, account };
+    registry.register(acct.kind === "feishu" ? createFeishuTransport({ ...o, cfg: acct }) : createSlackTransport({ ...o, cfg: acct }));
+  }
   /** 卡片出入口 (发卡 / 改卡 / 回话 / 可达): approval / ask / mirror 共用, 经 registry 选传输。 */
   const cardPort = cardPortOfRegistry(registry);
   /** 入站句柄属于企微 (或没带句柄 = 老调用方, 按企微帧处理)。room 账本的「流式占位气泡」(frame 记表 + 第一条 re 它的 reply 覆盖) 是企微 stream 窗口的玩法,
@@ -397,7 +404,7 @@ const main = async (): Promise<void> => {
   const isWecomHandle = (h?: ReplyHandle): boolean => !h || h.transport === "wecom";
   /** 只对「open 不落消息」的传输 (caps.placeholder.silent: 微信的正在输入) 亮; 会落一条真消息的 (飞书卡 / Slack ⏳) 没人持句柄收口, 一律不开。 */
   const typingOn = (h?: ReplyHandle): void => {
-    if (h && !isWecomHandle(h)) void openSilentPlaceholder(registry.byId(h.transport), h);
+    if (h && !isWecomHandle(h)) void openSilentPlaceholder(registry.byId(h.transport, h.account), h);
   };
   registry.use(chatOutboundMiddleware({
     policy: (chatid) => responseFormatPolicy(cfg, { chatid }, (target) => chatUrlFor(cfg.daemon, target)),
@@ -422,6 +429,8 @@ const main = async (): Promise<void> => {
   let roomTurnEnd: (target: string) => void = () => undefined;
   /** 注入头 #hash8 → room 全 id (mirror 的 turn-opening 回读用; room 块里回填)。 */
   let roomOfHashHook: (hash: string) => string | undefined = () => undefined;
+  /** 同群归属 (多账号契约 §4): 账本就绪后接上, 之前 = 没有主人 (放行)。 */
+  let chatOwnerHook: (nativeKey: string) => string | undefined = () => undefined;
   /** room 泵注入成功的 touch (看门狗活动时钟; 同上, room 块里回填)。 */
   let roomActivityTouch: (target: string) => void = () => undefined;
   /** 这个源 (人话行的发生源) 的答复是否只能落进频道评论区。那些源上不开占位气泡 ——
@@ -542,7 +551,7 @@ const main = async (): Promise<void> => {
       if (store) void bridge.newSession(a.principal, settleName(store, chatNameOf(cfg, a.principal), a.principal) || a.principal, { silent: true })
         .catch(() => undefined);
     }
-  }   }, sourcePath, (w, c) => guardCharter(w, c), { onboarding, viaSink: true, transports: registry,
+  }   }, sourcePath, (w, c) => guardCharter(w, c), { onboarding, viaSink: true, transports: registry, chatOwnerOf: (k) => chatOwnerHook(k),
     sourceRoute: (base, o) => sourceRouteHook?.(base, o),
     channelRoom: (base) => { const r = postRefOf(cfg, base); return r?.post ? channelRoomFor?.(r.channel, r.post, base) : undefined; },
     guideInbound: (a) => (guideInboundHook ? guideInboundHook(a) : Promise.resolve({ ok: false, reason: "room 接线还没就绪" })),
@@ -569,7 +578,7 @@ const main = async (): Promise<void> => {
   const approvalAction = makeApprovalActionHandler({ cards: cardPort, log: log.child({ mod: "approval" }), cfg, onApproved });
   const askAction = makeAskActionHandler({ cards: cardPort, log: log.child({ mod: "ask" }), cfg });
   const onCardAction = (a: CardAction): void => {
-    log.info({ mod: "transport", transport: a.transport, card: a.card, key: a.key, actor: a.actor }, "card action");
+    log.info({ mod: "transport", transport: a.transport, ...(a.account ? { account: a.account } : {}), card: a.card, key: a.key, actor: a.actor }, "card action");
     void approvalAction(a).catch((e: unknown) => log.warn({ mod: "approval", err: errText(e) }, "card action handler failed"));
     void askAction(a).catch((e: unknown) => log.warn({ mod: "ask", err: errText(e) }, "ask action handler failed"));
     void bridge.onCardAction(a).catch((e: unknown) => log.warn({ mod: "mirror", err: errText(e), key: a.key }, "mirror card action failed"));
@@ -577,7 +586,7 @@ const main = async (): Promise<void> => {
   const inboundSink: InboundSink = {
     message: (l) => inboundPort.message(l),
     action: onCardAction,
-    lifecycle: (e) => log.info({ mod: "transport", transport: e.transport, state: e.state, ...(e.reason ? { reason: e.reason } : {}) }, "transport lifecycle"),
+    lifecycle: (e) => log.info({ mod: "transport", transport: e.transport, ...(e.account ? { account: e.account } : {}), state: e.state, ...(e.reason ? { reason: e.reason } : {}) }, "transport lifecycle"),
   };
   // 两段起: 企微现在就订阅 (WS 事件没人听就丢, 不能晚); 微信 / 飞书 / Slack 等全部路由 + room 块都就绪后再开收 (见 `await ws.ready` 前那一处),
   // 且都不 await —— 飞书 botInfo + 长连接、Slack authTest + socket 要等网络, 不该挡住后面路由的注册。
@@ -1419,6 +1428,7 @@ const main = async (): Promise<void> => {
       log: (msg, extra) => log.info({ mod: "room", ...(extra ?? {}) }, "room-archive: " + msg),
     });
     roomOfHashHook = (h) => roomStore.roomByHash(h);
+    chatOwnerHook = (k) => chatOwnerIn(roomStore, k);
     roomHostsOfChannel = (topic) => [...new Set([...topicRoomsOf(cfg, topic, roomStore.ids()), ...postsOfChannel(cfg, topic).filter((b) => roomStore.ids().includes(b))])]
       .flatMap((r) => {
         const s = roomState(r);
@@ -3007,11 +3017,11 @@ const main = async (): Promise<void> => {
        *  没有 (guideGate / resolve 拿别的 base 来问) 就按 base 直接算 —— 两条路用同一个 topicRoomOf 与同一批事实。 */
       const landing = (): string | undefined => {
         const line = inboundLine();
-        const hit = line && registry.byId(line.transport)?.roomOf(line.addr) === base
+        const hit = line && registry.byId(line.transport, line.account)?.roomOf(line.addr) === base
           ? resolveInboundRoom(line, {
               roomOfSource: (src) => roomStore.roomOfSource(src),
               roomOfLine: (l) => registry.roomOfLine(l),
-              sourceOf: (l) => registry.byId(l.transport)?.roomOf(l.addr),
+              sourceOf: (l) => registry.byId(l.transport, l.account)?.roomOf(l.addr),
             })
           : undefined;
         return hit && hit !== base ? hit : ref?.post ? channelRoomFor!(ref.channel, ref.post, base) : undefined;

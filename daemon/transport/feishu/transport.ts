@@ -20,7 +20,8 @@ import type {
   ReplyHandle, SendResult, Transport, TransportCaps, TransportStatus,
 } from "../../../shared/transport.js";
 import { actionOfCallback, larkCardJson, markdownCardJson } from "./card.js";
-import { addrOf, openIdOf, owns, roomOf } from "./addr.js";
+import { makeAddr } from "./addr.js";
+import { DEFAULT_ACCOUNT, validAccountName } from "../../../shared/account-ns.js";
 import { createLarkClient } from "./sdk.js";
 import type { Api, FeishuClient, Receiver } from "./client.js";
 import { bodyOf, humanLineOf, type InboundCtx } from "./inbound.js";
@@ -32,6 +33,8 @@ export type FeishuCfg = NonNullable<Config["transports"]["feishu"]>;
 export interface FeishuOpts {
   cfg: Config["transports"]["feishu"];
   log: Logger;
+  /** 账号名 (shared/account-ns.ts); 缺 / `default` = 默认账号 (老前缀 `feishu:`), 命名账号前缀 `feishu@<name>:`。 */
+  account?: string;
   /** 注入假 client (测试); 缺省 = 用 @larksuiteoapi/node-sdk 的真 client。 */
   client?: FeishuClient;
   /** 入站附件落盘目录; 缺省 = <tmpdir>/wezard-feishu-inbox (integrate 接线时换成 daemon 的 inboxDir)。 */
@@ -114,7 +117,12 @@ export const renderHistory = (items: LarkHistoryItem[], q: HistoryQuery, ctx: In
 export const createFeishuTransport = (opts: FeishuOpts): Transport => {
   const cfg = opts.cfg;
   if (!cfg) throw new Error("transports.feishu 未配置");
-  const { log } = opts;
+  if (opts.account && opts.account !== DEFAULT_ACCOUNT && !validAccountName(opts.account)) throw new Error(`feishu: 非法账号名 ${JSON.stringify(opts.account)}`);
+  // 默认账号不盖 account (与老版本一字不变); 命名账号所有出入站对象都盖
+  const account = opts.account && opts.account !== DEFAULT_ACCOUNT ? opts.account : undefined;
+  const acct = account ? { account } : {};
+  const { addrOf, openIdOf, owns, roomOf, bareOf } = makeAddr(account);
+  const log = account ? opts.log.child({ account }) : opts.log;
   const now = opts.now ?? Date.now;
   const client = opts.client ?? createLarkClient(cfg, log);
   const api = client.api;
@@ -124,7 +132,7 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
   let sink: InboundSink | undefined;
   let conn: { close(): void } | undefined;
   let up = false;
-  let ctx: InboundCtx = { ...(cfg.botName ? { botName: cfg.botName } : {}) };
+  let ctx: InboundCtx = { ...(cfg.botName ? { botName: cfg.botName } : {}), ...acct };
   const seenMsg = seenSet(2000);
   // 话题类群 (容器) 与话题的 thread_id: 事件里白送的先记下 (chat_type=topic_group / thread_id), 其余按需问一次 API 再缓存。
   // 容器没有 room, daemon 只拿它的 room id (`feishu:chat:<C>`) 来问「这是话题群吗」(isContainer)。
@@ -146,7 +154,7 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
 
   const lifecycle = (state: "up" | "down" | "kicked" | "fatal", reason?: string): void => {
     up = state === "up";
-    sink?.lifecycle({ transport: "feishu", state, ...(reason ? { reason } : {}) });
+    sink?.lifecycle({ transport: "feishu", ...acct, state, ...(reason ? { reason } : {}) });
   };
 
   const post = (d: Dest, msgType: string, content: string): Promise<Api<{ messageId: string }>> =>
@@ -241,7 +249,7 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
       if (!addr) return undefined;
       // 回复入站那条 (话题里自动落进话题, 群 / 单聊里是带引用的回复); 首帧 = 调用方给的文本 (brief 的链接头), 没给才是「处理中」
       const r = await post(destOf(addr, d.messageId), "interactive", markdownCardJson(md ? chunksOf(md)[0] : "⏳ 处理中…"));
-      return r.ok ? { transport: "feishu", data: { ...d, placeholder: r.messageId } } : undefined;
+      return r.ok ? { transport: "feishu", ...acct, data: { ...d, placeholder: r.messageId } } : undefined;
     },
     // 非终态刷新 (进度行): 整卡 PATCH 同一条占位消息, 单块即止 (进度行不分页); 没占位 / 被拒 = false
     update: (h, md) => patchPlaceholder(h, chunksOf(md)[0]),
@@ -276,7 +284,7 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
       if (seenAction.has(ev.event_id)) return;
       seenAction.add(ev.event_id);
     }
-    const a = actionOfCallback(ev, now());
+    const a = actionOfCallback(ev, now(), account);
     if (!a) return;
     const known = cards.get(a.card)?.addr;
     sink?.action({ ...a, ...(known ? { addr: known } : {}) });
@@ -295,7 +303,7 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
 
   /** 容器 / 话题 room 引用 → 拉哪段历史: `feishu:chat:<C>` / `<C>` = 整个群; `feishu:thread:<C>/<R>` / `<C>/<R>` = 一个话题 (用 thread_id)。 */
   const scopeOf = (ref: string): { chat: string; root?: string } => {
-    const bare = ref.replace(/^feishu:(?:chat|thread):/, "");
+    const bare = bareOf(ref);
     const i = bare.indexOf("/");
     return i < 0 ? { chat: bare } : { chat: bare.slice(0, i), root: bare.slice(i + 1) };
   };
@@ -336,6 +344,7 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
 
   const t: Transport = {
     id: "feishu",
+    ...acct,
     caps,
     owns,
     addrOf,
@@ -355,12 +364,12 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
       conn = undefined;
       const was = up;
       up = false;
-      if (was) sink?.lifecycle({ transport: "feishu", state: "down" });
+      if (was) sink?.lifecycle({ transport: "feishu", ...acct, state: "down" });
       sink = undefined;
     },
     status: (): TransportStatus => ({
       up,
-      detail: { domain: cfg.domain, ...(ctx.botOpenId ? { botOpenId: ctx.botOpenId } : {}), cards: cards.size },
+      detail: { ...acct, domain: cfg.domain, ...(ctx.botOpenId ? { botOpenId: ctx.botOpenId } : {}), cards: cards.size },
     }),
     reachable: (room) => up && owns(room) && addrOf(room) !== undefined,
 
