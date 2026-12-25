@@ -1,6 +1,7 @@
 // 内存假传输: 契约测试的参照实现, 之后 cut-* / 适配器节点的测试也拿它当对端。
 // 它假扮 feishu / slack (room id 用命名空间前缀 `feishu:chat:…` / `slack:user:…` / `…:thread:<c>/<root>`),
 // 这样 registry 的 of(room) 与 room-kind 的 transportOfRoomId 能一起被测。所有出站落在 outbox, 入站由 rig 驱动。
+import { DEFAULT_ACCOUNT, nsPrefix } from "../../shared/account-ns.js";
 import { menuReplyToAction } from "../../shared/card.js";
 import { cardToMarkdown } from "../../shared/card.js";
 import type {
@@ -27,7 +28,7 @@ export type OutboxItem =
   | { kind: "text"; addr: Addr; text: string; msgId: string }
   | { kind: "card"; addr: Addr; card: Card; msgId: string };
 
-export interface FakeOpts { id?: Extract<TransportId, "feishu" | "slack">; caps?: Partial<TransportCaps> }
+export interface FakeOpts { id?: Extract<TransportId, "feishu" | "slack">; /** 账号名; 缺 = 默认账号 (前缀 `feishu:`), 命名 = `feishu@sales:`。 */ account?: string; caps?: Partial<TransportCaps> }
 
 const enc = (s: string): number => Buffer.byteLength(s, "utf8");
 /** 按 UTF-8 字节切块 (不劈开码点)。 */
@@ -43,6 +44,10 @@ export const chunkByBytes = (s: string, max: number): string[] => {
 
 export const createFakeTransport = (opts: FakeOpts = {}): ContractRig & { outbox: OutboxItem[]; transport: Transport } => {
   const id = opts.id ?? "feishu";
+  const account = opts.account && opts.account !== DEFAULT_ACCOUNT ? opts.account : undefined;
+  const ns = nsPrefix(id, account);
+  /** 带账号的出入站事件字段 (默认账号不写, 与老形状一致)。 */
+  const acct = account ? { account } : {};
   const caps = fakeCaps(opts.caps);
   const outbox: OutboxItem[] = [];
   const cards = new Map<string, { card: Card; addr: Addr; msgId: string; sentAt: number }>();
@@ -51,12 +56,13 @@ export const createFakeTransport = (opts: FakeOpts = {}): ContractRig & { outbox
   let breakNext = false;
   let windowExpired = false;
   let n = 0;
-  const nextId = (): string => `${id}-m${++n}`;
+  const nextId = (): string => `${account ? `${id}#${account}` : id}-m${++n}`;
 
   const roomOf = (a: Addr): string =>
-    a.kind === "thread" ? `${id}:thread:${a.container}/${a.root}` : `${id}:${a.kind === "direct" ? "user" : "chat"}:${a.chat}`;
+    a.kind === "thread" ? `${ns}thread:${a.container}/${a.root}` : `${ns}${a.kind === "direct" ? "user" : "chat"}:${a.chat}`;
   const addrOf = (room: string): Addr | undefined => {
-    const m = new RegExp(`^${id}:(chat|user|thread):(.+)$`).exec(room);
+    if (!room.startsWith(ns)) return undefined;
+    const m = /^(chat|user|thread):(.+)$/.exec(room.slice(ns.length));
     if (!m) return undefined;
     if (m[1] === "thread") {
       const [c, r] = m[2]!.split("/");
@@ -65,7 +71,7 @@ export const createFakeTransport = (opts: FakeOpts = {}): ContractRig & { outbox
     return { kind: m[1] === "user" ? "direct" : "group", chat: m[2]! };
   };
 
-  const handleOf = (addr: Addr, msgId: string): ReplyHandle => ({ transport: id, data: { addr, msgId } });
+  const handleOf = (addr: Addr, msgId: string): ReplyHandle => ({ transport: id, ...acct, data: { addr, msgId } });
 
   const sendText = async (addr: Addr, m: OutMsg): Promise<SendResult> => {
     if (breakNext) { breakNext = false; return { ok: false, reason: "fake: send broken", retryable: true }; }
@@ -85,11 +91,11 @@ export const createFakeTransport = (opts: FakeOpts = {}): ContractRig & { outbox
   } : undefined;
 
   const t: Transport = {
-    id, caps,
-    owns: (room) => room.startsWith(`${id}:`),
+    id, ...acct, caps,
+    owns: (room) => room.startsWith(ns),
     addrOf, roomOf,
-    start: async (s) => { sink = s; up = true; s.lifecycle({ transport: id, state: "up" }); },
-    stop: async () => { up = false; sink?.lifecycle({ transport: id, state: "down" }); sink = undefined; },
+    start: async (s) => { sink = s; up = true; s.lifecycle({ transport: id, ...acct, state: "up" }); },
+    stop: async () => { up = false; sink?.lifecycle({ transport: id, ...acct, state: "down" }); sink = undefined; },
     status: (): TransportStatus => ({ up }),
     reachable: (room) => up && t.owns(room) && !!addrOf(room),
     send: sendText,
@@ -127,21 +133,21 @@ export const createFakeTransport = (opts: FakeOpts = {}): ContractRig & { outbox
   const line = (room: string, over: Partial<HumanLine> = {}): HumanLine => {
     const addr = addrOf(room)!;
     return {
-      transport: id, addr, isDm: addr.kind === "direct",
-      sender: { id: `${id}:ou_alice`, name: "alice" }, msgId: nextId(), at: Date.now(),
+      transport: id, ...acct, addr, isDm: addr.kind === "direct",
+      sender: { id: `${ns}ou_alice`, name: "alice" }, msgId: nextId(), at: Date.now(),
       text: "hello", files: [], mentionsBot: true, mentionsOthers: [],
       handle: handleOf(addr, "in-1"),
       ...over,
     };
   };
 
-  const rooms = { group: `${id}:chat:oc_1`, direct: `${id}:user:ou_alice`, ...(caps.threads ? { thread: `${id}:thread:oc_1/root1` } : {}) };
+  const rooms = { group: `${ns}chat:oc_1`, direct: `${ns}user:ou_alice`, ...(caps.threads ? { thread: `${ns}thread:oc_1/root1` } : {}) };
 
   return {
     transport: t,
     outbox,
     rooms,
-    foreign: ["dm:w000000000001|w000000000002", "adhoc:abcdef01", `${id === "feishu" ? "slack" : "feishu"}:chat:x`],
+    foreign: ["dm:w000000000001|w000000000002", "adhoc:abcdef01", `${id === "feishu" ? "slack" : "feishu"}:chat:x`, ...(account ? [`${id}:chat:oc_1`] : [`${id}@other:chat:oc_1`])],
     badRef: { kind: "file", ref: "fake:missing", name: "gone.txt" },
     emitMessage: async (over = {}) => {
       const l = line(rooms.group, over);
@@ -150,7 +156,7 @@ export const createFakeTransport = (opts: FakeOpts = {}): ContractRig & { outbox
         ? [...cards.values()].map((c) => ({ c, r: menuReplyToAction(c.card, l.text) })).find((x) => x.r)
         : undefined;
       if (hit?.r) {
-        sink?.action({ transport: id, card: hit.c.card.id, key: hit.r.key, selections: hit.r.selections, actor: l.sender.id, at: l.at, addr: l.addr, handle: l.handle! });
+        sink?.action({ transport: id, ...acct, card: hit.c.card.id, key: hit.r.key, selections: hit.r.selections, actor: l.sender.id, at: l.at, addr: l.addr, handle: l.handle! });
         return;
       }
       sink?.message(l);
@@ -158,9 +164,9 @@ export const createFakeTransport = (opts: FakeOpts = {}): ContractRig & { outbox
     emitClick: async (card, key, ids) => {
       const c = cards.get(card.id);
       sink?.action({
-        transport: id, card: card.id, key,
+        transport: id, ...acct, card: card.id, key,
         selections: ids && card.choice ? [{ question: card.choice.name, ids }] : [],
-        actor: `${id}:ou_alice`, at: Date.now(), ...(c ? { addr: c.addr } : {}), handle: handleOf(c?.addr ?? addrOf(rooms.group)!, "click-1"),
+        actor: `${ns}ou_alice`, at: Date.now(), ...(c ? { addr: c.addr } : {}), handle: handleOf(c?.addr ?? addrOf(rooms.group)!, "click-1"),
       });
     },
     outboxView: () => outbox.map((o) => (o.kind === "text" ? { kind: "text" as const, text: o.text } : { kind: "card" as const, text: o.card.title })),
