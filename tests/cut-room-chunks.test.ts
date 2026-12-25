@@ -44,7 +44,7 @@ const checkPages = (pages: string[], label: string): void => {
   assert.ok(pages.length > 2, `${label}: 拆成多页 (${pages.length})`);
   pages.forEach((p, i) => {
     assert.ok(endsWithBotFooter(p), `${label}: 第 ${i + 1} 页以 footer 收尾`);
-    assert.match(p, /^🧙 worker： /, `${label}: 第 ${i + 1} 页自带作者头`);
+    assert.match(p, /^👮 worker： /, `${label}: 第 ${i + 1} 页自带作者头`);
     assert.ok(p.includes(`${i + 1}/${pages.length}`), `${label}: 第 ${i + 1} 页带页码`);
     assert.ok(bytes(p) <= MAX, `${label}: 第 ${i + 1} 页 ${bytes(p)}B 不超上限`);
   });

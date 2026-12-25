@@ -214,7 +214,7 @@ export const mayCoverPlaceholder = (plan: OutboundPlan): boolean =>
 /** 这个源 (room id / 人话行的发生源) 的答复是否只能落进频道评论区 (帖子 / 频道 room)。
  *  这些源上的占位气泡**开不得**: 覆盖是唯一收口路径 (见 mayCoverPlaceholder), 它被禁掉之后
  *  那条 `…` 流气泡就永远没人 finish —— 企微里留一个不会消失的「…」(2026-12-05 人报: 频道里
- *  残留一条 `🧙 tpmt-100: …`)。入站决定挂不挂占位气泡时按它判。 */
+ *  残留一条 `👮 tpmt-100: …`)。入站决定挂不挂占位气泡时按它判。 */
 export const topicOutboundSource = (source: string, d: Pick<OutboundDeps, "isTopic" | "postRefOf" | "topicRefOf">): boolean =>
   !!(d.topicRefOf?.(source) ?? parseTopicRoomId(source)) || !!d.postRefOf(source) || d.isTopic(source);
 

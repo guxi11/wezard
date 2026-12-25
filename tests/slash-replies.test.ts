@@ -70,7 +70,7 @@ const bridge = {
   newSession: async (...args: any[]) => { spawned.push(args); return { ok: false, reason: "spawn denied" }; },
   chatRoster: () => [{ base: "user:tester", name: "team", self: true, targets: ["user:tester#worker"] }],
   sessionInfo: (who: string) => (who === "user:tester" ? sessionInfoStub : undefined),
-  peers: async () => [{ target: "user:tester#worker", cwd: "/repo/current", cli: "codex", label: "🧙", paneAlive: true, busy: false, self: true, summary: "done" }],
+  peers: async () => [{ target: "user:tester#worker", cwd: "/repo/current", cli: "codex", label: "👮", paneAlive: true, busy: false, self: true, summary: "done" }],
 };
 installInboundRouter(client as any, cfg, pino({ level: "silent" }), bridge as any,
   "/private/tmp/unused-slash-reply-test.jsonc", (() => {}) as any);
@@ -108,8 +108,8 @@ assert.equal(spawned.length, spawnedBefore, "/model never spawns or injects");
 const sessions = closure(inbound, "const renderSessionsList =", "// /peers —");
 const renderSessions = new Function(transpile(`${sessions}\nreturn renderSessionsList;`))();
 assert.equal(renderSessions([], ""), "[corps] 未发现正在运行的 Agent 会话");
-assert.equal(renderSessions([{ cli: "codex", label: "🧙", sessionId: "12345678abcdef", cwd: "/repo/current" }], "12345678abcdef"),
-  "[corps] 正在运行的会话：\n🧙 `12345678` current ⬅️ 当前");
+assert.equal(renderSessions([{ cli: "codex", label: "👮", sessionId: "12345678abcdef", cwd: "/repo/current" }], "12345678abcdef"),
+  "[corps] 正在运行的会话：\n👮 `12345678` current ⬅️ 当前");
 const preview = renderSyncReport({ cwd: "/repo", roots: ["claude", "codex"], items: [{ key: "file", status: "copy", targets: ["codex"] }], applied: false } as any);
 assert.match(preview, /预演模式,未写入。$/);
 assert.doesNotMatch(preview, /执行同步|cfgsync apply/);

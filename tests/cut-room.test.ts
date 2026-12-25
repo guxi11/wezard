@@ -88,7 +88,7 @@ const mkRegistry = (client: FakeWecomClient) => {
 
   // 空消息 gate: 全空白 / 只有裸头 → 不下发, 出站方拿到 ok:true + 原因 (不当失败); 不覆盖「最后一条」
   client.sent.length = 0;
-  for (const md of ["", "   \n ", "🧙 gsw：", "🧙 gsw： "]) {
+  for (const md of ["", "   \n ", "🧙 gsw：", "🧙 gsw： ", "👮 gsw：", "🧑‍✈️ gsw： "]) {
     const r = await reg.send("chat:wrG", { md });
     assert.equal(r.ok, true, JSON.stringify(md));
     assert.match(r.reason ?? "", /dropped by chat-gate/, JSON.stringify(md));

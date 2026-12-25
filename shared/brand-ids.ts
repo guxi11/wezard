@@ -101,3 +101,32 @@ export const isSelfCliCommand = (command: string): boolean => SELF_CLI_RE.test(c
 // ── 技能 / 插件命名空间 ──────────────────────────────────────────────
 // `Skill` 工具的 skill 名形如 `corps:audit`; 读侧各代命名空间都认 (旧 transcript / 旧 pane 的 `wezard:*`)。
 export const skillIsOurs = (skill: string): boolean => BRANDS.some((b) => skill.startsWith(`${b}:`));
+
+// ── wizard 的品牌 emoji (回复头 `👮 名字：` 的第一个字) ───────────────────
+// 写侧按 wizard 的档位 (WizardRecord.tier) 取一个人物 emoji, 像军人按军阶戴不同的帽子; 读侧 (解析回复头 / 点名 / 提及)
+// 认「这五个 + 旧版的 🧙 (含 man-mage 全序列)」。**这是全仓唯一写这些 emoji 字面量的地方**, 别处用 `tierEmoji()` /
+// `SIGIL_SRC`; 浏览器端 (web/chat.js) 经 chat-render 注入的 `WZ.tierEmoji` 取同一份。
+// 全部是 Unicode ≤ 11 的人物 / 头饰 (🧑‍✈️ 是 ZWJ 序列: 🧑 + U+200D + ✈ + VS16)。
+export const TIER_EMOJI: Readonly<Record<string, string>> = {
+  ultra: "\u{1F934}",                    // 🤴 只做策略判断
+  hard: "\u{1F9D1}‍✈️",   // 🧑‍✈️
+  standard: "\u{1F46E}",                 // 👮 (回落)
+  light: "\u{1F920}",                    // 🤠
+  mini: "\u{1F477}",                     // 👷
+};
+/** 档位未知 / 老记录 / 人 / 系统 → standard 的那个。 */
+export const DEFAULT_TIER = "standard";
+/** 档位 → emoji; 没有这个档位 (undefined / 自定义档名 / 原型链上的键) 一律回落 standard。
+ *  会被 toString 原样送进浏览器 (chat-render 的 `WZ`), 所以只引用 `TIER_EMOJI` / `DEFAULT_TIER` 两个全局名。 */
+export const tierEmoji = (tier?: string): string =>
+  tier !== undefined && Object.prototype.hasOwnProperty.call(TIER_EMOJI, tier) ? TIER_EMOJI[tier]! : TIER_EMOJI[DEFAULT_TIER]!;
+
+/** 旧版记号: 中性单体 mage 🧙 (U+1F9D9), 旧 man-mage 序列的 ZWJ + ♂ + VS16 段可缺 (存量 transcript / 引用气泡 / 旧账本)。 */
+export const LEGACY_MAGE_SRC = "\\uD83E\\uDDD9(?:\\u200D\\u2642\\uFE0F?)?";
+/** 一个 emoji 的正则源: 码元逐个转义成 `\uXXXX` (代理对写法在带 / 不带 `u` 旗标的正则里都认), VS16 (U+FE0F) 可缺。 */
+const emojiSrc = (e: string): string => {
+  const bare = e.replace(/\uFE0F/g, "");
+  return Array.from({ length: bare.length }, (_, i) => `\\u${bare.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0")}`).join("") + "\\uFE0F?";
+};
+/** 读侧: 任一档位 emoji 或旧 🧙 的非捕获组正则源。按序列整体匹配 (🧑‍✈️ 不会被拆成 🧑 + ✈)。 */
+export const SIGIL_SRC = `(?:${[...Object.values(TIER_EMOJI).map(emojiSrc), LEGACY_MAGE_SRC].join("|")})`;

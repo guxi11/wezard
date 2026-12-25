@@ -10,7 +10,7 @@
 // 名录 (makeDirectory / roleInfo / roleStats)。
 //
 // role id: wizard 就是它的 target key; 人是 human:<userid>; 定时任务是 task:<id>。
-import { SYSTEM_AUTHOR } from "./brand-ids.js";
+import { SYSTEM_AUTHOR, tierEmoji } from "./brand-ids.js";
 import { baseOfKey, labelFor, rawTagHeader, stripSigil, tagOfKey } from "./session-label.js";
 import { EXT_AUTHOR_PREFIX, extLabel } from "./external.js";
 import { isGhostTurn, isMark, isPost, isTurn, staleAt, summarizeTag, type TagSummary } from "./chat-view.js";
@@ -122,7 +122,7 @@ export const injectTurnsOf = (r: TurnDetailRecord): TurnDetailRecord[] =>
     ...(x.from ? { from: x.from } : {}), ...(x.speaker ? { speaker: x.speaker } : {}),
   }));
 
-/** 实发的正文: 群里那条消息头上的「🧙 name：」署名剥掉 —— rolepage 的消息行已经写着是谁说的。 */
+/** 实发的正文: 群里那条消息头上的「<emoji> name：」署名剥掉 —— rolepage 的消息行已经写着是谁说的。 */
 export const postBody = (p: PostDetailRecord): string => rawTagHeader(p.body)?.body ?? p.body;
 
 /** 顶层会话里的轮次: 去空壳、去子 agent (它内联在父轮里)。 */
@@ -219,7 +219,7 @@ export const makeDirectory = (records: readonly DetailRecord[], facts: WorldFact
     return id.startsWith("human:") ? facts.humanNames?.[id] || id.slice(6) : id;
   };
   const labelOf = (id: string): string =>
-    id.startsWith("task:") ? "⏰" : id.startsWith(EXT_AUTHOR_PREFIX) ? "🌐" : id === SYSTEM ? "🧙" : wizards.has(id) ? labelFor(nameOf(id)) : "👤";
+    id.startsWith("task:") ? "⏰" : id.startsWith(EXT_AUTHOR_PREFIX) ? "🌐" : id === SYSTEM ? tierEmoji() : wizards.has(id) ? labelFor(nameOf(id)) : "👤";
   // 地址 = 一个实例的 target, 按 target 或名字解析到它自己。同身份的多个实例各是各的页
   // (人 2026-11-22 拍板): 不选代表、不改写 —— 之前「同身份收敛到一个规范 target」会让
   // 点 corps-15 落到 corps-1 的页面上。

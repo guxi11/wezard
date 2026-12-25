@@ -111,7 +111,7 @@ assert.ok(!lead.includes("RESULT:"), "lead 不再用行首 RESULT: 收口");
 const renamed = renderCharter({ ...base, self: { ...base.self, address: "renamed" } });
 assert.ok(renamed.includes("**`renamed`**"));
 assert.ok(!renamed.includes("**`.renamed`**"));
-assert.ok(!renamed.includes("🧙 renamed"));
+assert.ok(!/(?:\u{1F9D9}|\u{1F46E}) renamed/u.test(renamed), "名字不带记号前缀 (回复头的记号只在「回复头自动带」那句里出现)");
 assert.ok(renamed.includes("人点你写作 `.name`"));
 
 // ── 默认注册的 MCP 工具必须都在 charter 名册里 (charter 是唯一保证进上下文的发现层) ──

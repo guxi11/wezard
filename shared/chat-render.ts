@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 import { SHARED_CSS, TURN_CSS } from "./detail-render.js";
 import { readAsset, type Asset } from "./web-assets.js";
 import { SPEAKER_KIT } from "./session-label.js";
+import { DEFAULT_TIER, TIER_EMOJI, tierEmoji } from "./brand-ids.js";
 
 /** 拼出来的资源的 ETag = 各片 ETag 之和 —— 任一片变了整体都失效, 缺片记 `-`。 */
 const etagOf = (parts: readonly (Asset | undefined)[]): string =>
@@ -48,11 +49,14 @@ export const chatVendor = (): Asset => {
   };
 };
 
-/** 发言头的原子 (session-label 的 SPEAKER_KIT) 原样拼成浏览器里的全局 `WZ` —— rolepage 与群里、
- *  room_read 走同一份实现, 不在 chat.js 里另抄一份。函数源码就是数据: toString 即可送达。 */
+/** 发言头的原子 (session-label 的 SPEAKER_KIT) 与档位 emoji (brand-ids 的 tierEmoji) 原样拼成浏览器里的全局 `WZ` ——
+ *  rolepage 与群里、room_read 走同一份实现, 不在 chat.js 里另抄一份 (emoji 表 / 回落档位以 JSON 注入, 函数源码就是数据:
+ *  toString 即可送达; 测试把这段脚本跑一遍与 shared 的 tierEmoji 逐档比对)。 */
+const KIT_FNS: Readonly<Record<string, (...a: never[]) => string>> = { ...SPEAKER_KIT, tierEmoji };
 const KIT: Asset = ((body) => ({ body, type: "text/javascript", etag: `W/"${createHash("sha1").update(body).digest("hex").slice(0, 12)}"` }))(
-  `var WZ = (function () {\n${Object.entries(SPEAKER_KIT).map(([k, f]) => `  var ${k} = ${f.toString()};`).join("\n")}\n` +
-    `  return { ${Object.keys(SPEAKER_KIT).map((k) => `${k}: ${k}`).join(", ")} };\n})();\n`,
+  `var TIER_EMOJI = ${JSON.stringify(TIER_EMOJI)}, DEFAULT_TIER = ${JSON.stringify(DEFAULT_TIER)};\n` +
+    `var WZ = (function () {\n${Object.entries(KIT_FNS).map(([k, f]) => `  var ${k} = ${f.toString()};`).join("\n")}\n` +
+    `  return { ${Object.keys(KIT_FNS).map((k) => `${k}: ${k}`).join(", ")} };\n})();\n`,
 );
 
 export const chatScript = (): Asset => {
@@ -60,10 +64,16 @@ export const chatScript = (): Asset => {
   return { body: `${KIT.body}${own?.body ?? ""}`, type: "text/javascript; charset=utf-8", etag: etagOf([KIT, own]) };
 };
 
+/** 页签图标 (进了具体 role 后 chat.js 会换成该 role 的头像): standard 的人物 emoji, 与气泡头回落一致。 */
+const FAVICON = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text x="50" y="50" font-size="86" text-anchor="middle" dominant-baseline="central">${tierEmoji()}</text></svg>`,
+);
+
 export const renderChatPage = (): string =>
   `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>对话现场</title>
+<title>${tierEmoji()} 对话现场</title>
+<link rel="icon" href="data:image/svg+xml,${FAVICON}">
 <link rel="stylesheet" href="chat/app.css">
 </head><body>
 <div class="app" id="app">
