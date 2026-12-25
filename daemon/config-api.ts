@@ -12,6 +12,7 @@ import {
 } from "../shared/config-meta.js";
 import { z } from "zod";
 import { chatBaseOf } from "./chat-name.js";
+import { parseNs } from "../shared/account-ns.js";
 import { parseForeignThreadId } from "../shared/topic-room.js";
 
 type Err = { ok: false; reason: string };
@@ -307,9 +308,10 @@ export const tierEvidence = (
 // 话题群 (飞书 / Slack): 管家绑定的粒度是容器 (频道表 wrc.channel.steward.<容器键>), chatPolicy 的读侧按精确键读、
 // 读不到话题键。所以 `chatPolicy.<话题 room 键 | 话题容器键>.steward` 改写到频道表 —— 写的人 (wizard) 只知道自己
 // 所在 room 的 id, 不必知道这条内部分表。容器键是否话题群由调用方告知 (hasThreads: 账本里有它的话题 room)。
-const FOREIGN_CONTAINER = /^(?:feishu|slack):chat:[^#/]+$/;
+// 容器键 = 带命名空间 (含命名账号 feishu@sales:) 的群键, 不含 slot / 话题段; 前缀判断走 account-ns, 不手写。
+const isForeignContainer = (key: string): boolean => /^chat:[^#/]+$/.test(parseNs(key)?.rest ?? "");
 const channelKeyOfChatKey = (key: string, hasThreads: (container: string) => boolean): string =>
-  parseForeignThreadId(key)?.channel ?? (FOREIGN_CONTAINER.test(key) && hasThreads(key) ? key : "");
+  parseForeignThreadId(key)?.channel ?? (isForeignContainer(key) && hasThreads(key) ? key : "");
 
 export const pinChatKeys = (
   cfg: Config,
