@@ -19,7 +19,7 @@ in `CLAUDE.md` and the surrounding code.
 
 ## Project map
 
-`agentteam` bridges Claude Code, claude-internal, tclaude, CodeBuddy, and Codex with WeCom.
+`corps` bridges Claude Code, claude-internal, tclaude, CodeBuddy, and Codex with WeCom.
 It is a Node.js >= 20 TypeScript ESM project for macOS and Linux.
 
 - `daemon/`: resident process, approval handling, inbound routing, tmux sessions,
@@ -52,23 +52,23 @@ For runtime TypeScript changes, run typecheck and relevant tests.
 Documentation-only changes need a review of links and commands. All development
 task units also require the completion steps below.
 
-When asked to **reload**, run `npm run build && ./cli/wezard.sh reload` from the
-repository root. Use `./cli/wezard.sh` for local status/logs/reload operations.
+When asked to **reload**, run `npm run build && ./cli/corps.sh reload` from the
+repository root. Use `./cli/corps.sh` for local status/logs/reload operations.
 Do not add typechecks or tests to an operational reload request.
 
 When also asked to **reload svr** (`sver` is the same intent), build once, reload
 the daemon if requested, then restart the existing svr service directly:
-`launchctl kickstart -k "gui/$(id -u)/com.agentteam.svr"` on macOS, or
-`systemctl --user restart agentteam-svr.service` on Linux. `./cli/wezard.sh svr`
+`launchctl kickstart -k "gui/$(id -u)/com.corps.svr"` on macOS, or
+`systemctl --user restart corps-svr.service` on Linux. `./cli/corps.sh svr`
 starts svr in the foreground; use it when asked to run/start svr, not to restart
 an already-running service. Request sandbox escalation if required by a failed
 command rather than searching files for alternative commands.
 
 After completing each development task unit, promptly build and reload both
 services from the repository root: run `npm run build` once, then
-`./cli/wezard.sh reload` for the daemon, then restart svr with
-`launchctl kickstart -k "gui/$(id -u)/com.agentteam.svr"` on macOS or
-`systemctl --user restart agentteam-svr.service` on Linux. Proceed only after each
+`./cli/corps.sh reload` for the daemon, then restart svr with
+`launchctl kickstart -k "gui/$(id -u)/com.corps.svr"` on macOS or
+`systemctl --user restart corps-svr.service` on Linux. Proceed only after each
 step succeeds. Reuse a successful build of the completed changes if already run
 for this unit; do not build again between service restarts. Operational-only
 requests retain the requested scope described above.
