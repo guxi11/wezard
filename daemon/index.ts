@@ -178,7 +178,7 @@ import { renderRowSearch } from "../shared/room-search.js";
 import { memberLabel } from "../shared/room-label.js";
 import { roomFacts, nameTable } from "./room-facts.js";
 import { waitForIdle } from "./wait-idle.js";
-import { applyOnboarding, bindSteward, GUIDE_DESC, guideHandoffOps, guideOf, guideTargetOf, isGuideManifestation, judgeOnboarding, loadOnboardingStore, needsOnboarding, planOnboardBind, renderGuideOpening, renderGuideRetry, renderOnboardingDone, rewriteStewardBindings, setChannelName, type OnboardingBound } from "./onboarding.js";
+import { applyOnboarding, bindSteward, GUIDE_DESC, guideCandidatesOf, guideHandoffOps, guideOf, guideTargetOf, isGuideManifestation, judgeOnboarding, loadOnboardingStore, needsOnboarding, planOnboardBind, renderGuideOpening, renderGuideRetry, renderOnboardingDone, rewriteStewardBindings, setChannelName, type OnboardingBound } from "./onboarding.js";
 import { reminderToken, startPlanReminders, type PlanReminderCandidate } from "./plan-reminders.js";
 
 
@@ -2882,7 +2882,8 @@ const main = async (): Promise<void> => {
         void m.newSession(turn.guide, name, { silent: true, cwd: expandHome(cfg.wrc.cwd) })
           .then((r) => {
             if (!r.ok) { roomLog.warn({ guide: turn.guide, reason: r.reason }, "onboarding: 频道引导会话起不来 (人话照样落账, 泵会再试)"); return; }
-            m.armCharter(turn.guide, turn.first ? renderGuideOpening() : renderGuideRetry(""));
+            const candidates = guideCandidatesOf(store?.classes?.all() ?? []);
+            m.armCharter(turn.guide, turn.first ? renderGuideOpening(candidates) : renderGuideRetry("", candidates));
             hub.kick(); // 人话在这之前已落账: pane 一绑上就投, 不等 30s 重踢
           })
           .catch((err: unknown) => roomLog.warn({ guide: turn.guide, err: errText(err) }, "onboarding: 频道引导会话起不来"))
@@ -4065,7 +4066,7 @@ const main = async (): Promise<void> => {
       // 引导化身不发 wizard 宪章: 那套工具与编排它一句也用不上 —— 带着它, 「设置工作区为 …」
       // 就被读成自己的 set_workspace + handoff (2026-11-17 teststrict)。它的「宪章」就是引导
       // 话术 (三件工具 + 绑定之外的不要自己做), 由 inbound 每轮 armCharter 覆盖具体那一条。
-      if (isGuideManifestation(wizardStore()?.get(target))) return renderGuideOpening();
+      if (isGuideManifestation(wizardStore()?.get(target))) return renderGuideOpening(guideCandidatesOf(wizardStore()?.classes?.all() ?? []));
       return charterFor(target, { ...charterOptsOf(target, ctx?.cwd), cli: ctx?.cli });
     });
 

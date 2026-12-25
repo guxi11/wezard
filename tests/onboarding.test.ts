@@ -6,7 +6,7 @@ import pino from "pino";
 import { ConfigSchema } from "../shared/config.js";
 import { chatPolicyOf } from "../daemon/chat-name.js";
 import { makeApproveHandler } from "../daemon/approval.js";
-import { answerOf, applyOnboarding, bindSteward, classifyOnboardingInput, GUIDE_DESC, guideHandoffOps, guideOf, guideRefusal, guideTargetOf, isGuideManifestation, judgeOnboarding, loadOnboardingStore, needsOnboarding, planOnboardBind, renderOnboardingDone, validateOnboardingWorkspace, validateWorkspace, WIZARD_NAME_RE, type OnboardingInput, type OnboardingVerdict } from "../daemon/onboarding.js";
+import { answerOf, applyOnboarding, bindSteward, classifyOnboardingInput, GUIDE_DESC, guideHandoffOps, guideOf, guideRefusal, guideTargetOf, isGuideManifestation, judgeOnboarding, loadOnboardingStore, needsOnboarding, planOnboardBind, renderGuideOpening, renderGuideRetry, renderOnboardingDone, guideCandidatesOf, GUIDE_TWO_WAYS, validateOnboardingWorkspace, validateWorkspace, WIZARD_NAME_RE, type OnboardingInput, type OnboardingVerdict } from "../daemon/onboarding.js";
 import { bindWizardStore, identityWorkspaceOf, loadWizardStore } from "../daemon/wizard.js";
 import { loadClassStore } from "../daemon/classes.js";
 import { stewardRoute } from "../daemon/steward.js";
@@ -414,6 +414,20 @@ try {
   const replDeny = await decide("s-guide", "REPL", { code: "return await mcp.wezard.handoff({});" });
   assert.equal(replDeny.decision, "deny", "REPL 里调白名单外的照旧拒");
   assert.match(replDeny.reason ?? "", /三件工具/);
+
+  // ── 引导话术带候选管家类 (类名 + 工作区 + 简述) ───────────────────
+  const cls = loadClassStore(join(dir, "classes-guide.json"));
+  cls.create({ id: "chat:wrA", name: "wezard", role: "steward", workspace: "/home/x/wezard", description: "主仓管家\n负责 daemon" });
+  cls.create({ id: "chat:wrB", name: "docs", role: "worker", workspace: "/home/x/docs" });
+  const cands = guideCandidatesOf(cls.all());
+  assert.deepEqual(cands.map((c) => c.name), ["wezard"], "只列 steward 类, worker 类不进候选");
+  assert.equal(cands[0]!.description, "主仓管家 负责 daemon", "简述压成一行");
+  const opening = renderGuideOpening(cands);
+  assert.match(opening, /· wezard @ \/home\/x\/wezard — 主仓管家/, "开场话术列出类名 + 工作区 + 简述");
+  assert.ok(opening.includes(GUIDE_TWO_WAYS), "开场话术讲清两条路: 回类名新开实例 / 给目录新建");
+  assert.match(renderGuideRetry("没认出目录", cands), /没认出目录[\s\S]*· wezard @/, "重试话术同样带候选");
+  assert.doesNotMatch(renderGuideOpening(), /本机已有的管家类/, "没有候选: 整段省略, 不留空标题");
+  assert.doesNotMatch(renderGuideRetry(""), /本机已有的管家类/, "重试无候选同样省略");
 
   // ── 在途豁免 → room 口径 (fix-task §8.2) ──────────────────────────
   // 出站门已废: 引导说话不再需要 speech 豁免, 在途与否同一读数; 盘上残留的旧键在

@@ -18,7 +18,7 @@ import { expandHome } from "../shared/paths.js";
 import { baseOfKey, keyOf, tagOfKey, uniqueTag } from "../shared/session-label.js";
 import { parse } from "acorn";
 import { EXEC_SHELLS, execToolRefusal, shortToolOf } from "./exec-surface.js";
-import { instanceName, validClassName } from "./classes.js";
+import { instanceName, validClassName, type ClassRecord } from "./classes.js";
 import { appointedChannelSteward, appointedSteward, localManifestation, stewardsAt } from "./steward.js";
 import { foldName, identityOf, type WizardRecord, type WizardStore } from "./wizard.js";
 import { channelOf, postsOfChannel } from "./channel-posts.js";
@@ -528,11 +528,35 @@ export const guideHandoffOps = (
 // 系统行, 以 [agentteam] 起头 —— 镜像时不再补前缀)。指令里不写点号名字示例, 免得被
 // peerMentions 当成点名标注。
 
-export const renderGuideOpening = (): string =>
+/** 引导话术里列给人看的候选管家类 (类名 + 工作区 + 简述): 引导自己没有读工具, 候选只能随话术带进去。 */
+export interface GuideCandidate { name: string; workspace: string; description: string }
+
+/** 类表 → 候选 (纯): 只留 steward 角色、有名字的类, 简述压成一行。 */
+export const guideCandidatesOf = (classes: readonly ClassRecord[]): GuideCandidate[] =>
+  classes
+    .filter((c) => c.role === "steward" && c.name)
+    .map((c) => ({ name: c.name, workspace: c.workspace, description: c.description.replace(/\s+/g, " ").trim().slice(0, 40) }));
+
+const CANDIDATE_MAX = 8;
+
+/** 候选清单: 没有候选 = 空串 (话术里整段省略, 不留空标题)。 */
+const renderCandidates = (cs: readonly GuideCandidate[]): string =>
+  cs.length
+    ? "本机已有的管家类 (人回复其中一个名字 = 本群新开一个同类实例, 工作区跟类走):\n"
+      + cs.slice(0, CANDIDATE_MAX).map((c) => "  · " + c.name + (c.workspace ? " @ " + c.workspace : "") + (c.description ? " — " + c.description : "")).join("\n") + "\n"
+      + (cs.length > CANDIDATE_MAX ? "  …另有 " + (cs.length - CANDIDATE_MAX) + " 个, 人点名就认\n" : "")
+    : "";
+
+/** 对人说的一句话该讲清的两条路 (开场 / 重试 / 兜底共用): 回已有管家名 vs 给目录。 */
+export const GUIDE_TWO_WAYS = "回复一个已有管家的名字 (本群新开一个同类实例), 或给一个目录 (绝对路径, 可 ~ 开头; 还可以再给新管家起个名) 新建管家";
+
+export const renderGuideOpening = (candidates: readonly GuideCandidate[] = []): string =>
   "你是这个新群的引导者 (agentteam 被拉进新群后的初始化流程)。你只有三件工具: chat_reply / chat_say (只在本群 room) 和 onboard_bind"
   + " —— 代码执行外壳 (CodeBuddy 的 REPL) 里也只调这三件 (写 mcp.agentteam.chat_reply / mcp.agentteam.onboard_bind, 入参直接写对象字面量); Bash / Read / 别的工具一律被拒。\n"
   + "这一轮要做的事只有一件 —— 定下本群管家的工作目录; 人顺带给的管家名 / 群名在同一次调用里一起办完, 不要留给后来的管家。\n"
-  + "- 人话里点名了目录 (例如「在 X 下建 Y」「工作区设为 X」): 直接 onboard_bind({workspace:\"X/Y\", create:true}); 目录已存在就别带 create; 只是让你用某个已有管家: onboard_bind({name:\"…\"}).\n"
+  + "对人讲话时把两条路讲清: " + GUIDE_TWO_WAYS + "。\n"
+  + renderCandidates(candidates)
+  + "- 人话里点名了目录 (例如「在 X 下建 Y」「工作区设为 X」): 直接 onboard_bind({workspace:\"X/Y\", create:true}); 目录已存在就别带 create; 只是让你用某个已有管家 (回了上面的类名): onboard_bind({name:\"…\"}).\n"
   + "- 人同时给了新管家的名字 (例如「给管家起名 tpm」「新 host 叫 tpm」): 在同一个调用里加 name:\"tpm\" —— 跟 workspace 一起给才是给**新**管家起名 (只给 name 是绑已有管家); 名字全机唯一, 撞名 / 不合法会 400/409, 如实回报人让他换一个。\n"
   + "- 人同时给了群名 (例如「把这个群命名为 tpmtest」): 同一个调用里加 roomName:\"tpmtest\".\n"
   + "- 这三件 (workspace + name + roomName) 一次 onboard_bind 就够, 不要拆成多次调用。\n"
@@ -541,10 +565,11 @@ export const renderGuideOpening = (): string =>
   + "- 绑定成功之前不要 done 关人的那条; 成功之后这一轮就结束, 不要再说话、不要自己做别的。\n"
   + "不闲聊、不回答与引导无关的问题, 每次一两句话。";
 
-export const renderGuideRetry = (reason: string): string =>
+export const renderGuideRetry = (reason: string, candidates: readonly GuideCandidate[] = []): string =>
   "人刚才那句还不足以定下管家" + (reason ? " (" + reason + ")" : "") + "。你只有 chat_reply / chat_say (本群 room) / onboard_bind 三件工具"
   + " (REPL 里也只调这三件; 别的调用被拒); "
-  + "用一句话向人说明, 并请他给一个目录 (绝对路径, 可 ~ 开头) 或一个已有管家的名字 —— 他答对了就 onboard_bind 绑定; 有歧义就用 chat_reply(status:\"need\") 问清楚。"
+  + "用一句话向人说明, 并请他" + GUIDE_TWO_WAYS + " —— 他答对了就 onboard_bind 绑定; 有歧义就用 chat_reply(status:\"need\") 问清楚。\n"
+  + renderCandidates(candidates)
   + "他给了新管家的名字 / 群名, 就与 workspace 放在同一次 onboard_bind 里。"
   + "绑定之外的任何要求都不要自己做, 绑定后随原话交给管家。";
 

@@ -23,7 +23,7 @@ import { parseInstanceName } from "./classes.js";
 import { noteNativeChannelFrame } from "./channel.js";
 import { awaitChannelOfPost, channelOf, channelOfPost, postsOfChannel } from "./channel-posts.js";
 import { settleChannelSteward } from "./onboarding.js";
-import { applyOnboarding, bindSteward, classifyOnboardingInput, GUIDE_DESC, guideOf, guideTargetOf, judgeOnboarding, loadOnboardingStore, needsOnboarding, renderGuideOpening, renderGuideRetry, renderOnboardingDone, type OnboardingBound, type OnboardingStore } from "./onboarding.js";
+import { applyOnboarding, bindSteward, classifyOnboardingInput, GUIDE_DESC, GUIDE_TWO_WAYS, guideCandidatesOf, guideOf, guideTargetOf, judgeOnboarding, loadOnboardingStore, needsOnboarding, renderGuideOpening, renderGuideRetry, renderOnboardingDone, type OnboardingBound, type OnboardingStore } from "./onboarding.js";
 import { isApprentice } from "./apprentice.js";
 import { ensureMeWizard, meWorkspaceOf, ME_TAG } from "./me-room.js";
 import { truncate } from "../shared/std.js";
@@ -1285,7 +1285,7 @@ export const installInboundRouter = (
     // 引导期每条消息落一行: 「人说了但没反应」时要先分清是没进 daemon 还是判定没走通 —— 这条
     // 路径原本一个日志都没有, 空正文那条回复也只走 replySystem (不落日志)。
     log.info({ base, len: text.length, guide: guideOf(store, base) }, "onboarding: guideGate");
-    if (!text) { await replySystem(frame, msg, "[agentteam] 本群还在初始化引导中 — 请发文字: 管家的工作目录 (绝对路径), 或已有管家的名字。"); return true; }
+    if (!text) { await replySystem(frame, msg, "[agentteam] 本群还在初始化引导中 — 请发文字: " + GUIDE_TWO_WAYS + "。"); return true; }
     // 点名 .x / 🧙 x 的消息不拦: 人在明确找某个 wizard (或叫一个新的), 与本群初始化无关。
     if (parseTag(text).tag) return false;
     // 免授权的发现面 (/id /help) 引导期照样给 —— 直接答, 不走 route (那会顺手注册管家化身)。
@@ -1293,7 +1293,7 @@ export const installInboundRouter = (
     if (isHelpCommand(text)) { await replySystem(frame, msg, renderHelp()); return true; }
     const input = classifyOnboardingInput(text);
     if (input.kind === "command") {
-      await replySystem(frame, msg, "[agentteam] 本群还没完成初始化 — 先回复管家的工作目录 (绝对路径) 或已有管家的名字, 命令引导完成后可用。");
+      await replySystem(frame, msg, "[agentteam] 本群还没完成初始化 — 先" + GUIDE_TWO_WAYS + ", 命令引导完成后可用。");
       return true;
     }
     const first = !onboarding.get(base);
@@ -1329,7 +1329,8 @@ export const installInboundRouter = (
     }
     const { err } = await ensureSession(guide, "guide", expandHome(cfg.wrc.cwd));
     if (err) { await replySystem(frame, msg, "[agentteam] 引导会话起不来: " + err + " — 稍后再发一句试试。"); return true; }
-    bridge.armCharter(guide, first ? renderGuideOpening() : renderGuideRetry(retryReason));
+    const candidates = guideCandidatesOf(store?.classes?.all() ?? []);
+    bridge.armCharter(guide, first ? renderGuideOpening(candidates) : renderGuideRetry(retryReason, candidates));
     const sent = opts.guideInbound
       ? await opts.guideInbound({ base, guide, text, from: msg.from.userid, streamId: msg.msgid, frame, handle: handleOfFrame(frame), ...(guideRoom ? { room: guideRoom } : {}) })
       : { ok: false, reason: "room 接线还没就绪" };
