@@ -3,6 +3,7 @@
 // sentence of "what"; the "why" stays in source comments. `knob` (config-meta.ts)
 // marks who may change a subtree (`gate`) and whether a change bites without a
 // reload (`apply`); both are inherited downward.
+import { validAccountName } from "./account-ns.js";
 import { readFileSync, existsSync } from "node:fs";
 import { parse as parseJsonc } from "jsonc-parser";
 import { z } from "zod";
@@ -417,9 +418,21 @@ const Slack = z.object({
   signingSecret: z.string().optional().describe("Signing Secret (Socket Mode 可不填)"),
   botName: z.string().default("").describe("机器人被 @ 时的显示名; 空 = 按 auth.test 取的 bot user id 判"),
 });
+// 每个实例 (默认 / 命名) 自己的准入与发卡去处: 缺省回落全局 approval.approvers / allowFrom / defaultChat。
+const PerAccount = z.object({
+  approvers: z.array(z.string()).optional().describe("本实例审批卡的去处 + 点击名单 (值带本实例前缀, 如 `feishu@sales:ou_x`); 缺省 = 回落全局 approval.approvers[0] / defaultChat"),
+  allowFrom: z.array(z.string()).optional().describe("本实例额外放行的人 / 群 (与全局 allowFrom 取并集); 值带本实例前缀"),
+});
+const FeishuAcct = Feishu.merge(PerAccount).extend({ kind: z.literal("feishu") });
+const SlackAcct = Slack.merge(PerAccount).extend({ kind: z.literal("slack") });
+const Account = z.discriminatedUnion("kind", [FeishuAcct, SlackAcct]);
 const Transports = z.object({
-  feishu: Feishu.optional().describe("飞书传输; 缺省 = 不启用"),
-  slack: Slack.optional().describe("Slack 传输; 缺省 = 不启用"),
+  feishu: Feishu.merge(PerAccount).optional().describe("飞书传输 (默认实例, 账号名 default; 老形状); 缺省 = 不启用"),
+  slack: Slack.merge(PerAccount).optional().describe("Slack 传输 (默认实例, 账号名 default; 老形状); 缺省 = 不启用"),
+  accounts: z.record(Account).default({}).describe("命名实例: {<账号名>: {kind: feishu|slack, ...凭据}}, 同一平台可多个 bot。账号名见 shared/account-ns.ts (小写字母开头, ≤20, 不能叫 default); room / 人 id 带 `<kind>@<账号>:` 前缀, 默认实例的 id 与老版本一字不变")
+    .superRefine((v, ctx) => {
+      for (const k of Object.keys(v)) if (!validAccountName(k)) ctx.addIssue({ code: "custom", path: [k], message: "账号名要求小写字母开头、≤20 字符的 [a-z0-9_-], 且不能叫 default" });
+    }),
 });
 
 // 按难度分档: 显式 model / effort 压过档位; CLI 统一由 wrc.defaultCli 决定。
