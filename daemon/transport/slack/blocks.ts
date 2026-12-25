@@ -11,6 +11,7 @@
 // 卡 id / 点击键的往返: 卡 id 编进每个 actions 块的 block_id (`agt:<卡id>#<角色>[@<版本>]`), 按钮的 value = 点击键, 选项的 value = `o:<id>` / `x:<id>`
 // (x = exclusive 哨兵项: 提交时它与别的选项互斥, Block Kit 表达不了「选了它就取消别的」, 在解析时兜住), 所以点击解析不依赖进程内存, reload 后老卡照样能点。
 import type { Card, CardAction, CardOption, Selection } from "../../../shared/transport.js";
+import { makeSlackAddr } from "./addr.js";
 import { SLACK_BLOCK_TEXT_CHARS, clip, toMrkdwn } from "./mrkdwn.js";
 
 export type SlackBlock = { type: string } & Record<string, unknown>;
@@ -162,7 +163,7 @@ export const selectionsOf = (state: unknown): Selection[] =>
     }));
 
 /** 一个 interactive payload → 点击 / 忽略。选项变动 (radio / checkbox / select) 与非本系统卡的点击都是 ignore。 */
-export const clickOf = (payload: unknown, now: number = Date.now()): Click => {
+export const clickOf = (payload: unknown, now: number = Date.now(), account?: string): Click => {
   const p = rec(payload);
   if (p.type !== "block_actions") return { kind: "ignore", reason: `payload type ${String(p.type)}` };
   const actions = Array.isArray(p.actions) ? p.actions.map(rec) : [];
@@ -188,7 +189,7 @@ export const clickOf = (payload: unknown, now: number = Date.now()): Click => {
     action: {
       card: id.card, key,
       selections: id.role === "sub" ? selectionsOf(p.state) : [],
-      actor: `slack:${actor}`,
+      actor: makeSlackAddr(account).whoOf(actor),
       at: Number.isFinite(actionTs) ? Math.round(actionTs * 1000) : now,
       addr,
     },
