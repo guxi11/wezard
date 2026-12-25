@@ -4,6 +4,7 @@
 // gating resumes. Single-shot; no concurrency story needed.
 import type { WSClient } from "@wecom/aibot-node-sdk";
 import type { Logger } from "pino";
+import { DEFAULT_ACCOUNT } from "../shared/account-ns.js";
 import { type Config } from "../shared/config.js";
 import { patchJsonc, appendUnique } from "../shared/config-writer.js";
 import { json, readBody, type Handler } from "./http.js";
@@ -106,8 +107,17 @@ export const ackClaim = async (
 /** Auto-claim: in a fresh install (empty allowFrom) the first DM sender is
  * promoted to super admin without any magic phrase. Group chats are excluded —
  * a randomly-added bot in a group should never auto-promote. */
-export const shouldAutoClaim = (cfg: Config, isDm: boolean): boolean =>
-  isDm && cfg.wrc.allowFrom.length === 0;
+export const shouldAutoClaim = (cfg: Config, isDm: boolean, account?: string): boolean =>
+  isDm
+  && (!account || account === DEFAULT_ACCOUNT) // 命名账号的人话永不自动认领: 多 bot 下谁是 owner 要人定 (契约 §3)
+  && cfg.wrc.allowFrom.length === 0
+  && !anyInstanceAllowFrom(cfg); // 管理员只配了实例名单、全局留空 = 已经有人管, 陌生人的首个私聊不能顶替
+
+/** 任一实例 (transports.feishu|slack 与 accounts.*) 的 allowFrom 非空。 */
+const anyInstanceAllowFrom = (cfg: Pick<Config, "transports">): boolean => {
+  const t = cfg.transports;
+  return [t?.feishu, t?.slack, ...Object.values(t?.accounts ?? {})].some((i) => (i?.allowFrom?.length ?? 0) > 0);
+};
 
 export const ackAutoClaim = async (
   client: WSClient,

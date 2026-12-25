@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { ConfigSchema } from "../shared/config.js";
 import { stripNs } from "../shared/account-ns.js";
-import { chatOwner, chatOwnerIn, nativeGroupOf } from "../shared/chat-owner.js";
+import { CLAIM_TTL_MS, chatOwner, chatOwnerIn, claimGroup, claimedOwner, nativeGroupOf, type GroupClaims } from "../shared/chat-owner.js";
 import { allowFromOf, approverDestOf, approversOf, instanceCfgOf } from "../shared/instance-policy.js";
 import { accountOfRoomId, kindOfId, transportOfRoomId } from "../shared/room-kind.js";
 import { classifyRoom, kindLabelOf, transportNameOf } from "../shared/room-class.js";
@@ -97,4 +97,15 @@ const ledger = {
 assert.equal(chatOwnerIn(ledger, "feishu:chat:C"), "b");
 assert.deepEqual(read.sort(), ["feishu@a:chat:C", "feishu@b:chat:C"], "只读同一个群的候选");
 assert.equal(chatOwnerIn({ ...ledger, archivedStates: () => [{ id: "feishu@cold:chat:C", openedAt: 7 }] }, "feishu:chat:C"), "cold", "归档的冷 room 照样占着主人位");
+// 空窗占位: 同步 check-and-set, 先到先得; 过期失效; 互不相干的群各占各的
+{
+  const claims: GroupClaims = new Map();
+  assert.equal(claimedOwner(claims, "feishu:chat:C", 0), undefined);
+  assert.equal(claimGroup(claims, "feishu:chat:C", "sales", 1000), "sales");
+  assert.equal(claimGroup(claims, "feishu:chat:C", "team", 1000), "sales", "第二路拿到的是第一路的占位");
+  assert.equal(claimGroup(claims, "feishu:chat:D", "team", 1000), "team", "别的群各占各的");
+  assert.equal(claimedOwner(claims, "feishu:chat:C", 1000 + CLAIM_TTL_MS - 1), "sales");
+  assert.equal(claimedOwner(claims, "feishu:chat:C", 1000 + CLAIM_TTL_MS), undefined, "占位过期 = 不再挡人");
+  assert.equal(claimGroup(claims, "feishu:chat:C", "team", 1000 + CLAIM_TTL_MS), "team", "过期后另一个账号可占");
+}
 console.log("multi-account-policy.test.ts ok");

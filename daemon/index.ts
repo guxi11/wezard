@@ -393,7 +393,8 @@ const main = async (): Promise<void> => {
   if (cfg.transports.slack) registry.register(createSlackTransport({ cfg: cfg.transports.slack, log: log.child({ mod: "slack" }), inboxDir }));
   // 命名账号 (cfg.transports.accounts): 同一平台可多个 bot, 按 kind 起适配器实例, 日志 child 带 account。
   for (const [account, acct] of Object.entries(cfg.transports.accounts)) {
-    const o = { log: log.child({ mod: acct.kind, account }), inboxDir, account };
+    // 日志的 account 字段由适配器自己 child 上 (单一处), 这里只带 mod
+    const o = { log: log.child({ mod: acct.kind }), inboxDir, account };
     registry.register(acct.kind === "feishu" ? createFeishuTransport({ ...o, cfg: acct }) : createSlackTransport({ ...o, cfg: acct }));
   }
   /** 卡片出入口 (发卡 / 改卡 / 回话 / 可达): approval / ask / mirror 共用, 经 registry 选传输。 */
@@ -577,7 +578,7 @@ const main = async (): Promise<void> => {
   const approvalAction = makeApprovalActionHandler({ cards: cardPort, log: log.child({ mod: "approval" }), cfg, onApproved });
   const askAction = makeAskActionHandler({ cards: cardPort, log: log.child({ mod: "ask" }), cfg });
   const onCardAction = (a: CardAction): void => {
-    log.info({ mod: "transport", transport: a.transport, card: a.card, key: a.key, actor: a.actor }, "card action");
+    log.info({ mod: "transport", transport: a.transport, ...(a.account ? { account: a.account } : {}), card: a.card, key: a.key, actor: a.actor }, "card action");
     void approvalAction(a).catch((e: unknown) => log.warn({ mod: "approval", err: errText(e) }, "card action handler failed"));
     void askAction(a).catch((e: unknown) => log.warn({ mod: "ask", err: errText(e) }, "ask action handler failed"));
     void bridge.onCardAction(a).catch((e: unknown) => log.warn({ mod: "mirror", err: errText(e), key: a.key }, "mirror card action failed"));
@@ -585,7 +586,7 @@ const main = async (): Promise<void> => {
   const inboundSink: InboundSink = {
     message: (l) => inboundPort.message(l),
     action: onCardAction,
-    lifecycle: (e) => log.info({ mod: "transport", transport: e.transport, state: e.state, ...(e.reason ? { reason: e.reason } : {}) }, "transport lifecycle"),
+    lifecycle: (e) => log.info({ mod: "transport", transport: e.transport, ...(e.account ? { account: e.account } : {}), state: e.state, ...(e.reason ? { reason: e.reason } : {}) }, "transport lifecycle"),
   };
   // 两段起: 企微现在就订阅 (WS 事件没人听就丢, 不能晚); 微信 / 飞书 / Slack 等全部路由 + room 块都就绪后再开收 (见 `await ws.ready` 前那一处),
   // 且都不 await —— 飞书 botInfo + 长连接、Slack authTest + socket 要等网络, 不该挡住后面路由的注册。

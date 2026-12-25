@@ -26,6 +26,27 @@ export const chatOwner = (rooms: readonly RoomStamp[], nativeKey: string): strin
     .sort((a, b) => cmpOpened(a.openedAt, b.openedAt) || (a.id < b.id ? -1 : 1))
     .map((r) => parseNs(r.id)?.account ?? DEFAULT_ACCOUNT)[0];
 
+// ── 空窗期占位 ──
+// 账本里还没有这个群的 room 时 (room 要到处理链末尾才建), 两路首句并发会各建一个 room。进程内按原生群键做同步 check-and-set:
+// 第一个通过准入的账号占位, 第二路按非主人处理。账本一旦有主人就以账本为准 (占位只管空窗); 占位带 TTL —— 占位者的话没建出 room
+// (命令 / 被别的闸挡了) 时不会把另一个账号永久挡在外面。
+export type GroupClaims = Map<string, { account: string; at: number }>;
+export const CLAIM_TTL_MS = 60_000;
+
+/** 空窗里已占位的账号 (过期的不算)。 */
+export const claimedOwner = (claims: GroupClaims, nativeKey: string, now: number): string | undefined => {
+  const c = claims.get(nativeKey);
+  return c && now - c.at < CLAIM_TTL_MS ? c.account : undefined;
+};
+
+/** 同步 check-and-set: 已有 (未过期) 占位者 = 它; 否则本账号占位。返回此刻的主人。 */
+export const claimGroup = (claims: GroupClaims, nativeKey: string, account: string, now: number): string => {
+  const held = claimedOwner(claims, nativeKey, now);
+  if (held) return held;
+  claims.set(nativeKey, { account, at: now });
+  return account;
+};
+
 /** 账本口子 (daemon/rooms.ts RoomStore 的只读子集): 只对「同一个原生群」的候选 room 取 openedAt —— 不全量折账。
  *  归档的冷 room 照样占着主人位 (archivedStates 是轻状态, 不触发恢复); 损坏的 room 读不出建立时间 = 排最后, 不拖垮入站。 */
 export interface RoomLedgerRead {

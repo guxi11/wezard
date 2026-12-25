@@ -11,8 +11,9 @@ export const DEFAULT_ACCOUNT = "default";
 export const ACCOUNT_RE = /^[a-z][a-z0-9_-]{0,19}$/;
 export const validAccountName = (s: unknown): s is string => typeof s === "string" && ACCOUNT_RE.test(s) && s !== DEFAULT_ACCOUNT;
 
-/** 带命名空间的 id 的前缀: group 1 = kind, group 2 = 账号 (缺 = 默认)。要整串匹配加 `:`。 */
-export const NS_RE = /^(feishu|slack)(?:@([a-z][a-z0-9_-]{0,19}))?:/;
+/** 带命名空间的 id 的前缀: group 1 = kind, group 2 = 账号 (缺 = 默认)。要整串匹配加 `:`。
+ *  显式写出的 `@default` (`feishu@default:…`) 不是合法前缀: 默认账号的唯一写法是无 `@` 的老形状, 否则同一个人 / 群会有两种 id。 */
+export const NS_RE = /^(feishu|slack)(?:@(?!default:)([a-z][a-z0-9_-]{0,19}))?:/;
 
 export interface Ns { kind: NsKind; account: string; rest: string }
 
