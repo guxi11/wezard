@@ -56,6 +56,7 @@ type Who = { kind: "human"; id: string /*userid*/ }
 // 成员
 { op: "join";  who: Who; ord: number;   // 加入序: room 内单调, 退出再进拿新号 (排到队尾)
   via: "founder"|"invite"|"approve"|"mention"|"spawn"|"transfer"|"inbound"|"migrate"; by: Who }
+  // 可选 reseat:true = 已在座成员也改成这个 ord (daemon 换座位让某实例当 host 用, 只动序号、不碰 seen / duty); 缺省 = 重复 join 保留原序号
 { op: "leave"; who: Who; by: Who; why?: string }
 { op: "seen";  who: Who; seq: number }  // 游标, 只进不退; 恢复/交接/reload 只靠它
 

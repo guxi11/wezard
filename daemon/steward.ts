@@ -108,6 +108,38 @@ export const localManifestation = (
   return target;
 };
 
+/** 全局管家的身份 id (锚点优先, 再按出生先后); 没有 = undefined。stewardRoute ③ 与「解绑回落」共用同一把尺子。 */
+export const globalStewardIdentity = (store: WizardStore | undefined): string | undefined => {
+  const g = store?.all()
+    .filter((w) => w.kind === "global-steward" && w.name)
+    .slice()
+    .sort((a, b) => Number(a.target !== identityOf(a)) - Number(b.target !== identityOf(b)) || a.bornAt - b.bornAt)[0];
+  return g ? identityOf(g) : undefined;
+};
+
+/** 单聊此刻的接待身份 = stewardRoute 的 ①②③ 折成身份: config 绑定 > 默认会话 > 全局管家。
+ *  单聊不走引导, 没绑就是全局管家接待; 本函数是「绑 / 解绑之后 host 该是谁」的唯一答案。 */
+export const dmReceptionIdentity = (cfg: Config, store: WizardStore | undefined, base: string): string | undefined =>
+  stewardIdentityOf(cfg, store, base) ?? globalStewardIdentity(store);
+
+/** 绑定的目标 (`chatPolicy.<聊天>.steward` / `wrc.channel.steward.<topic>`) 写的是不是一个认得的管家: 类名 (首选) 或身份 / 实例名。
+ *  写错一个字符的绑定读侧会静默当没绑 (stewardIdentityOf 悬空回落), 人看到的是「绑了但没生效」—— 写入时拒掉并给候选。
+ *  不是这两条路径 / 值为空 (解绑) / 没有名册 = 放行 (undefined)。 */
+export const stewardBindingError = (
+  store: WizardStore | undefined,
+  path: readonly string[],
+  op: string | undefined,
+  value: unknown,
+): string | undefined => {
+  const isBinding = (path[0] === "chatPolicy" && path.length === 3 && path[2] === "steward")
+    || (path[0] === "wrc" && path[1] === "channel" && path[2] === "steward" && path.length >= 4);
+  if (!isBinding || !store?.classes || (op ?? "set") !== "set" || typeof value !== "string") return undefined;
+  const name = value.trim().replace(/^\./, "");
+  if (!name || store.classes.byName(name) || store.byName(name)) return undefined;
+  const classes = store.classes.all().filter((c) => c.role === "steward" && c.name).map((c) => c.name);
+  return `不认识管家「${value}」: 绑定要写已有的管家类名` + (classes.length ? ` (现有: ${classes.join(" / ")}; 也可 wizard_roster({classes:true}) 查)` : " (本机还没有管家类)");
+};
+
 export interface StewardRoute {
   /** 裸消息的投递目标。 */
   target: string;
@@ -171,11 +203,8 @@ export const stewardRoute = (
     if (rec) return open(identityOf(rec));
   }
   if (store.get(base)) return { target: base };
-  const globalSteward = store.all()
-    .filter((w) => w.kind === "global-steward" && w.name)
-    .slice()
-    .sort((a, b) => Number(a.target !== identityOf(a)) - Number(b.target !== identityOf(b)) || a.bornAt - b.bornAt)[0];
-  if (globalSteward) return open(identityOf(globalSteward));
+  const globalId = globalStewardIdentity(store);
+  if (globalId) return open(globalId);
   return { target: base };
 };
 

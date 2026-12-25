@@ -537,6 +537,15 @@ export const guideCandidatesOf = (classes: readonly ClassRecord[]): GuideCandida
     .filter((c) => c.role === "steward" && c.name)
     .map((c) => ({ name: c.name, workspace: c.workspace, description: c.description.replace(/\s+/g, " ").trim().slice(0, 40) }));
 
+/** 管家类目录 (wizard_roster 的 classes 视图): 全部候选一行一个, 带已有实例 —— 全局管家在单聊 / 群里帮人绑类时要的就是这张表。
+ *  不截断 (引导话术才截, 那里是塞给没有读工具的引导化身); 没有候选 = 明说没有, 不回空串。 */
+export const renderClassCatalog = (cs: readonly (GuideCandidate & { instances?: readonly string[] })[]): string =>
+  cs.length
+    ? "管家类 (" + cs.length + "): 绑定写类名, 例如 `config_set chatPolicy.<本 room 全 id>.steward = <类名>` (单聊 / 群 / 话题群同一条路, 不用 set_workspace)\n"
+      + cs.map((c) => "· " + c.name + (c.workspace ? " @ " + c.workspace : "") + (c.description ? " — " + c.description : "")
+        + (c.instances?.length ? " · 实例 " + c.instances.join(" ") : "")).join("\n")
+    : "本机还没有管家类 —— 给目录新建 (群里走引导; 单聊 / 已有会话用 set_workspace 换目录)";
+
 const CANDIDATE_MAX = 8;
 
 /** 候选清单: 没有候选 = 空串 (话术里整段省略, 不留空标题)。 */

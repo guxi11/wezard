@@ -43,7 +43,7 @@ import { POST_NAME_SYS, postNameDue, postNameTriggerText } from "./channel-post-
 import { healGhostRoom } from "./ghost-room.js";
 import { channelBaseOf, foreignThreadRoomId, isForeignId, isTopicRoomId, parseForeignThreadId, parseThreadRoomId, parseTopicRoomId, parseTopicRoomIdWith, topicOfChannelBase, topicRoomLabel } from "../shared/topic-room.js";
 import { channelKeyOf, channelMonitorLeaveOps, channelMonitorWanted, channelGuideJoinOps, hostJoinOps, planChannelGuideTurn, topicRoomBirthOps, type ChannelGuideTurn } from "./channel-onboarding.js";
-import { rebindChannel, reseatChannelHosts } from "./channel-rebind.js";
+import { rebindChannel, reseatChannelHosts, reseatDmHost } from "./channel-rebind.js";
 import { loadMirrorStore } from "./mirror-store.js";
 import { startMirror } from "./mirror-bridge.js";
 import { backendFor, prewarmShell, runTmux, setTmuxTimeoutReporter, spawnTmuxClaude } from "./spawn-tmux.js";
@@ -119,7 +119,7 @@ import { appendEpisode, bulletinPath, clipForCharter, cwdOfMd, episodePath, inbo
 import { startSteward, stewardEnvelope, STEWARD_ID, STEWARD_RUN_MS, STEWARD_TARGET, type RefsOf } from "./memory-steward.js";
 import { bareDefersToHost, liveHostOf } from "./bare-route.js";
 import { chatBaseOf, chatNameOf, chatPolicyOf, listChatNames, peerAddress, type CharterChange, type CharterGuard } from "./chat-name.js";
-import { appointedSteward, coldStartVerdict, isStewardTarget, localManifestation, markGlobalSteward, STEWARD_KINDS, stewardIdentityOf, stewardRoute, stewardsAt } from "./steward.js";
+import { appointedSteward, stewardBindingError, coldStartVerdict, isStewardTarget, localManifestation, markGlobalSteward, STEWARD_KINDS, stewardIdentityOf, stewardRoute, stewardsAt } from "./steward.js";
 import { apprenticeOf, ensureApprentice, ensurePatrolTask, handoffLineOf, isApprentice } from "./apprentice.js";
 import {
   anchorOf,
@@ -180,7 +180,7 @@ import { renderRowSearch } from "../shared/room-search.js";
 import { memberLabel } from "../shared/room-label.js";
 import { roomFacts, nameTable } from "./room-facts.js";
 import { waitForIdle } from "./wait-idle.js";
-import { applyOnboarding, bindSteward, GUIDE_DESC, guideCandidatesOf, guideHandoffOps, guideOf, guideTargetOf, isGuideManifestation, judgeOnboarding, loadOnboardingStore, needsOnboarding, planOnboardBind, renderGuideOpening, renderGuideRetry, renderOnboardingDone, rewriteStewardBindings, setChannelName, type OnboardingBound } from "./onboarding.js";
+import { applyOnboarding, bindSteward, GUIDE_DESC, guideCandidatesOf, renderClassCatalog, guideHandoffOps, guideOf, guideTargetOf, isGuideManifestation, judgeOnboarding, loadOnboardingStore, needsOnboarding, planOnboardBind, renderGuideOpening, renderGuideRetry, renderOnboardingDone, rewriteStewardBindings, setChannelName, type OnboardingBound } from "./onboarding.js";
 import { reminderToken, startPlanReminders, type PlanReminderCandidate } from "./plan-reminders.js";
 
 
@@ -4154,6 +4154,7 @@ const main = async (): Promise<void> => {
     const kinOf = (self: string, all: readonly WizardRecord[], target: string) => ({
       // v3: 身份/种类随行 —— roster 金字塔的普查按 identity 去重, L0 永远收学徒。
       identity: wizards.get(target)?.identity || target,
+      ...((cn) => (cn ? { className: cn } : {}))(wizards.classes?.get(wizards.get(target)?.identity || target)?.name),
       kind: wizards.get(target)?.kind,
       parent: ((p) => (p ? briefOf(self, p) : undefined))(wizards.get(target)?.parent),
       ancestors: ancestorsOf(all, target).map((t) => briefOf(self, t)),
@@ -4370,7 +4371,18 @@ const main = async (): Promise<void> => {
     http.register("POST /wizard/roster", async (req, res) => {
       const { self, body } = await readPeerBody(req);
       if (!self) { json(res, 400, { ok: false, reason: "cannot resolve caller session" }); return; }
-      const b = body as { query?: string; chat?: string; cwd?: string; alive?: boolean; limit?: number; scope?: "chat" | "all" };
+      const b = body as { query?: string; chat?: string; cwd?: string; alive?: boolean; limit?: number; scope?: "chat" | "all"; classes?: boolean };
+      // classes 视图: 管家类目录 (类名 · 工作区 · 简述 · 已有实例), 不走金字塔 —— 绑类的人 / 管家要的是类名。
+      if (b.classes) {
+        const cs = guideCandidatesOf(wizards.classes?.all() ?? []);
+        const idOf = new Map((wizards.classes?.all() ?? []).map((c) => [c.name, c.id] as const));
+        const withInstances = cs.map((c) => ({
+          ...c,
+          instances: wizards.all().filter((w) => w.identity === idOf.get(c.name) && w.name).map((w) => w.name).sort(),
+        }));
+        json(res, 200, { ok: true, layer: "classes", total: cs.length, matched: cs.length, text: renderClassCatalog(withInstances) });
+        return;
+      }
       const all = await rosterOf(self);
       const hit = all.filter(rosterFilters(b));
       // ── v3 §4 金字塔: L0 在场 (默认) / L1 本群 (chat) / L2 组团 (scope:"all"); ctx 超线强制降级 L0。
@@ -5323,6 +5335,8 @@ const main = async (): Promise<void> => {
       if (refuseReception(res, "POST /config/set", resolveSelf(body))) return;
       const ask = pinChatKeys(cfg, body, (container) => roomStore.ids().some((r) => parseForeignThreadId(r)?.channel === container));
       if ("ok" in ask) { json(res, 400, ask); return; }
+      const unknownSteward = stewardBindingError(wizards, parsePath(ask.path), ask.op, ask.value);
+      if (unknownSteward) { json(res, 400, { ok: false, reason: unknownSteward }); return; }
       const reply = (pl: Plan, text: string, extra: Record<string, unknown> = {}): void =>
         json(res, 200, { ok: true, text, ...extra });
       const pl = planSet(cfg, sourcePath, ask);
@@ -5345,6 +5359,9 @@ const main = async (): Promise<void> => {
           // 只补座位不预起 pane, 首次被唤醒时泵冷启动它。
           const seats = reseatChannelHosts({ cfg, store: wizards, stateOf: roomState, roomIds: roomStore.ids, write: (room, ops) => { hub.write(room, ops); }, path: now.path });
           if (seats.length) roomLog.info({ path: now.path.join("."), seats }, "config_set: 频道管家表变更, topic room host 已落座");
+          // 单聊的管家绑定被写 / 删: 同理换这个单聊 room 的 host (绑 = 新类的化身, 解绑 = 回全局管家); 否则 bareDefersToHost 会把人话继续投给旧 host。
+          const dmSeats = reseatDmHost({ cfg, store: wizards, stateOf: roomState, write: (room, ops) => { hub.write(room, ops); }, path: now.path });
+          if (dmSeats.length) roomLog.info({ path: now.path.join("."), seats: dmSeats }, "config_set: 单聊管家绑定变更, 单聊 room host 已换座");
           // 切到 skip_all 的那一刻, 切换前就挂着的卡 / hook 长轮询要一并放行 (见 releaseForSkipAll)。
           if (!wasSkipAll && cfg.approval.mode === "skip_all") {
             void releaseForSkipAll({ cards: cardPort, cfg, log }).catch((e: unknown) => log.warn({ err: errText(e) }, "skip_all release failed"));

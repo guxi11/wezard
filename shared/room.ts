@@ -156,7 +156,9 @@ export interface AliasOp extends OpBase { op: "alias"; title: string; by: Who }
 export interface NoticeOp extends OpBase { op: "notice"; text: string; by: Who }
 /** 公告正文上限 (字)。 */
 export const NOTICE_MAX = 500;
-export interface JoinOp extends OpBase { op: "join"; who: Who; ord: number; via: JoinVia; by: Who; role?: MemberRole }
+/** reseat: true = 已在座的成员也改成 `ord` (换座位当 host 用; 缺省 = 老语义, 重复 join 保留原序号)。
+ *  只动序号: seen 游标 / duty / 成员记录都不变, 所以被让出座位的 wizard 不会被重投已读的行。 */
+export interface JoinOp extends OpBase { op: "join"; who: Who; ord: number; via: JoinVia; by: Who; role?: MemberRole; reseat?: true }
 export interface LeaveOp extends OpBase { op: "leave"; who: Who; by: Who; why?: string }
 /** batch: true = 一次成功的唤醒投递写下的游标 (入座时的 history 游标不带) —— 「最近 N 次唤醒」的计数来源。 */
 export interface SeenOp extends OpBase { op: "seen"; who: Who; seq: number; batch?: true }
@@ -341,7 +343,7 @@ export const applyOp = (s: RoomState, op: RoomOp): RoomState => {
       const prev = s.members.get(k);
       if (!prev) s.memberLog.push({ at: op.at, op: "join", who: op.who, by: op.by, via: op.via });
       s.members.set(k, prev
-        ? { ...prev, via: op.via, by: op.by, ...(op.role ? { role: op.role } : {}) }
+        ? { ...prev, via: op.via, by: op.by, ...(op.reseat ? { ord: op.ord } : {}), ...(op.role ? { role: op.role } : {}) }
         : { who: op.who, ord: op.ord, via: op.via, since: op.at, by: op.by, seen: 0, watch: false, batches: [], ...(op.role ? { role: op.role } : {}) });
       s.everMembers.set(k, op.who);
       s.nextOrd = Math.max(s.nextOrd, op.ord + 1);
