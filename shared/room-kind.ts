@@ -2,6 +2,7 @@
 // 设计见 docs/evolve/agentteam-transport.md §3。**只新增: shared/room.ts 的 RoomKind / isBoundRoom / roomMark 与
 // shared/room-view.ts 的 KIND_BY_PREFIX 原样不动**, 由后续 cut-room 节点改读这里。本文件不 import 它们 (shared/room.ts 体量大且
 // 将被别的节点改), 旧 RoomKind 值以字符串字面量重述; 推断结果与它们的一致性由 tests/transport-contract.test.ts 钉住。
+import { isNamespaced, parseNs, stripNs } from "./account-ns.js";
 import type { TransportCaps, TransportId } from "./transport.js";
 
 export const ROOM_KINDS = ["group", "direct", "thread", "container", "me", "dm", "adhoc"] as const;
@@ -93,8 +94,8 @@ export const kindOfId = (id: string): RoomKindV2 =>
   id.startsWith("dm:") ? "dm"
   : id.startsWith("adhoc:") ? "adhoc"
   : id.startsWith("me:") ? "me"
-  : id.startsWith("topic:") || /^(feishu|slack):thread:/.test(id) ? "thread"
-  : id.startsWith("user:") || /^(feishu|slack):user:/.test(id) ? "direct"
+  : id.startsWith("topic:") || (isNamespaced(id) && stripNs(id).startsWith("thread:")) ? "thread"
+  : id.startsWith("user:") || (isNamespaced(id) && stripNs(id).startsWith("user:")) ? "direct"
   : "group";
 
 /** room 的语义 kind: open op 上写了新 kind 就用它, 否则从旧 RoomKind 值与 id 前缀推断。 */
@@ -113,10 +114,10 @@ export const isBoundId = (roomId: string): boolean => !!roomId && !roomId.starts
  *  dm: / adhoc: 不绑传输 → undefined (设计稿写「其余 → wecom」, 但没有传输的 room 不该被问到任何传输)。 */
 export const transportOfRoomId = (id: string): TransportId | undefined =>
   id.startsWith("dm:") || id.startsWith("adhoc:") ? undefined
-  : id.startsWith("feishu:") ? "feishu"
-  : id.startsWith("slack:") ? "slack"
-  : id.startsWith("chat:wx_") ? "weixin"
-  : "wecom";
+  : parseNs(id)?.kind ?? (id.startsWith("chat:wx_") ? "weixin" : "wecom");
+
+/** room id 属于哪个账号: 外传输 (feishu / slack) 的 room → 账号名 (默认账号 = "default"); 企微 / 微信 / dm / adhoc 没有账号 = undefined。 */
+export const accountOfRoomId = (id: string): string | undefined => parseNs(id)?.account;
 
 // ── 能力要求 ────────────────────────────────────────────────────────────────
 

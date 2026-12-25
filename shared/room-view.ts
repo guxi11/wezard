@@ -15,6 +15,7 @@ import {
   type ReplyStatus, type RenderNames, type RoomKind, type RoomState, type SpeakBasis, type Who,
   isBoundRoom,
 } from "./room.js";
+import { stripNs } from "./account-ns.js";
 import { kindOfId, transportOfRoomId, type RoomKindV2 } from "./room-kind.js";
 import { stripSigil } from "./session-label.js";
 import { channelBaseOf } from "./topic-room.js";
@@ -77,7 +78,7 @@ export interface RoomSourceFact {
 
 /** 源 id 的简写 (去掉 chat: 前缀, 过长截断) —— 没名字时的回落。 */
 const shortSourceId = (id: string): string => {
-  const bare = id.replace(/^(?:(?:feishu|slack):)?chat:/, "");
+  const bare = stripNs(id).startsWith("chat:") ? stripNs(id).slice("chat:".length) : id;
   return bare.length > 10 ? bare.slice(0, 8) + "…" : bare;
 };
 

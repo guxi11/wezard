@@ -34,6 +34,8 @@ export const parseInstanceKey = (key: string): { kind: string; account: string }
   return i < 0 ? { kind: key, account: DEFAULT_ACCOUNT } : { kind: key.slice(0, i), account: key.slice(i + 1) };
 };
 
+/** 去掉命名空间前缀 (含账号段), 不带命名空间 = 原样: `feishu@sales:chat:oc_x` → `chat:oc_x`。给「前缀可选再接 chat: / user:」这类判断用, 别再手写 `(?:(?:feishu|slack):)?`。 */
+export const stripNs = (id: string): string => parseNs(id)?.rest ?? id;
 export const isNamespaced = (id: string | undefined): id is string => !!id && NS_RE.test(id);
 export const accountOfId = (id: string): string | undefined => parseNs(id)?.account;
 /** 同一个 id 换到另一个账号 (不带命名空间 = 原样)。 */
