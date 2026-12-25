@@ -19,14 +19,14 @@ import type {
   Addr, Card, CardAction, CardRef, DownloadResult, HistoryQuery, HumanLine, InboundSink, MediaRef, OutFile, OutMsg, Placeholder,
   ReplyHandle, SendResult, Transport, TransportCaps, TransportStatus,
 } from "../../../shared/transport.js";
-import { actionOfCallback, larkCardJson, markdownCardJson } from "./card.js";
+import { actionOfCallback, larkCardJson, markdownCardJson, renderLarkCard } from "./card.js";
 import { makeAddr } from "./addr.js";
 import { DEFAULT_ACCOUNT, validAccountName } from "../../../shared/account-ns.js";
 import { createLarkClient } from "./sdk.js";
 import type { Api, FeishuClient, Receiver } from "./client.js";
 import { bodyOf, humanLineOf, type InboundCtx } from "./inbound.js";
 import { chunkMd, postContent, quoteBlock, toLarkMd } from "./md.js";
-import { isTopicChatInfo, type LarkHistoryItem } from "./types.js";
+import { isTopicChatInfo, type LarkCardResponse, type LarkHistoryItem } from "./types.js";
 
 export type FeishuCfg = NonNullable<Config["transports"]["feishu"]>;
 
@@ -211,12 +211,26 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
     return { ok: true, msgId: r.messageId };
   };
 
+  // 点击的「回调响应」槽: 飞书要求在 card.action.trigger 的回调响应里直接带新卡 (3 秒内), 只靠事后 PATCH 客户端不会立刻刷新
+  // (官方: card-callback-communication; 实测: 点了确认卡 UI 不变 → 人又点一次)。槽按事件 id 记, onCard 开、updateCard 里第一张新卡填进去。
+  const CLICK_RESPONSE_MS = 2_000; // 飞书 3s 超时, 留 1s 给网络往返
+  const clickSlots = new Map<string, { offer(c: Card): boolean }>();
+  const clickIdOf = (on: CardAction | CardRef): string | undefined =>
+    "handle" in on ? (on.handle.data as { clickId?: string } | undefined)?.clickId : undefined;
+
   const updateCard = async (on: CardAction | CardRef, c: Card): Promise<boolean> => {
     const h = "handle" in on ? (on.handle.data as { messageId?: string } | undefined) : undefined;
     const msgId = h?.messageId ?? ("msgId" in on ? on.msgId : undefined) ?? cards.get(on.card)?.msgId;
-    if (!msgId) return false;
+    // 第一张新卡 = 回调响应 (槽已过期 / 重复的 = false, 只走 PATCH)。PATCH 一律照发作兜底: 响应被飞书拒 (200672/200673) 或槽超时时它仍能把卡改过来。
+    const clickId = clickIdOf(on);
+    const offered = clickId ? clickSlots.get(clickId)?.offer(c) ?? false : false;
+    if (!msgId) return offered;
+    // 回调响应要先写回长连接, PATCH 再发 (官方: 并行 / 抢先的异步更新会被回调响应盖回去)
+    if (offered) await new Promise<void>((r) => setImmediate(r));
+    const t0 = now();
     const r = await api.patch(msgId, larkCardJson(c));
-    if (!r.ok) { log.warn({ reason: r.reason, code: "code" in r ? r.code : undefined }, "feishu updateCard failed"); return false; }
+    if (clickId) log.info({ clickId, card: on.card, offeredToCallback: offered, patchMs: now() - t0, ok: r.ok }, "feishu card click: patch done");
+    if (!r.ok) { log.warn({ reason: r.reason, code: "code" in r ? r.code : undefined, offeredToCallback: offered }, "feishu updateCard failed"); return false; }
     const prev = cards.get(on.card);
     if (prev) remember(c.id, { ...prev, msgId });
     return true;
@@ -285,15 +299,40 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
     if (l) sink?.message(l);
   };
 
-  const onCard = (ev: Parameters<typeof actionOfCallback>[0]): void => {
+  /** 点击 → 回调响应: sink 各处理器第一次 updateCard 的那张卡 (回调里直接换卡); 都收口了没人改卡 / 2s 到了 = undefined (卡不动)。
+   *  与企微不同 (点击帧只回 ack, 改卡走独立 5s 窗口), 飞书的「立刻刷新」就是这个响应本身。 */
+  const onCard = (ev: Parameters<typeof actionOfCallback>[0]): Promise<LarkCardResponse | undefined> => {
     if (ev.event_id) {
-      if (seenAction.has(ev.event_id)) return;
+      if (seenAction.has(ev.event_id)) return Promise.resolve(undefined);
       seenAction.add(ev.event_id);
     }
     const a = actionOfCallback(ev, now(), account);
-    if (!a) return;
+    if (!a) return Promise.resolve(undefined);
     const known = cards.get(a.card)?.addr;
-    sink?.action({ ...a, ...(known ? { addr: known } : {}) });
+    const clickId = ev.event_id;
+    const t0 = now();
+    let offer!: (c: Card) => boolean;
+    const offered = new Promise<Card>((resolve) => { offer = (c) => { resolve(c); return true; }; });
+    // 槽只收第一张: offer 后立刻摘掉, 之后的 updateCard 只 PATCH
+    if (clickId) clickSlots.set(clickId, { offer: (c) => { clickSlots.delete(clickId); return offer(c); } });
+    const settled = (() => {
+      try {
+        const r = sink?.action({ ...a, ...(known ? { addr: known } : {}) });
+        return r && typeof (r as Promise<void>).then === "function" ? (r as Promise<void>).then(() => undefined, () => undefined) : undefined;
+      } catch (e) { log.warn({ err: (e as Error).message }, "feishu card sink threw"); return Promise.resolve(undefined); }
+    })();
+    let timer: NodeJS.Timeout | undefined;
+    type Outcome = { c: Card } | "idle" | "timeout";
+    const timeout = new Promise<Outcome>((r) => { timer = setTimeout(() => r("timeout"), CLICK_RESPONSE_MS); });
+    // sink 没给 promise (老接线 / 测试桩) 就只等「有人改卡」或超时, 不能当作已收口
+    const racers: Promise<Outcome>[] = [offered.then((c) => ({ c })), timeout, ...(settled ? [settled.then((): Outcome => "idle")] : [])];
+    return Promise.race(racers)
+      .then((v): LarkCardResponse | undefined => {
+        if (clickId) clickSlots.delete(clickId);
+        log.info({ clickId, card: a.card, key: a.key, respondMs: now() - t0, response: typeof v === "string" ? v : "card" }, "feishu card click: callback response");
+        return typeof v === "string" ? undefined : { card: { type: "raw", data: renderLarkCard(v.c) } };
+      })
+      .finally(() => clearTimeout(timer));
   };
 
   const download = async (ref: MediaRef): Promise<DownloadResult> => {

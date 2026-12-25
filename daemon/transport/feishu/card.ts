@@ -185,6 +185,6 @@ export const actionOfCallback = (ev: LarkCardEvent, now: number, account?: strin
     selections: selectionsOf(ev.action.form_value, v.x ?? []),
     actor: makeAddr(account).humanId(open),
     at: msOf(ev.create_time, now),
-    handle: { transport: "feishu", ...acct, data: { cardId: v.c, ...(msgId ? { messageId: msgId } : {}), ...(ev.context?.open_chat_id ? { chatId: ev.context.open_chat_id } : {}) } },
+    handle: { transport: "feishu", ...acct, data: { cardId: v.c, ...(ev.event_id ? { clickId: ev.event_id } : {}), ...(msgId ? { messageId: msgId } : {}), ...(ev.context?.open_chat_id ? { chatId: ev.context.open_chat_id } : {}) } },
   };
 };

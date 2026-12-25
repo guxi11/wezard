@@ -176,7 +176,7 @@ export const createTransportRegistry = (): TransportRegistry => {
 
   const merged = (sink: InboundSink): InboundSink => ({
     message: (l: HumanLine) => sink.message(l),
-    action: (a: CardAction) => sink.action(a),
+    action: (a: CardAction) => sink.action(a), // 原样透传返回值 (飞书的回调响应要等处理器收口)
     lifecycle: (e) => sink.lifecycle(e),
   });
 

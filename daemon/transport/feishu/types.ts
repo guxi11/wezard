@@ -46,6 +46,14 @@ export interface LarkCardEvent {
   context?: { open_message_id?: string; open_chat_id?: string };
 }
 
+/** `card.action.trigger` 的回调响应 (长连接下 SDK 把处理器返回值 base64 回给飞书; 须 3 秒内给出, 否则客户端报请求错误)。
+ *  card.type="raw" 的 data 与原卡同版本 (2.0); 不回 card = 卡原样不动。
+ *  https://open.feishu.cn/document/feishu-cards/card-callback-communication */
+export interface LarkCardResponse {
+  toast?: { type: "info" | "success" | "error" | "warning"; content: string };
+  card?: { type: "raw"; data: Record<string, unknown> };
+}
+
 /** 官方文档里的 `{schema, header, event}` → SDK 派发给处理器的拍平形状 (header 摊开, 再 event 摊开)。 */
 export const flattenEvent = <T>(raw: unknown): T => {
   const r = (raw ?? {}) as { header?: object; event?: object };

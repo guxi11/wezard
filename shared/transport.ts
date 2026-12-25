@@ -265,7 +265,8 @@ export type LifecycleState = "up" | "down" | "kicked" | "fatal";
 
 export interface InboundSink {
   message(l: HumanLine): void;
-  action(a: CardAction): void;
+  /** 返回的 promise (可选) = 这次点击的各处理器都跑完了; 需要「在点击回调里同步回新卡」的传输 (飞书 3s 回调响应) 用它判断「没人要改卡」, 别的传输忽略返回值。 */
+  action(a: CardAction): void | Promise<void>;
   lifecycle(e: { transport: TransportId; account?: string; state: LifecycleState; reason?: string }): void;
 }
 

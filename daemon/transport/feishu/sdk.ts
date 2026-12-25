@@ -2,7 +2,7 @@
 // 长连接: new WSClient({appId, appSecret}).start({eventDispatcher}); 事件 im.message.receive_v1 与回调 card.action.trigger 都走这条
 // (https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/event-subscription-guide/long-connection-mode ·
 //  https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/event-subscription-guide/callback-subscription/configure-callback-request-address)。
-// 长连接要求处理器 3 秒内返回, 所以这里的处理器只做拍平 + 同步交给 handlers, 绝不 await 业务。
+// 长连接要求处理器 3 秒内返回: im.message 只拍平 + 同步交给 handlers; card.action.trigger 的返回值是回调响应 (新卡), 由适配器限时 (2s) 后给出。
 import { createReadStream, mkdirSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -130,9 +130,9 @@ export const createLarkClient = (cfg: FeishuCfg, log: Logger): FeishuClient => {
           "im.message.receive_v1": (data: unknown) => {
             try { h.message(flattenEvent<LarkMessageEvent>(data)); } catch (e) { log.error({ err: (e as Error).message }, "feishu message handler threw"); }
           },
-          "card.action.trigger": (data: unknown) => {
-            try { h.card(flattenEvent<LarkCardEvent>(data)); } catch (e) { log.error({ err: (e as Error).message }, "feishu card handler threw"); }
-            return undefined; // 不回内容 = 卡片保持原样, 之后由 updateCard 改
+          // 处理器返回值就是回调响应 (SDK handleEventData: result → base64 进回帧 data); 适配器保证 ≤2 秒 resolve, 抛了也只回空
+          "card.action.trigger": async (data: unknown) => {
+            try { return await h.card(flattenEvent<LarkCardEvent>(data)); } catch (e) { log.error({ err: (e as Error).message }, "feishu card handler threw"); return undefined; }
           },
         });
         ws.start({ eventDispatcher: dispatcher }).catch((e: Error) => { if (!settled) { settled = true; reject(e); } });
