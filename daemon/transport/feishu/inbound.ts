@@ -7,13 +7,15 @@
 //  - 单聊 (p2p) 地址用发言人的 open_id (发单聊直接按 open_id 投), 话题不适用于单聊;
 //  - 引用: parent_id 就是真消息 id (caps.replyToId), 但引用文本拿不到。
 import type { Addr, HumanLine, MediaKind, MediaRef } from "../../../shared/transport.js";
-import { humanId } from "./addr.js";
+import { makeAddr } from "./addr.js";
 import type { LarkMention, LarkMessageEvent } from "./types.js";
 
 export interface InboundCtx {
   /** 机器人自己的 open_id (启动时 GET /bot/v3/info 取); 取不到时退回按 botName 匹配。 */
   botOpenId?: string;
   botName?: string;
+  /** 本实例的账号名; 缺 = 默认账号 (人 id 前缀 / 句柄 / 入站行据此盖章)。 */
+  account?: string;
 }
 
 const parseJson = (s: string): Record<string, unknown> => {
@@ -94,11 +96,14 @@ export const humanLineOf = (ev: LarkMessageEvent, ctx: InboundCtx = {}, now: num
   const mentions = m.mentions ?? [];
   const body = bodyOf(m.message_id, m.message_type, m.content, mentions, ctx);
   const addr = addrOfEvent(ev, openId);
+  const { humanId } = makeAddr(ctx.account);
+  const acct = ctx.account ? { account: ctx.account } : {};
   const isDm = addr.kind === "direct";
   const bot = mentions.some((x) => isBotMention(x, ctx));
   const at = Number(m.create_time);
   return {
     transport: "feishu",
+    ...acct,
     addr,
     isDm,
     sender: { id: humanId(openId) },
@@ -112,6 +117,7 @@ export const humanLineOf = (ev: LarkMessageEvent, ctx: InboundCtx = {}, now: num
     mentionsOthers: mentions.filter((x) => !isBotMention(x, ctx) && x.id?.open_id).map((x) => humanId(x.id.open_id!)),
     handle: {
       transport: "feishu",
+      ...acct,
       data: { chatId: m.chat_id, messageId: m.message_id, ...(addr.kind === "thread" ? { root: addr.root } : {}), ...(isDm ? { openId } : {}) },
     },
     raw: ev,

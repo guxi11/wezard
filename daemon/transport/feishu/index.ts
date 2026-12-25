@@ -3,6 +3,6 @@ export { createFeishuTransport, FEISHU_CAPS, renderHistory, type FeishuOpts } fr
 export { renderLarkCard, larkCardJson, actionOfCallback } from "./card.js";
 export { humanLineOf, bodyOf, type InboundCtx } from "./inbound.js";
 export { chunkMd, toLarkMd } from "./md.js";
-export { addrOf, roomOf, owns, humanId, openIdOf } from "./addr.js";
+export { addrOf, roomOf, owns, humanId, openIdOf, makeAddr, type FeishuAddr } from "./addr.js";
 export { flattenEvent } from "./types.js";
 export type { FeishuClient, FeishuApi, FeishuHandlers } from "./client.js";
