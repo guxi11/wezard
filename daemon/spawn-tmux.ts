@@ -35,6 +35,7 @@ import { basename, dirname, join } from "node:path";
 import type { Logger } from "pino";
 import { loadConfig, type Config } from "../shared/config.js";
 import { expandHome } from "../shared/paths.js";
+import { tmuxSessionOf } from "../shared/tmux-session.js";
 import { tmuxClientEnv } from "../shared/exec-path.js";
 import { sleep } from "../shared/std.js";
 import { isSessionKey, windowLabel } from "../shared/session-label.js";
@@ -291,7 +292,7 @@ const warmInflight = new Set<string>();
 let warmSwept = false;
 
 const warmEnabled = (): boolean => envOf("CORPS_WARM_SHELL") !== "0";
-const warmSessionOf = (cfg: Config): string => `${cfg.wrc.tmuxPrefix}-warm`;
+const warmSessionOf = (cfg: Config): string => `${tmuxSessionOf(cfg)}-warm`;
 
 /** 槽键 = realpath 后的 cwd: `-c` 收的是原样字符串, 但同一个目录的两种写法该占一槽。 */
 const warmKey = (cwd: string): string => { try { return realpathSync(cwd); } catch { return cwd; } };
@@ -1153,7 +1154,7 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
   const projectDir = join(expandHome(backend.projectsDir), backend.encodeProjectDir(cwd));
   let sessionId = resumeSessionId ?? freshSessionId ?? randomUUID();
   let jsonlPath = join(projectDir, `${sessionId}.jsonl`);
-  const tmuxName = cfg.wrc.tmuxPrefix; // shared session for all chats
+  const tmuxName = tmuxSessionOf(cfg); // shared session for all chats
   // 调用方手里只有会话 key 时 (init 的自动建会话), 窗口名照旧取那个 wizard 的名字 ——
   // key 印上去只会被截成 `u-T03880`, 和它所在聊天的窗口一模一样。
   const winName = safeWindowName(windowName && isSessionKey(windowName) ? windowLabel(windowName) : windowName ?? sessionId);

@@ -190,7 +190,7 @@ const Wrc = z.object({
   mirror: Mirror.default({}).describe("会话镜像: 推送、分页、详情页、pane 上限"),
   // Auto-spawn fires when an authorized inbound finds no mirror attached for that
   // chat — allowFrom IS the authorization.
-  tmuxPrefix: z.string().default("corps").describe("自动起的 tmux 会话名前缀 (`<prefix>-<short>`)"),
+  tmuxPrefix: z.string().optional().describe("自动起的 tmux 主会话名 (缺省 = 现行品牌名 `corps`; 没写时 daemon 还认旧代名 agentteam / wezard 的 session 里的 pane 是自己的 —— 升级用户的老 pane 住那里; 显式写了就只认这一个名字, 精确匹配。见 shared/tmux-session.ts)"),
   // 空白备用池 (daemon/spawn-tmux.ts): 一个会话的输入 (cwd / 后端 / model / effort) 在启
   // 动前就定了, 所以可以提前按这四个值冷启动好空白 CLI 白养着, 新会话直接领 —— 省掉冷启
   // 动的 2.4–2.9s。一条备用常驻 0.3GB 起步 (CLI 本体), 本机实测 ~1.3GB —— MCP 子进程

@@ -17,8 +17,8 @@ const pane = (over: Partial<ZPane> = {}): ZPane => ({
   id: "%1", pid: 100, command: "bash", managed: true, session: "corps", window: "Alice", windowPanes: 1,
   cwd: "/w", activityMs: NOW - 10 * HOUR, dead: false, watched: false, ...over,
 });
-const ctx = (over: Partial<{ mainSession: string; now: number; idleMs: number; childCount: number; owners: number }> = {}) =>
-  ({ mainSession: "corps", now: NOW, idleMs: IDLE, childCount: 0, owners: 0, ...over });
+const ctx = (over: Partial<{ mainSessions: readonly string[]; now: number; idleMs: number; childCount: number; owners: number }> = {}) =>
+  ({ mainSessions: ["corps"], now: NOW, idleMs: IDLE, childCount: 0, owners: 0, ...over });
 
 // ── parsePaneRows ──────────────────────────────────────────
 const line = (f: string[]): string => f.join("\t");
@@ -114,7 +114,7 @@ const harness = (w: World, over: { perScan?: number; idleMs?: number; recordThro
   const recorded: ReclaimedRecord[] = [];
   const order: string[] = [];
   const reaper = createZombiePaneReaper({
-    log, now: over.now ?? (() => NOW), mainSession: () => "corps", idleMs: () => over.idleMs ?? IDLE, perScan: () => over.perScan ?? 10,
+    log, now: over.now ?? (() => NOW), mainSessions: () => ["corps"], idleMs: () => over.idleMs ?? IDLE, perScan: () => over.perScan ?? 10,
     listPanes: async () => ({ ok: true, panes: w.panes }),
     probe: async (id) => w.panes.find((p) => p.id === id),
     procs: async () => w.procs,
@@ -215,7 +215,7 @@ const harness = (w: World, over: { perScan?: number; idleMs?: number; recordThro
   let mode: "ok" | "fail" | "empty" | "noprocs" = "ok";
   const killed: string[] = [];
   const reaper = createZombiePaneReaper({
-    log, now: () => NOW, mainSession: () => "corps", idleMs: () => IDLE, perScan: () => 10,
+    log, now: () => NOW, mainSessions: () => ["corps"], idleMs: () => IDLE, perScan: () => 10,
     listPanes: async () => (mode === "fail" ? { ok: false, error: "x" } : mode === "empty" ? { ok: true, panes: [] } : { ok: true, panes: w.panes }),
     probe: async (id) => w.panes.find((p) => p.id === id),
     procs: async () => (mode === "noprocs" ? new Map() : w.procs),
@@ -232,7 +232,7 @@ const harness = (w: World, over: { perScan?: number; idleMs?: number; recordThro
 { // 关着 (idleMin = 0): 什么都不做, 也不碰 tmux
   const w = mkWorld(); let listed = 0;
   const reaper = createZombiePaneReaper({
-    log, now: () => NOW, mainSession: () => "corps", idleMs: () => 0, perScan: () => 10,
+    log, now: () => NOW, mainSessions: () => ["corps"], idleMs: () => 0, perScan: () => 10,
     listPanes: async () => { listed++; return { ok: true, panes: w.panes }; },
     probe: async () => undefined, procs: async () => w.procs, bindings: () => w.refs, record: () => {}, killPane: async () => ({ ok: true }),
   });
@@ -243,7 +243,7 @@ const harness = (w: World, over: { perScan?: number; idleMs?: number; recordThro
 { // 阈值现读: 先关后开, 关着的那几拍不累计确认
   const w = mkWorld(); let idle = 0; const killed: string[] = [];
   const reaper = createZombiePaneReaper({
-    log, now: () => NOW, mainSession: () => "corps", idleMs: () => idle, perScan: () => 10,
+    log, now: () => NOW, mainSessions: () => ["corps"], idleMs: () => idle, perScan: () => 10,
     listPanes: async () => ({ ok: true, panes: w.panes }), probe: async (id) => w.panes.find((p) => p.id === id),
     procs: async () => w.procs, bindings: () => w.refs, record: () => {}, killPane: async (id) => { killed.push(id); return { ok: true }; },
   });

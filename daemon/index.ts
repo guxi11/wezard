@@ -168,6 +168,7 @@ import { activeRows, bindNoticeBox, createNoticeBox, createSeenRing, gcSeen, cha
 import { cacheTouchMs, cacheTtlSec, contextMaterials, firstStamp, lastContextTokens, lastExchange, lastModel, recentAsks } from "./peers.js";
 import { expandHome } from "../shared/paths.js";
 import { linkLegacyProjects } from "../shared/project-links.js";
+import { tmuxSessionsOurs } from "../shared/tmux-session.js";
 import { expandTask, TemplateError, type ExpandedTask } from "../shared/task-template.js";
 import { loadJsonMap } from "../shared/json-map-store.js";
 import { loadPlans, PlanError } from "./plans.js";
@@ -3315,7 +3316,7 @@ const main = async (): Promise<void> => {
     const reclaimedFile = join(expandHome(cfg.daemon.stateDir), "reclaimed-panes.jsonl");
     const zombieReaper = createZombiePaneReaper({
       log: log.child({ mod: "zombie-panes" }),
-      mainSession: () => cfg.wrc.tmuxPrefix,
+      mainSessions: () => tmuxSessionsOurs(cfg),
       idleMs: () => (cfg.rooms?.zombiePanes?.idleMin ?? 360) * 60_000,
       perScan: () => cfg.rooms?.zombiePanes?.perScan ?? 10,
       listPanes: async () => {

@@ -56,6 +56,7 @@ import {
 } from "../shared/cli-backends.js";
 import { isModalPane, isCodexHookReviewPane, isAskqSubmitPage, parseModalOptions, pickModalAnswer, pickAutoAllowAnswer, parseConfirmContext, modalFingerprint, modalCallFingerprint, looksLikePicker, type ModalPaneVerdict } from "../shared/modal-pane.js";
 import { loadJsonMap } from "../shared/json-map-store.js";
+import { isOurTmuxSession, tmuxSessionOf } from "../shared/tmux-session.js";
 import { paneIdentityMatches, paneReclaimMatches, type MirrorAttachment, type MirrorStore } from "./mirror-store.js";
 import { cardPortOfRegistry, makeClickGuard } from "./card-port.js";
 import { hasMirrorAskq, mootMirrorAskq, runMirrorAskqFlow, hasMirrorPlan, mootMirrorPlan, runMirrorPlanFlow, hasMirrorPicker, mootMirrorPicker, runMirrorPickerFlow, type PickerPress } from "./approval.js";
@@ -8398,7 +8399,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       const ps = await psSnap();
       const bornBeforeUs = (pid: string): boolean => (ps.etimes.get(Number(pid)) ?? 0) > process.uptime();
       const doomed = snap.stdout.split("\n").filter(Boolean).map((l) => l.split("\t"))
-        .filter(([, session, win = "", pid = ""]) => session === cfg.wrc.tmuxPrefix && want.has(win) && bornBeforeUs(pid))
+        .filter(([, session, win = "", pid = ""]) => isOurTmuxSession(cfg, session ?? "") && want.has(win) && bornBeforeUs(pid))
         .map(([pane = ""]) => pane);
       const killed: string[] = [];
       for (const pane of doomed) {
@@ -8451,7 +8452,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       };
       for (const [pane = "", , session, pid] of rows) {
         // 绑定现查而非用开头的快照: 前面几轮 putDown 的 await 期间别人可能刚 attach 上。
-        if (session !== cfg.wrc.tmuxPrefix || spawningPanes.has(pane) || storeBoundPanes.has(pane) || allTargets().some((t) => paneOf(t) === pane)) continue;
+        if (!isOurTmuxSession(cfg, session ?? "") || spawningPanes.has(pane) || storeBoundPanes.has(pane) || allTargets().some((t) => paneOf(t) === pane)) continue;
         const cliPid = hostedBy(Number(pid) || 0);
         if (!cliPid) continue;
         // 宽限按 CLI 进程年龄, 不按 window_activity: TUI 重绘会让它永远「刚动过」。
@@ -8526,7 +8527,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       // user's other terminal window into corps. Most-recently-active wins —
       // switch-client with no -c is ambiguous under multiple clients.
       const s = await runTmux(["display-message", "-p", "-t", pane, "#{session_name}"]);
-      const sess = s.stdout.trim() || cfg.wrc.tmuxPrefix;
+      const sess = s.stdout.trim() || tmuxSessionOf(cfg);
       const clients = await runTmux(["list-clients", "-t", sess, "-F", "#{client_activity} #{client_name}"]);
       const best = clients.stdout.split("\n").filter(Boolean)
         .map((l) => { const i = l.indexOf(" "); return { act: Number(l.slice(0, i)), name: l.slice(i + 1) }; })
