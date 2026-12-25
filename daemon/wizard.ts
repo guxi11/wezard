@@ -776,6 +776,8 @@ export interface RosterRow extends WizardBrief {
   uid?: string;
   /** 身份种类; L0 的「在场」永远包含学徒。 */
   kind?: WizardKind;
+  /** 所属类的类名 (身份在类表里才有): `config_set chatPolicy.<聊天>.steward` 绑的就是它, 不是实例名。 */
+  className?: string;
   /** home 聊天的名字; "" = 没起名。 */
   chat: string;
   /** home 是与一个人的单聊, 不是群。 */
@@ -843,6 +845,7 @@ const rosterEntry = (r: RosterRow, now: number, home: string): string[] => {
   const head = [
     `\`${addr(r)}\`${r.self ? " (你)" : ""} ${state}`,
     r.uid ? `id ${uidShort(r.uid)}` : "",
+    r.className ? `类 ${r.className}` : "",
     r.chat ? `${r.solo ? "单聊" : "群"} ${r.chat}` : "",
     r.cwd ? (home && r.cwd.startsWith(home) ? `~${r.cwd.slice(home.length)}` : r.cwd) : "",
     r.model ?? "",
@@ -1237,7 +1240,7 @@ export const renderCharter = (a: CharterArgs): string => {
       "`wizard_whoami` ctx / 分身 · `wizard_identity` 改名 / 职责 · `wizard_remember` 跨会话记忆",
       "`handoff` 交接自己 · `set_workspace` 换后须 handoff · `set_model` 换模型 / effort",
       "`schedule_task` / `list_tasks` / `cancel_task` 定时活",
-      "`config_get` 看配置 · `config_set` 改它 (`dryRun`; 放权项推卡) · 人要把本群 (含飞书话题群的话题) 绑给某个管家类: `config_set chatPolicy.<本 room 的全 id>.steward = 类名` (类名查 `wizard_roster`; 话题群 daemon 自动落到频道表并把话题 room 的 host 换过去), 别回人「没法绑」",
+      "`config_get` 看配置 · `config_set` 改它 (`dryRun`; 放权项推卡) · 人要把本群 (含飞书话题群的话题) 或本单聊绑给某个管家类: `config_set chatPolicy.<本 room 的全 id>.steward = 类名` (类名: `wizard_roster({classes:true})` 列全部管家类, 名册行的「类 X」也是; 话题群 daemon 自动落到频道表并把话题 room 的 host 换过去; 单聊 (`user:` base, 不走引导) 同理, 写入后下一句人话就由该类在本单聊的实例接待, 解绑 = 删掉这一项回全局管家), 别回人「没法绑」。人在单聊里说「绑定 xx 项目 / 身份」就是绑类: 该目录已有管家类时**不要 `set_workspace`**, 改绑类",
     ]),
     "",
     "## 话是怎么到你这儿的",

@@ -971,15 +971,17 @@ export const createCorpsServer = (): McpServer => {
         cwd: z.string().optional().describe("只看工作区路径包含这一段的 wizard —— 「谁在 /path 下干活」的反查。"),
         alive: z.boolean().optional().describe("true = 只看 pane 还活着的。默认全给 (冷会话发消息就会被唤醒)。"),
         scope: z.enum(["all"]).optional().describe("升级到 L2: 全机分群概览, 每个聊天一行 (名字串, ≤60 行)。"),
+        classes: z.boolean().optional().describe("true = 只列**管家类目录** (类名 · 工作区 · 简述 · 已有实例), 不看 wizard。人让你把本群 / 本单聊「绑定某个项目 / 身份」时先看它: 已有对应的类就 `config_set chatPolicy.<本 room 全 id>.steward = 类名`, 别 set_workspace。名册行里的「类 X」是同一个名字。"),
       },
     },
-    async ({ query, chat, cwd, alive, scope }) =>
+    async ({ query, chat, cwd, alive, scope, classes }) =>
       unwrapText("wizard_roster", await daemonPost("/wizard/roster", {
         ...(query ? { query } : {}),
         ...(chat ? { chat } : {}),
         ...(cwd ? { cwd } : {}),
         ...(alive ? { alive } : {}),
         ...(scope ? { scope } : {}),
+        ...(classes ? { classes } : {}),
       })),
   );
 

@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import pino from "pino";
 import { ConfigSchema } from "../shared/config.js";
 import { chatPolicyOf } from "../daemon/chat-name.js";
 import { makeApproveHandler } from "../daemon/approval.js";
-import { answerOf, applyOnboarding, bindSteward, classifyOnboardingInput, GUIDE_DESC, guideHandoffOps, guideOf, guideRefusal, guideTargetOf, isGuideManifestation, judgeOnboarding, loadOnboardingStore, needsOnboarding, planOnboardBind, renderGuideOpening, renderGuideRetry, renderOnboardingDone, guideCandidatesOf, GUIDE_TWO_WAYS, validateOnboardingWorkspace, validateWorkspace, WIZARD_NAME_RE, type OnboardingInput, type OnboardingVerdict } from "../daemon/onboarding.js";
+import { answerOf, applyOnboarding, autoClassName, bindSteward, classifyOnboardingInput, GUIDE_DESC, guideHandoffOps, guideOf, guideRefusal, guideTargetOf, isGuideManifestation, judgeOnboarding, loadOnboardingStore, needsOnboarding, planOnboardBind, renderGuideOpening, renderGuideRetry, renderOnboardingDone, guideCandidatesOf, GUIDE_TWO_WAYS, validateOnboardingWorkspace, validateWorkspace, WIZARD_NAME_RE, type OnboardingInput, type OnboardingVerdict } from "../daemon/onboarding.js";
 import { bindWizardStore, identityWorkspaceOf, loadWizardStore } from "../daemon/wizard.js";
-import { loadClassStore } from "../daemon/classes.js";
+import { loadClassStore, validClassName } from "../daemon/classes.js";
 import { stewardRoute } from "../daemon/steward.js";
 import { DAEMON, foldRoom, holderOf, mirrors, msgIdOf, openDuties, roomHost, sameWho, whoKey, type RoomOp } from "../shared/room.js";
 import { room as mkRoom, say as judgeSay } from "./room-fixture.js";
@@ -117,7 +117,7 @@ try {
   const bound = applyOnboarding(store, obw, B, verdict as Bind, (n) => { binds.push(n); bindSteward(cfg, src, B, n); }, () => "");
   assert.equal(bound.fresh, true);
   assert.equal(bound.workspace, ws);
-  assert.match(bound.name, /^[A-Z][a-z]+([A-Z][a-z]+[0-9A-Z]*)?$/, "新管家领自动中性名 (名字后置给 /name)");
+  assert.equal(bound.name, "proj", "没给名字: 新管家取目录名 (basename), 不再从自动名池领");
   assert.deepEqual(binds, [bound.name], "绑定恰好写一次");
   const anchor = store.get(B)!;
   assert.equal(anchor.kind, "steward", "untagged 锚点 kind:steward");
@@ -442,3 +442,37 @@ try {
 } finally { rmSync(dir, { recursive: true, force: true }); }
 console.log("onboarding.test.ts ok");
 process.exit(0);
+
+// ── 没给名字: 类名 = basename(workspace), 经 pickName 去重; 不合法退回自动名 ──
+{
+  const ad = mkdtempSync(join(tmpdir(), "onb-autoname-"));
+  const cls = loadClassStore(join(ad, "classes.json"));
+  const st = loadWizardStore(join(ad, "wizards.json"), () => undefined, cls);
+  assert.equal(autoClassName(st, "/home/u/proj"), "proj", "目录名即类名");
+  assert.equal(autoClassName(st, "/home/u/proj/"), "proj", "尾斜杠不影响");
+  assert.equal(autoClassName(st, "/home/u/my.proj"), "my-proj", "不合法字符被规整 (pickName)");
+  cls.create({ id: "chat:A", name: "proj", role: "steward", workspace: "/home/u/proj", nextOrdinal: 1 });
+  const dup = autoClassName(st, "/other/proj");
+  assert.notEqual(dup.toLowerCase(), "proj", "同名类已存在: 不撞类名字空间");
+  assert.ok(validClassName(dup) && !/^proj-\d+$/i.test(dup), "去重结果仍是合法类名且不落进 proj-N 实例地址: " + dup);
+  st.upsert("chat:B", { name: "docs" });
+  const viaWizard = autoClassName(st, "/x/docs");
+  assert.ok(validClassName(viaWizard) && viaWizard.toLowerCase() !== "docs", "撞了普通 wizard 名 → 不用它 (退回自动名, 因 docs-2 形如实例): " + viaWizard);
+  assert.match(autoClassName(st, "/home/u/api-2"), /^[A-Z][a-z]+([A-Z][a-z]+[0-9A-Z]*)?$/, "形如实例的目录名 → 退回自动中性名");
+  assert.match(autoClassName(st, "/"), /^[A-Z][a-z]+([A-Z][a-z]+[0-9A-Z]*)?$/, "根目录没有 basename → 自动名");
+  assert.match(autoClassName(st, "/home/u/" + "x".repeat(60)), /^[A-Z][a-z]+([A-Z][a-z]+[0-9A-Z]*)?$/, "过长 → 自动名");
+  // 端到端: applyOnboarding 新建类时没给名字 → 目录名; 给了 name 仍以 name 为准
+  const wsA = join(ad, "tpm-ws"); mkdirSync(wsA);
+  const obA = loadOnboardingStore(cfg);
+  obA.begin("chat:wrAUTO");
+  const gotA = applyOnboarding(st, obA, "chat:wrAUTO", { kind: "bind-new", workspace: wsA }, () => undefined, () => "");
+  assert.equal(gotA.name, "tpm-ws", "新类取目录名");
+  assert.equal(cls.byName("tpm-ws")?.workspace, wsA);
+  assert.equal(st.get("chat:wrAUTO")?.name, "tpm-ws-1", "实例名 <类名>-1");
+  const wsB = join(ad, "other-ws"); mkdirSync(wsB);
+  const obB = loadOnboardingStore(cfg);
+  obB.begin("chat:wrNAMED2");
+  const gotB = applyOnboarding(st, obB, "chat:wrNAMED2", { kind: "bind-new", workspace: wsB }, () => undefined, () => "", "mine");
+  assert.equal(gotB.name, "mine", "人给了名字 → 照旧");
+}
+

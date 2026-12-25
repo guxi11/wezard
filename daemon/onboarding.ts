@@ -11,7 +11,7 @@
 // 运行形态的路由按引导异常收尸, 见 guideRefusal), 绝不会 handoff / set_workspace 自己。
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { ChatPolicy, type Config } from "../shared/config.js";
 import { patchJsonc } from "../shared/config-writer.js";
 import { expandHome } from "../shared/paths.js";
@@ -20,7 +20,7 @@ import { parse } from "acorn";
 import { EXEC_SHELLS, execToolRefusal, shortToolOf } from "./exec-surface.js";
 import { instanceName, validClassName, type ClassRecord } from "./classes.js";
 import { appointedChannelSteward, appointedSteward, localManifestation, stewardsAt } from "./steward.js";
-import { foldName, identityOf, type WizardRecord, type WizardStore } from "./wizard.js";
+import { foldName, identityOf, pickName, type WizardRecord, type WizardStore } from "./wizard.js";
 import { channelOf, postsOfChannel } from "./channel-posts.js";
 import { DAEMON, applyOp, dutyAnswered, holderOf, leaveOps, msgIdOf, openDuties, sameWho, whoKey, type Duty, type MsgRow, type RoomOp, type RoomState, type Who } from "../shared/room.js";
 
@@ -386,7 +386,7 @@ export const applyOnboarding = (
   // + 它的第 1 个实例 (记录名 `类名-1`); 绑定写**类名** —— 人点类名就落本群这个实例。
   // want 是人类指定给管家的名字 (人 2026-11-23: 引导一句话里连名字一起定, 不要甩给后来的管家)。
   const classes = store.classes;
-  const name = want || store.nextName();
+  const name = want || autoClassName(store, verdict.workspace);
   if (classes) {
     classes.create({ id: seatBase, name, role: "steward", workspace: verdict.workspace });
     store.upsert(seatBase, { kind: "steward", workspace: verdict.workspace, identity: seatBase, ordinal: 1, name: instanceName(name, 1) });
@@ -394,6 +394,18 @@ export const applyOnboarding = (
   }
   store.upsert(seatBase, { kind: "steward", workspace: verdict.workspace });
   return done({ name: store.claim(seatBase, name), target: seatBase, workspace: verdict.workspace, fresh: true });
+};
+
+/** 引导没给名字时新管家类的名字: 目录名 (basename) 经 pickName 避开已占的名字 / 类名字空间; 不是合法类名
+ *  (空 / 过长 / 取到 `x-2` 这种形如实例的退避名 / 它的 `-1` 实例名已被占) 就退回自动中性名。
+ *  已有的自动名 (FrankBrown0 之类) 不改 —— 只管今后新建的。 */
+export const autoClassName = (store: WizardStore, workspace: string): string => {
+  const dirName = basename((workspace ?? "").replace(/[\\/]+$/, ""));
+  if (!dirName) return store.nextName();
+  const taken = store.all().map((w) => w.name).filter(Boolean);
+  const picked = pickName(dirName, taken, store.classes?.all().map((c) => c.name) ?? []);
+  const instanceTaken = taken.some((n) => foldName(n) === foldName(instanceName(picked, 1)));
+  return validClassName(picked) && !instanceTaken ? picked : store.nextName();
 };
 
 export interface OnboardPlan {
@@ -536,6 +548,15 @@ export const guideCandidatesOf = (classes: readonly ClassRecord[]): GuideCandida
   classes
     .filter((c) => c.role === "steward" && c.name)
     .map((c) => ({ name: c.name, workspace: c.workspace, description: c.description.replace(/\s+/g, " ").trim().slice(0, 40) }));
+
+/** 管家类目录 (wizard_roster 的 classes 视图): 全部候选一行一个, 带已有实例 —— 全局管家在单聊 / 群里帮人绑类时要的就是这张表。
+ *  不截断 (引导话术才截, 那里是塞给没有读工具的引导化身); 没有候选 = 明说没有, 不回空串。 */
+export const renderClassCatalog = (cs: readonly (GuideCandidate & { instances?: readonly string[] })[]): string =>
+  cs.length
+    ? "管家类 (" + cs.length + "): 绑定写类名, 例如 `config_set chatPolicy.<本 room 全 id>.steward = <类名>` (单聊 / 群 / 话题群同一条路, 不用 set_workspace)\n"
+      + cs.map((c) => "· " + c.name + (c.workspace ? " @ " + c.workspace : "") + (c.description ? " — " + c.description : "")
+        + (c.instances?.length ? " · 实例 " + c.instances.join(" ") : "")).join("\n")
+    : "本机还没有管家类 —— 给目录新建 (群里走引导; 单聊 / 已有会话用 set_workspace 换目录)";
 
 const CANDIDATE_MAX = 8;
 
