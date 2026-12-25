@@ -16,7 +16,7 @@
 // 回执的 serves / via / late, 名册 / 挂起事项的 mode,
 // mention 的 names, hint 的 role。
 
-import { LEGACY_REMINDER_ATTR, REMINDER_ATTR } from "./brand-ids.js";
+import { BRAND_ALT, REMINDER_ATTR, REMINDER_ATTRS } from "./brand-ids.js";
 import type { Asker } from "./detail-store.js";
 import { stripSigil } from "./session-label.js";
 
@@ -86,11 +86,12 @@ const ENT: ReadonlyArray<[string, string]> = [["&", "&amp;"], ['"', "&quot;"], [
 const escAttr = (s: string): string => ENT.reduce((a, [c, e]) => a.split(c).join(e), s);
 const unescAttr = (s: string): string => [...ENT].reverse().reduce((a, [c, e]) => a.split(e).join(c), s);
 
-/** 旧转录 / 旧账本里种类属性叫 `wezard`: 解析时统一改记成 `agentteam`, 所有读侧只看新名。
- *  (两个都在时新的赢; 重新渲染这块 (withMsg) 自然写成新名。) */
+/** 旧转录 / 旧账本里种类属性叫 `agentteam` / `wezard`: 解析时统一改记成现行名, 所有读侧只看现行名。
+ *  (几代都在时新的赢; 重新渲染这块 (withMsg) 自然写成现行名。) */
 const normalizeKindAttr = (a: Attrs): Attrs => {
-  const { [LEGACY_REMINDER_ATTR]: legacy, ...rest } = a;
-  return legacy === undefined ? a : { [REMINDER_ATTR]: legacy, ...rest };
+  const kind = REMINDER_ATTRS.map((k) => a[k]).find((v) => v !== undefined);
+  const rest = Object.fromEntries(Object.entries(a).filter(([k]) => !REMINDER_ATTRS.includes(k)));
+  return kind === undefined ? a : { [REMINDER_ATTR]: kind, ...rest };
 };
 
 const attrsOf = (s = ""): Attrs =>
@@ -118,10 +119,10 @@ export const parseReminders = (text: string): Reminder[] =>
 
 export const stripReminders = (text: string): string => text.replace(REMINDER_RE, "").trim();
 
-// 一个我们的提醒块 (开标签带 `agentteam=` 或旧的 `wezard=`, 不跨过别的 `</system-reminder>`), 前面是渲染方写的换行。
-const WEZARD_BLOCK = String.raw`\n<system-reminder (?:agentteam|wezard)="[^"]*"[^>]*>(?:(?!<\/system-reminder>)[\s\S])*<\/system-reminder>`;
+// 一个我们的提醒块 (开标签带 `corps=` 或旧代的 `agentteam=` / `wezard=`, 不跨过别的 `</system-reminder>`), 前面是渲染方写的换行。
+const OUR_BLOCK = String.raw`\n<system-reminder (?:${BRAND_ALT})="[^"]*"[^>]*>(?:(?!<\/system-reminder>)[\s\S])*<\/system-reminder>`;
 // 图片 @path 行是 index 在尾巴之后才续上的 (账本行 = 原话 + 尾巴 + `\n@path`), 剥尾巴时原样保留。
-const TRAILING_BLOCKS_RE = new RegExp(`(?:${WEZARD_BLOCK})+((?:\\n@[^\\n]*)*)\\s*$`);
+const TRAILING_BLOCKS_RE = new RegExp(`(?:${OUR_BLOCK})+((?:\\n@[^\\n]*)*)\\s*$`);
 
 /** 老账本行兼容: 人话行落账本时曾把提醒尾巴 (信封 / steward hint / 点名提示 / 名册增量) 一起写进 text。
  *  现在账本行只存原话、尾巴在唤醒时才挂, 但已落的老行不改写 (id / seq 不变) —— 读侧用它把行**末尾连续的**

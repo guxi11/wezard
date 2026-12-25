@@ -7,7 +7,7 @@ import { codexSessions, codexSessionForPane, recordCodexPaneSession } from "../s
 import { codexHookLaunchArgs, codexHookCommand, inspectCodexHooks, trustCodexHookSet, type CodexHook } from "../shared/codex-hooks.js";
 import { fileURLToPath } from "node:url";
 import { PANE_MARK_FORMAT } from "../shared/brand-ids.js";
-import { envBoth, envOf } from "../shared/home.js";
+import { envFor, envOf } from "../shared/home.js";
 // Mirror-mode bridge.
 //
 // Strategy: a running interactive `claude` exposes no local IPC. Its only
@@ -2509,10 +2509,10 @@ const injectViaSpawn = async (args: InjectArgs): Promise<InjectResult> => {
       // 审批 (缺了它 hook 会当成别人的会话交回本地 CLI —— 而这里根本没有 TTY 可点)。
       env: {
         ...process.env, PATH: augmentedPath(process.env.PATH),
-        ...envBoth("WEZARD_MANAGED", "1"),
-        ...envBoth("WEZARD_DAEMON_SOCK", daemonSocketPath(cfg)),
-        ...envBoth("WEZARD_STATE_DIR", expandHome(cfg.daemon.stateDir)),
-        ...envBoth("WEZARD_HOOK_TIMEOUT", String(cfg.approval.hookTimeoutSec)),
+        ...envFor("WEZARD_MANAGED", "1"),
+        ...envFor("WEZARD_DAEMON_SOCK", daemonSocketPath(cfg)),
+        ...envFor("WEZARD_STATE_DIR", expandHome(cfg.daemon.stateDir)),
+        ...envFor("WEZARD_HOOK_TIMEOUT", String(cfg.approval.hookTimeoutSec)),
         // tclaude 的更新检查 / 提示只属于人手交互会话, wezard 的一次性注入不参与。
         ...(backend.name === "tclaude" ? { TCLAUDE_SKIP_UPDATE: "1" } : {}),
       },

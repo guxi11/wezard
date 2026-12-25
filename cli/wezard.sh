@@ -5,29 +5,25 @@ set -uo pipefail
 HOME_DIR="$HOME"
 OS="$(uname -s)"
 
-# ── 改名 wezard → agentteam: 状态目录 / 服务名 ───────────────────────────────
-# home 目录: $AGENTTEAM_HOME → $WEZARD_HOME → ~/.agentteam (没迁成的老机器回落 ~/.wezard);
-# 规则与 shared/home.ts 同一套。
-resolve_home() {
-  local h="${AGENTTEAM_HOME:-${WEZARD_HOME:-}}"
-  if [[ -n "$h" ]]; then printf '%s' "${h/#\~/$HOME_DIR}"; return; fi
-  if [[ -e "$HOME_DIR/.agentteam" || -L "$HOME_DIR/.agentteam" || ! -d "$HOME_DIR/.wezard" ]]; then printf '%s' "$HOME_DIR/.agentteam"
-  else printf '%s' "$HOME_DIR/.wezard"; fi
-}
-# 只有 ~/.wezard 是真目录、~/.agentteam 不存在 (且没显式指定 home) 时: 原子 mv + 留软链
-# ~/.wezard → ~/.agentteam (config 里的绝对路径 / task / 在跑 pane 的启动行 / 旧 hook 靠它继续可用)。
-# 其余一律不动, 失败只打日志, 绝不删数据; 软链没建成就回滚 mv。同 shared/home.ts migrateHome。
-migrate_home() {
-  [[ -n "${AGENTTEAM_HOME:-}${WEZARD_HOME:-}" ]] && return 0
-  local old="$HOME_DIR/.wezard" new="$HOME_DIR/.agentteam"
-  [[ -d "$old" && ! -L "$old" && ! -e "$new" && ! -L "$new" ]] || return 0
-  if ! mv "$old" "$new" 2>/dev/null; then echo "[agentteam] migrate ~/.wezard → ~/.agentteam failed — keeping ~/.wezard" >&2; return 0; fi
-  if ln -s "$new" "$old" 2>/dev/null; then echo "[agentteam] state dir migrated: ~/.wezard → ~/.agentteam (~/.wezard kept as a symlink)" >&2
-  else mv "$new" "$old" 2>/dev/null; echo "[agentteam] migrate: symlink failed, rolled back — keeping ~/.wezard" >&2; fi
-  return 0
-}
-migrate_home
-AT_HOME="$(resolve_home)"
+# ── 状态目录: 解析 + 首次迁移 (shared/home.ts 的 shell 侧, 单一来源 scripts/home-lib.sh) ──────────
+# $CORPS_HOME → $AGENTTEAM_HOME → $WEZARD_HOME → ~/.corps (没迁成的老机器回落 ~/.agentteam / ~/.wezard)。
+# Resolve symlinks so REPO_ROOT points at the real package dir even when this
+# script is invoked via the npm-installed bin symlink (e.g. ~/.npm-global/bin/wezard).
+# macOS ships BSD readlink without -f, so chase the chain by hand.
+self="${BASH_SOURCE[0]}"
+while [[ -L "$self" ]]; do
+  d="$(cd -P "$(dirname "$self")" && pwd)"
+  t="$(readlink "$self")"
+  [[ "$t" != /* ]] && t="$d/$t"
+  self="$t"
+done
+REPO_ROOT="$(cd -P "$(dirname "$self")/.." && pwd)"
+
+
+# shellcheck source=../scripts/home-lib.sh
+source "$REPO_ROOT/scripts/home-lib.sh"
+corps_migrate_home
+AT_HOME="$(corps_resolve_home)"
 
 # 服务名: 新装 com.agentteam.* / agentteam*.service; 升级后还没重装 (旧 unit 仍在, 新的不在) 就继续用旧名,
 # 这样 reload / stop 在 install.sh 换名之前也照常工作。
@@ -64,18 +60,6 @@ resolve_sock() {
   printf '%s' "${v/#\~/$HOME_DIR}"
 }
 SOCK="$(resolve_sock)"
-
-# Resolve symlinks so REPO_ROOT points at the real package dir even when this
-# script is invoked via the npm-installed bin symlink (e.g. ~/.npm-global/bin/wezard).
-# macOS ships BSD readlink without -f, so chase the chain by hand.
-self="${BASH_SOURCE[0]}"
-while [[ -L "$self" ]]; do
-  d="$(cd -P "$(dirname "$self")" && pwd)"
-  t="$(readlink "$self")"
-  [[ "$t" != /* ]] && t="$d/$t"
-  self="$t"
-done
-REPO_ROOT="$(cd -P "$(dirname "$self")/.." && pwd)"
 
 # 改名前发过的全局包名: wezard 是原包, agentcorps / squadchat 是没人用的占位包 (都已 deprecate)。
 # 它们与 corps-cli 提供同名 bin, `update` 要先卸掉它们; `__update-finish` 靠这份名单认旧目录。

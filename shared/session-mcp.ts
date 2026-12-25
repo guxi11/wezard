@@ -13,7 +13,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { MCP_SERVER } from "./brand-ids.js";
-import { envBoth } from "./home.js";
+import { envFor } from "./home.js";
 import { fileURLToPath } from "node:url";
 import { writeIfChanged } from "./session-hooks.js";
 
@@ -43,7 +43,7 @@ const mcpScript = (name: string): string => {
 export const mcpEntry = (transport: McpTransport): string => mcpScript(transport === "stdio" ? "server.js" : "relay.js");
 
 const configOf = (transport: McpTransport, socketPath: string): string => `${JSON.stringify({
-  mcpServers: { [MCP_SERVER]: { command: "node", args: [mcpEntry(transport)], env: envBoth("WEZARD_DAEMON_SOCK", socketPath) } },
+  mcpServers: { [MCP_SERVER]: { command: "node", args: [mcpEntry(transport)], env: envFor("WEZARD_DAEMON_SOCK", socketPath) } },
 }, null, 2)}\n`;
 
 /** 写产物并返回路径。写不出来直接抛: 没有 MCP 的 pane 会静默少掉整套协作工具,

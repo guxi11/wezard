@@ -11,12 +11,15 @@ set -uo pipefail
 # 升级后旧 pane 的审批也直接走 socket。
 # --noproxy '*' 保留: 与 --unix-socket 并用时 curl 本就不走代理, 这里只是不依赖那条细则。
 NOPROXY=(--noproxy '*')
-# home 目录: $AGENTTEAM_HOME → $WEZARD_HOME → ~/.agentteam (还没迁的老机器回落 ~/.wezard);
-# 规则同 shared/home.ts。环境变量同理: AGENTTEAM_* 优先, WEZARD_* 回落 (旧 pane 启动行里只有后者)。
-AT_HOME="${AGENTTEAM_HOME:-${WEZARD_HOME:-}}"
+# home 目录: $CORPS_HOME → $AGENTTEAM_HOME → $WEZARD_HOME → ~/.corps (还没迁的老机器依次回落 ~/.agentteam / ~/.wezard);
+# 规则同 shared/home.ts (scripts/home-lib.sh corps_resolve_home 的内联版: hook 每个工具调用都跑, 不 source)。环境变量同理:
+# CORPS_* → AGENTTEAM_* → WEZARD_* 依次回落 (升级前起的 pane 启动行里只有旧名)。
+AT_HOME="${CORPS_HOME:-${AGENTTEAM_HOME:-${WEZARD_HOME:-}}}"
 if [[ -z "$AT_HOME" ]]; then
-  AT_HOME="${HOME:-}/.agentteam"
-  [[ -e "$AT_HOME" || -L "$AT_HOME" || ! -d "${HOME:-}/.wezard" ]] || AT_HOME="${HOME:-}/.wezard"
+  if [[ -e "${HOME:-}/.corps" || -L "${HOME:-}/.corps" ]]; then AT_HOME="${HOME:-}/.corps"
+  elif [[ -d "${HOME:-}/.agentteam" ]]; then AT_HOME="${HOME:-}/.agentteam"
+  elif [[ -d "${HOME:-}/.wezard" ]]; then AT_HOME="${HOME:-}/.wezard"
+  else AT_HOME="${HOME:-}/.corps"; fi
 fi
 STATE_DIR="${AGENTTEAM_STATE_DIR:-${WEZARD_STATE_DIR:-$AT_HOME/state}}"
 SOCK="${AGENTTEAM_DAEMON_SOCK:-${WEZARD_DAEMON_SOCK:-$STATE_DIR/run/daemon.sock}}"

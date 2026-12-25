@@ -1,6 +1,6 @@
 import { recordCodexPaneSession } from "../shared/codex.js";
 import { codexHookLaunchArgs, codexHookCommand, prepareCodexSession, codexSandboxLaunchArgs, codexSandboxMode, codexSandboxArgConflict } from "../shared/codex-hooks.js";
-import { envOf, envPairs } from "../shared/home.js";
+import { envOf, envPair, newEnvName } from "../shared/home.js";
 // Auto-spawn helper for mirror mode.
 //
 // Goal: from a WeCom inbound, materialize a fresh `claude` process inside a
@@ -47,7 +47,7 @@ import { codebuddyTrustPrompt, externalImportsPrompt, externalIncludesWithin, st
 import { isModalPane } from "../shared/modal-pane.js";
 import { prepareSessionHooks, sessionHookArgs, type SessionHookSpec } from "../shared/session-hooks.js";
 import { daemonSocketPath } from "../shared/daemon-addr.js";
-import { LEGACY_PANE_MARK, MCP_SERVER, PANE_MARK } from "../shared/brand-ids.js";
+import { MCP_SERVER, PANE_MARK } from "../shared/brand-ids.js";
 import { mcpEntry, prepareSessionMcp, sessionMcpArgs, type SessionMcpSpec } from "../shared/session-mcp.js";
 import { prepareSessionSkills, sessionSkillArgs, type SessionSkillSpec } from "../shared/session-skills.js";
 
@@ -206,15 +206,15 @@ const ANTI_UPDATE_ENV = ["-e", "DISABLE_AUTO_UPDATE=true", "-e", "DISABLE_UPDATE
 const launchEnv = (cfg: Config, backendName?: string): string[] => {
   const stateDir = expandHome(cfg.daemon.stateDir);
   const env = [
-    ...envPairs("WEZARD_MANAGED", "1"),
+    envPair("WEZARD_MANAGED", "1"),
     // wizard 不用 claude.ai 远程连接器 (Gmail / Drive / Docs ...): 关掉省每进程约 10~12MB、
     // 启动时的连接请求和提示里的工具名。不认该变量的后端 (codebuddy / codex) 直接忽略。
     "ENABLE_CLAUDEAI_MCP_SERVERS=false",
     // 控制面是 unix socket: hook / relay / codex-hook 都从这个变量找它。不再带旧的
     // WEZARD_DAEMON_BASE / WEZARD_DAEMON_URL (TCP 地址)。
-    ...envPairs("WEZARD_DAEMON_SOCK", shQuote(daemonSocketPath(cfg))),
-    ...envPairs("WEZARD_STATE_DIR", shQuote(stateDir)),
-    ...envPairs("WEZARD_HOOK_TIMEOUT", String(cfg.approval.hookTimeoutSec)),
+    envPair("WEZARD_DAEMON_SOCK", shQuote(daemonSocketPath(cfg))),
+    envPair("WEZARD_STATE_DIR", shQuote(stateDir)),
+    envPair("WEZARD_HOOK_TIMEOUT", String(cfg.approval.hookTimeoutSec)),
   ];
   // tclaude 启动时会拉更新清单, 发现新版本就在 TTY 上问 "Update tclaude to x? [Y/n]",
   // 吞掉首条注入 (只认 "1" 为跳过)。只在 wezard spawn 的进程里设, 不影响人手跑的那份。
@@ -275,7 +275,7 @@ const sessionSkillsFor = (cfg: Config, log: Logger): SessionSkillSpec | undefine
 export const markManagedPane = async (pane: string): Promise<void> => {
   if (!pane) return;
   // 两个都写: 新 hook 认新标记, 回滚到旧版本后旧 hook / 旧 daemon 仍认得这是我们的 pane。
-  for (const mark of [PANE_MARK, LEGACY_PANE_MARK]) await runTmux(["set-option", "-p", "-t", pane, mark, "1"]);
+  await runTmux(["set-option", "-p", "-t", pane, PANE_MARK, "1"]);
 };
 
 interface WarmShell {
@@ -1322,8 +1322,7 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
         // MCP 入口按 daemon.mcpTransport: relay (缺省, 只用 node 内建模块) 或全量 server.js; 两者都经 socket。
         "-c", `mcp_servers.${MCP_SERVER}.command=${JSON.stringify(process.execPath)}`,
         "-c", `mcp_servers.${MCP_SERVER}.args=${JSON.stringify([mcpEntry(cfg.daemon.mcpTransport)])}`,
-        "-c", `mcp_servers.${MCP_SERVER}.env.WEZARD_DAEMON_SOCK=${JSON.stringify(daemonSocketPath(cfg))}`,
-        "-c", `mcp_servers.${MCP_SERVER}.env.AGENTTEAM_DAEMON_SOCK=${JSON.stringify(daemonSocketPath(cfg))}`,
+        "-c", `mcp_servers.${MCP_SERVER}.env.${newEnvName("WEZARD_DAEMON_SOCK")}=${JSON.stringify(daemonSocketPath(cfg))}`,
         "-c", `mcp_servers.${MCP_SERVER}.env.TMUX_PANE=${JSON.stringify(pane)}`,
         "-c", `mcp_servers.${MCP_SERVER}.env.CODEX_THREAD_ID=${JSON.stringify(sessionId)}`,
       ] : []),

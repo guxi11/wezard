@@ -7,27 +7,11 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 NODE="$(command -v node)"
 HOME_DIR="$HOME"
 
-# 状态目录 (规则同 shared/home.ts): $AGENTTEAM_HOME → $WEZARD_HOME → ~/.agentteam。
-# 先迁移再装: 只有 ~/.wezard 是真目录、~/.agentteam 不存在时 mv 过去并留 ~/.wezard 软链; 其余不动, 绝不删数据。
-if [[ -n "${AGENTTEAM_HOME:-${WEZARD_HOME:-}}" ]]; then
-  AT_HOME="${AGENTTEAM_HOME:-$WEZARD_HOME}"; AT_HOME="${AT_HOME/#\~/$HOME_DIR}"
-else
-  AT_HOME="$HOME_DIR/.agentteam"
-  if [[ -d "$HOME_DIR/.wezard" && ! -L "$HOME_DIR/.wezard" && ! -e "$AT_HOME" && ! -L "$AT_HOME" ]]; then
-    if mv "$HOME_DIR/.wezard" "$AT_HOME" 2>/dev/null; then
-      if ln -s "$AT_HOME" "$HOME_DIR/.wezard" 2>/dev/null; then
-        echo "[install] state dir migrated: ~/.wezard → ~/.agentteam (~/.wezard kept as a symlink)"
-      else
-        mv "$AT_HOME" "$HOME_DIR/.wezard" 2>/dev/null
-        echo "[install] WARNING: could not symlink ~/.wezard — rolled back, keeping ~/.wezard" >&2
-      fi
-    else
-      echo "[install] WARNING: could not move ~/.wezard to ~/.agentteam — keeping ~/.wezard" >&2
-    fi
-  fi
-  # 迁移没成时 (或没有任何状态目录) 仍指向实际在用的那份; 全新机器落在 ~/.agentteam。
-  [[ -e "$AT_HOME" || ! -d "$HOME_DIR/.wezard" ]] || AT_HOME="$HOME_DIR/.wezard"
-fi
+# 状态目录 + 首次迁移: 与 shared/home.ts 同语义, 单一来源 scripts/home-lib.sh (cli/corps.sh 也用它)。
+# shellcheck source=home-lib.sh
+source "$REPO/scripts/home-lib.sh"
+corps_migrate_home
+AT_HOME="$(corps_resolve_home)"
 
 # 模板文件名与 Label / unit 同名 (com.agentteam.* / agentteam*.service); OLD_* 是升级前装过的旧名, 只用来先停用 / 清掉。
 COMPONENT="${1:-daemon}"

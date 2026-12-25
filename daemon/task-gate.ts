@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import type { Logger } from "pino";
 import { augmentedPath } from "../shared/exec-path.js";
-import { envBoth } from "../shared/home.js";
+import { envFor } from "../shared/home.js";
 
 const SENTINEL = "<<WEZARD_GATE>>";
 
@@ -89,7 +89,7 @@ export const runGate = async ({ file, task, state, timeoutSec, log }: GateInput)
       env: {
         ...process.env,
         PATH: augmentedPath(process.env.PATH),
-        ...envBoth("WEZARD_GATE_CTX", JSON.stringify({ nowMs: Date.now(), task, state })),
+        ...envFor("WEZARD_GATE_CTX", JSON.stringify({ nowMs: Date.now(), task, state })),
       },
       cwd: task.cwd || undefined,
       stdio: ["ignore", "pipe", "pipe"],

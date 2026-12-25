@@ -69,6 +69,7 @@
     "hooks/pre-tool-use.sh",
     "hooks/stop.sh",
     "skills/**",
+    "scripts/home-lib.sh",
     "scripts/install.sh",
     "scripts/uninstall.sh",
     "scripts/postinstall.sh",
