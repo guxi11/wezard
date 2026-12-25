@@ -50,6 +50,7 @@ import {
   type CliBackendName,
   projectDirFor,
   projectDirsFor,
+  sameProjectDir,
   isClaudeFamily,
   type NormalizedTranscriptLine,
 } from "../shared/cli-backends.js";
@@ -5567,7 +5568,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         // session belonging to a non-primary CLI.
         const paneDir = projectDirFor(jsonlAbs, expandHome(paneCwd));
         const codexPane = backendForPath(jsonlAbs).name === "codex" ? codexSessionForPane(livePane) : undefined;
-        if (codexPane ? codexPane.sessionId !== rec.sessionId : backendForPath(jsonlAbs).name !== "codex" && paneDir !== dirname(jsonlAbs)) {
+        if (codexPane ? codexPane.sessionId !== rec.sessionId : backendForPath(jsonlAbs).name !== "codex" && !sameProjectDir(paneDir, dirname(jsonlAbs))) {
           const live = codexPane?.cwd === expandHome(paneCwd) ? codexPane : backendForPath(jsonlAbs).name === "codex" ? undefined : liveSessionForCwd(paneCwd, backendForPath(jsonlAbs), sidsClaimedByOthers(principal));
           if (live && live.sessionId !== rec.sessionId) {
             log.info({ principal, from: rec.sessionId, to: live.sessionId, paneCwd }, "mirror restore: pane in worktree, re-homed to live session");
@@ -6040,7 +6041,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       const paneCwd = r.code === 0 ? r.stdout.trim() : "";
       if (!paneCwd) { a.migrationWatcher = undefined; return; } // pane gone → dead-pane path owns it
       const paneDir = projectDirFor(boundPath, expandHome(paneCwd));
-      if (paneDir !== dir) { reschedule(); return; }            // pane drifted → followPaneDrift owns it
+      if (!sameProjectDir(paneDir, dir)) { reschedule(); return; }            // pane drifted → followPaneDrift owns it
       let names: string[] = [];
       try { names = readdirSync(dir).filter((n) => n.endsWith(".jsonl")); } catch { /* */ }
       const boundName = boundPath.slice(dir.length + 1);
@@ -6123,7 +6124,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
           continue;
         }
         const paneDir = projectDirFor(a.jsonlPath, expandHome(cwd));
-        const sameDir = backendForPath(a.jsonlPath).name === "codex" ? expandHome(cwd) === a.runningCwd : paneDir === dirname(a.jsonlPath);
+        const sameDir = backendForPath(a.jsonlPath).name === "codex" ? expandHome(cwd) === a.runningCwd : sameProjectDir(paneDir, dirname(a.jsonlPath));
         if (sameDir) {
           // 同一个项目目录里的会话轮换: 人在 TUI 里直接敲了 `/clear` (或 CLI 自己换了会话)。
           // 目录没变, 下面那条按目录判的漂移看不见它, 结果一样是「旧 jsonl 再没人写, 气泡
