@@ -26,7 +26,7 @@ const sinceMs = (raw) => {
   return t;
 };
 const num = (n) => (typeof n === "number" ? n : 0);
-const defaultLog = () => join(homedir(), ".wezard", "daemon.log");
+const defaultLog = () => join(homedir(), ".corps", "daemon.log");
 
 if (cmd === "log") {
   const path = opt("--log", defaultLog());
@@ -52,7 +52,7 @@ if (cmd === "log") {
   const distRoom = opt("--dist", join(import.meta.dirname, "..", "..", "dist", "shared", "room.js"));
   if (!existsSync(distRoom)) die("dist/shared/room.js 不存在 (先 npm run build): " + distRoom);
   const { emptyRoom, applyOp, openDuties, roomsDirOf } = await import(distRoom);
-  // 缺省目录与 daemon 同一处推导 (stateDir 来自配置) —— 不再硬编码 ~/.wezard/rooms;
+  // 缺省目录与 daemon 同一处推导 (stateDir 来自配置) —— 不再硬编码 ~/.corps/rooms;
   // 给了 --rooms 就完全不碰配置 (配置坏了也能对着指定目录重放)。
   const dir = opt("--rooms") ?? await (async () => {
     const distConfig = join(import.meta.dirname, "..", "..", "dist", "shared", "config.js");

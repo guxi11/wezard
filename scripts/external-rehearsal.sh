@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 外部 agent (CoC) 接入第 1 步的真 daemon 演练 (docs/evolve/external-gateway.md「真 daemon 演练」)。
 #
-# 隔离: 临时 HOME + 临时 WEZARD_CONFIG + 临时 stateDir (两个都改 —— 只改后者会读到真 secrets
+# 隔离: 临时 HOME + 临时 CORPS_CONFIG + 临时 stateDir (两个都改 —— 只改后者会读到真 secrets
 # 并踢掉生产企微连接), 假 bot 凭据 (WS 认证失败不影响控制面), 控制面 socket / 视图口都在临时目录。
 # 接待 wizard 用名册里登记、没有活 pane 的条目; 它的交代用 /room/reply 以它的 target 身份模拟。
 #
@@ -24,8 +24,8 @@ PORT=27951
 KEEP=0
 T=$(mktemp -d /tmp/ext-rehearsal-XXXXXX)
 H="$T/home"
-STATE="$H/.wezard/state"
-CFG="$H/.wezard/config.jsonc"
+STATE="$H/.corps/state"
+CFG="$H/.corps/config.jsonc"
 SOCK="$T/d.sock"
 TARGET='chat:wrReception#recv'
 UID_W='w0123456789ab'
@@ -58,7 +58,7 @@ trap cleanup EXIT
 
 # tmux 的 socket 目录 (TMUX_TMPDIR) 必须先建成: 目录不存在时 tmux (macOS 3.6a 实测) 不报错, 直接回落到
 # /tmp/tmux-<uid> —— 演练 daemon 的 pane 就开进人的真服务器。2026-12-02 出过事: 全机 wizard 的 pane 掉了两回。
-mkdir -p "$H/.wezard" "$STATE" "$T/workspace" "$T/tmux"
+mkdir -p "$H/.corps" "$STATE" "$T/workspace" "$T/tmux"
 
 # 归属 room (owner): 一个绑定 room 的账本 (chat: 前缀 = 绑定), 只给人一个成员 —— 逾期 / 额度告警落这里。
 node -e '
@@ -68,8 +68,8 @@ const room = "chat:wrOwner";
 const dir = path.join(stateDir, "rooms");
 fs.mkdirSync(dir, { recursive: true });
 const rows = [
-  { op: "open", at: 1, room, kind: "wecom-group", by: { kind: "daemon", id: "wezard" } },
-  { op: "join", at: 1, room, who: { kind: "human", id: "T1" }, ord: 1, via: "inbound", by: { kind: "daemon", id: "wezard" } },
+  { op: "open", at: 1, room, kind: "wecom-group", by: { kind: "daemon", id: "corps" } },
+  { op: "join", at: 1, room, who: { kind: "human", id: "T1" }, ord: 1, via: "inbound", by: { kind: "daemon", id: "corps" } },
 ];
 fs.writeFileSync(path.join(dir, encodeURIComponent(room) + ".jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
 ' "$STATE"
@@ -101,7 +101,7 @@ cat >"$CFG" <<EOF
 }
 EOF
 
-cat >"$H/.wezard/wizards.json" <<EOF
+cat >"$H/.corps/wizards.json" <<EOF
 {
   "$TARGET": {
     "target": "$TARGET",
@@ -116,11 +116,11 @@ cat >"$H/.wezard/wizards.json" <<EOF
 EOF
 
 sock()      { curl -sS --noproxy '*' --unix-socket "$SOCK" -m 30 "$@"; }
-sock_post() { curl -sS --noproxy '*' --unix-socket "$SOCK" -m 30 -X POST -H 'content-type: application/json' -d "$2" "http://wezard$1"; }
+sock_post() { curl -sS --noproxy '*' --unix-socket "$SOCK" -m 30 -X POST -H 'content-type: application/json' -d "$2" "http://corps$1"; }
 # 默认以 CoC 身份调用 (配置里启用着多个调用方, CLI 不会替我们挑); 要换身份就在子命令后再写 --as <名字>。
-ext()       { local c="$1"; shift; HOME="$H" WEZARD_CONFIG="$CFG" WEZARD_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" "$c" --as CoC "$@"; }
+ext()       { local c="$1"; shift; HOME="$H" CORPS_CONFIG="$CFG" CORPS_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" "$c" --as CoC "$@"; }
 # 指定调用方 (⑫ 的 Neo / Morpheus 不在配置里, 只能 --as)。
-extas()     { local who="$1" c="$2"; shift 2; HOME="$H" WEZARD_CONFIG="$CFG" WEZARD_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" "$c" --as "$who" "$@"; }
+extas()     { local who="$1" c="$2"; shift 2; HOME="$H" CORPS_CONFIG="$CFG" CORPS_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" "$c" --as "$who" "$@"; }
 
 jget() {
   node -e '
@@ -137,12 +137,12 @@ process.stdin.on("data", (c) => (d += c)).on("end", () => {
 
 start_daemon() {
   # TMUX_TMPDIR: ⑫ 的冷启动起 tmux 也只能起在临时服务器里 (不碰人的 tmux)。
-  env -u TMUX -u TMUX_PANE -u WEZARD_DAEMON_SOCK -u WEZARD_STATE_DIR \
-    HOME="$H" WEZARD_CONFIG="$CFG" TMUX_TMPDIR="$T/tmux" \
+  env -u TMUX -u TMUX_PANE -u CORPS_DAEMON_SOCK -u CORPS_STATE_DIR \
+    HOME="$H" CORPS_CONFIG="$CFG" TMUX_TMPDIR="$T/tmux" \
     node "$ROOM/dist/daemon/index.js" >>"$T/daemon.stdout.log" 2>&1 &
   DPID=$!
   for _ in $(seq 1 300); do
-    if sock -o /dev/null -f "http://wezard/healthz" 2>/dev/null; then return 0; fi
+    if sock -o /dev/null -f "http://corps/healthz" 2>/dev/null; then return 0; fi
     kill -0 "$DPID" 2>/dev/null || break
     sleep 0.2
   done
@@ -153,7 +153,7 @@ start_daemon() {
 # 演练环境没有真企微连接: WS 认证耗尽重试会把进程带走 (实现里 await ws.ready 失败 = 退出)。
 # 控制面不通就原样再起一份 —— 账本与索引都在盘上, 重启不丢事实, 这也是 ③ 已在验的性质。
 ensure_daemon() {
-  if sock -o /dev/null -f "http://wezard/healthz" 2>/dev/null; then return 0; fi
+  if sock -o /dev/null -f "http://corps/healthz" 2>/dev/null; then return 0; fi
   say "daemon 不在了 (演练的 WS 凭据是假的), 用同一份盘上状态重启"
   start_daemon
 }
@@ -164,7 +164,7 @@ reply() { # $1 = req, $2 = status, $3 = text
   sock_post /room/reply "$(cat "$T/reply.json")"
 }
 
-say "外部接入演练: repo=$ROOM, 临时 HOME=$H, socket=$SOCK, 视图口 $PORT (不碰真实 ~/.wezard)"
+say "外部接入演练: repo=$ROOM, 临时 HOME=$H, socket=$SOCK, 视图口 $PORT (不碰真实 ~/.corps)"
 
 start_daemon || { bad "daemon 启动"; exit 1; }
 pass "daemon 起来 (pid $DPID), 控制面可用"
@@ -348,23 +348,23 @@ fi
 
 # ── ⑧ 口令轮换: rotate 要 daemon 口令, 旧口令立即失效 ──────────────────────────
 rot_none=$(curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --unix-socket "$SOCK" -m 5 -X POST \
-  -H 'content-type: application/json' -d '{"name":"CoC"}' "http://wezard/external/rotate")
+  -H 'content-type: application/json' -d '{"name":"CoC"}' "http://corps/external/rotate")
 check "$rot_none" "403" "⑧ 不带 daemon 口令的 rotate 被拒 (403)"
 
-OLD_TOKEN=$(cat "$H/.wezard/external/CoC.token")
+OLD_TOKEN=$(cat "$H/.corps/external/CoC.token")
 rot_ext=$(curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --unix-socket "$SOCK" -m 5 -X POST \
-  -H 'content-type: application/json' -H 'x-wezard-ext: CoC' -H "x-wezard-ext-token: $OLD_TOKEN" \
-  -d '{"name":"CoC"}' "http://wezard/external/rotate")
+  -H 'content-type: application/json' -H 'x-corps-ext: CoC' -H "x-corps-ext-token: $OLD_TOKEN" \
+  -d '{"name":"CoC"}' "http://corps/external/rotate")
 check "$rot_ext" "403" "⑧ 只有调用方口令 (没有 daemon 口令) 也不能 rotate (403)"
 
 rot_ok=$(ext rotate CoC)
 check "$(printf '%s' "$rot_ok" | jget ok)" "true" "⑧ CLI rotate 带 daemon 口令可用"
 check "$(printf '%s' "$(ext inbox --all)" | jget 0.req)" "$req1" "⑧ 轮换后 CLI 读新口令照常可用"
 
-NEW_TOKEN=$(cat "$H/.wezard/external/CoC.token")
+NEW_TOKEN=$(cat "$H/.corps/external/CoC.token")
 [ "$NEW_TOKEN" != "$OLD_TOKEN" ] && pass "⑧ 口令文件确实换了一串" || bad "⑧ 口令文件没变"
 old_code=$(curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --unix-socket "$SOCK" -m 5 \
-  -H 'x-wezard-ext: CoC' -H "x-wezard-ext-token: $OLD_TOKEN" "http://wezard/external/inbox")
+  -H 'x-corps-ext: CoC' -H "x-corps-ext-token: $OLD_TOKEN" "http://corps/external/inbox")
 check "$old_code" "403" "⑧ 旧口令立即失效 (403)"
 
 ensure_daemon
@@ -372,7 +372,7 @@ ensure_daemon
 # ── ⑨ 接待 wizard 的禁用表 + 出口脱敏 (第 2 步) ───────────────────────────────
 recv_403() { # $1 路由 $2 body
   curl -sS --noproxy '*' --unix-socket "$SOCK" -m 10 -X POST -H 'content-type: application/json' \
-    -H "x-wezard-token: $(cat "$H/.wezard/daemon-token")" -d "$2" "http://wezard$1"
+    -H "x-corps-token: $(cat "$H/.corps/daemon-token")" -d "$2" "http://corps$1"
 }
 room_coc=$(node -e '
 const fs = require("fs");
@@ -396,7 +396,7 @@ check "$(printf '%s' "$cfg_deny" | jget ok)" "false" "⑨ 接待 wizard 改配�
 printf '%s' "$cfg_deny" | jget reason | grep -q "外部接待" && pass "⑨ 改配置的拒绝原因写明是外部接待" || bad "⑨ 改配置原因不对: $(printf '%s' "$cfg_deny" | jget reason)"
 
 # 脱敏: 交代正文里带 daemon-token 原文, ext wait 拿到的 answer 必须是 ***
-DTOK=$(cat "$H/.wezard/daemon-token")
+DTOK=$(cat "$H/.corps/daemon-token")
 r9=$(ext ask "第九件: 回一句带令牌的")
 req9=$(printf '%s' "$r9" | jget req)
 reply "$req9" done "令牌是 $DTOK 你自己看" >/dev/null
@@ -471,10 +471,10 @@ fs.writeFileSync(cfg, JSON.stringify(j, null, 2));
 start_daemon || bad "⑫ daemon 起不来"
 
 code12=$(curl -sS --noproxy '*' --unix-socket "$SOCK" -m 30 -o /dev/null -w '%{http_code}' \
-  -X POST -H 'content-type: application/json' -d '{"name":"Neo"}' "http://wezard/external/enroll")
+  -X POST -H 'content-type: application/json' -d '{"name":"Neo"}' "http://corps/external/enroll")
 check "$code12" "403" "⑫ 不带 daemon 口令的 enroll 被拒"
 [ -f "$STATE/external/principals.json" ] && bad "⑫ 被拒的请求也写了登记表" || pass "⑫ 被拒的请求没留痕"
-st12=$(HOME="$H" WEZARD_CONFIG="$CFG" WEZARD_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" status)
+st12=$(HOME="$H" CORPS_CONFIG="$CFG" CORPS_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" status)
 check "$(printf '%s' "$st12" | jget principals.length)" "0" "⑫ 一个调用方都没登记时 ext status 也能问 (回 0 个)"
 
 out12=$(extas Neo ask "第一次连: 在吗" 2>"$T/n12.err")
@@ -483,7 +483,7 @@ check "$rc12" "0" "⑫ 没登记、没人点卡, ask 直接成功 (自动登记)
 check "$(printf '%s' "$out12" | jget state)" "open" "⑫ 回包 state=open"
 check "$(printf '%s' "$out12" | jget ok)" "true" "⑫ ask 回包 ok"
 [ -f "$STATE/external/principals.json" ] && pass "⑫ 登记表已写 (自动)" || bad "⑫ 登记表不存在"
-[ -f "$H/.wezard/external/Neo.token" ] && pass "⑫ 口令文件已生成 (自动)" || bad "⑫ 口令文件不存在"
+[ -f "$H/.corps/external/Neo.token" ] && pass "⑫ 口令文件已生成 (自动)" || bad "⑫ 口令文件不存在"
 reg12=$(node -e '
 const fs = require("fs");
 const [stateDir] = process.argv.slice(1);
@@ -497,7 +497,7 @@ wiz12=$(node -e '
 const fs = require("fs");
 const [home, target] = process.argv.slice(1);
 try {
-  const j = JSON.parse(fs.readFileSync(home + "/.wezard/wizards.json", "utf8"));
+  const j = JSON.parse(fs.readFileSync(home + "/.corps/wizards.json", "utf8"));
   const r = j[target];
   process.stdout.write(r ? String(r.name) : "");
 } catch { process.stdout.write(""); }' "$H" "user:T1#ext-neo")
@@ -518,7 +518,7 @@ wiz14=$(node -e '
 const fs = require("fs");
 const [home, target] = process.argv.slice(1);
 try {
-  const j = JSON.parse(fs.readFileSync(home + "/.wezard/wizards.json", "utf8"));
+  const j = JSON.parse(fs.readFileSync(home + "/.corps/wizards.json", "utf8"));
   const r = j[target];
   process.stdout.write(r ? String(r.name) : "");
 } catch { process.stdout.write(""); }' "$H" "user:T1#ext-morpheus")
@@ -538,12 +538,12 @@ extas Morpheus ask "还认我吗" >/dev/null 2>"$T/n15.err"
 check "$?" "1" "⑫ 被停用的调用方 ask 退出码 1"
 grep -q "已禁用" "$T/n15.err" && pass "⑫ stderr 写明已禁用" || bad "⑫ stderr 没写禁用原因: $(cat "$T/n15.err")"
 
-out16=$(HOME="$H" WEZARD_CONFIG="$CFG" WEZARD_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" ask "不点名")
+out16=$(HOME="$H" CORPS_CONFIG="$CFG" CORPS_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" ask "不点名")
 check "$(printf '%s' "$out16" | jget state)" "open" "⑫ 不带 --as 时按登记表里唯一启用的调用方 (Neo)"
 
-out17=$(HOME="$H" WEZARD_CONFIG="$CFG" WEZARD_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" --as Neo ask "flag 写在子命令前面")
+out17=$(HOME="$H" CORPS_CONFIG="$CFG" CORPS_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" --as Neo ask "flag 写在子命令前面")
 check "$(printf '%s' "$out17" | jget state)" "open" "⑫ --as 写在子命令前面也行 (文档的写法)"
-st16=$(HOME="$H" WEZARD_CONFIG="$CFG" WEZARD_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" status)
+st16=$(HOME="$H" CORPS_CONFIG="$CFG" CORPS_DAEMON_SOCK="$SOCK" node "$ROOM/dist/cli/ext.js" status)
 check "$(printf '%s' "$st16" | jget principals.length)" "2" "⑫ ext status 不需要指定调用方 (Neo + 被停用的 Morpheus)"
 
 echo "-----"

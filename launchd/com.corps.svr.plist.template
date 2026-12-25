@@ -2,11 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Detail relay. `scripts/install.sh svr` materializes the real plist into
      ~/Library/LaunchAgents with absolute paths. host/port come from
-     ~/.agentteam/config.jsonc (svr.*) — no CLI args here. -->
+     ~/.corps/config.jsonc (svr.*) — no CLI args here. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.agentteam.svr</string>
+    <string>com.corps.svr</string>
 
     <key>ProgramArguments</key>
     <array>
