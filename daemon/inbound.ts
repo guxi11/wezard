@@ -1,6 +1,6 @@
 // Inbound text router. Hands the message off to the mirror bridge.
 import { DEFAULT_ACCOUNT, isNamespaced } from "../shared/account-ns.js";
-import { chatOwner, nativeGroupOf } from "../shared/chat-owner.js";
+import { claimGroup, claimedOwner, nativeGroupOf, type GroupClaims } from "../shared/chat-owner.js";
 import { allowFromOf } from "../shared/instance-policy.js";
 import { transportNameOf } from "../shared/room-class.js";
 import { parseForeignThreadId } from "../shared/topic-room.js";
@@ -884,7 +884,7 @@ export const installInboundRouter = (
     // Falls through so the same message is also dispatched as a real prompt —
     // user types "hi" and gets both the promotion ack and the assistant reply.
     const isDm = !(msg.chattype === "group" && msg.chatid);
-    if (shouldAutoClaim(cfg, isDm)) {
+    if (shouldAutoClaim(cfg, isDm, currentLine.getStore()?.account)) {
       log.info({ who: basePrincipal }, "auto-claim — empty allowFrom, first DM sender promoted");
       try { persistClaim(cfg, sourcePath, basePrincipal); } catch (e) {
         log.error({ err: (e as Error).message }, "auto-claim persistClaim failed");
@@ -1520,17 +1520,24 @@ export const installInboundRouter = (
     text: onText as never, image: onImage as never, mixed: onMixed as never, file: onFile as never, video: onVideo as never, voice: onVoice as never,
   };
   if (!opts.viaSink) for (const [t, h] of Object.entries(byType)) client.on(`message.${t}` as never, h as never);
-  /** 同一个原生群被两个 bot 加入: 主人 (账本里最早建立该群 room 的账号) 之外的账号收到的人话丢弃 (不落账、不唤醒),
-   *  并在它那边的该群里提示一次 (进程内去重)。没有主人 = 这个账号即将建出第一个 room, 放行。 */
+  /** 同一个原生群被两个 bot 加入: 主人 (账本里最早建立该群 room 的账号; 账本还没有时是空窗里先通过准入的那个账号) 之外的账号收到的人话丢弃
+   *  (不落账、不唤醒); 通过了准入的非主人再在它那边的该群里提示一次 (进程内去重) —— 未授权的人既不占位也不触发提示, 走老路收「未授权」。
+   *  没有 chatOwnerOf (老接线 / 单账号测试) = 不设闸。 */
   const toldNotOwner = new Set<string>();
-  const ownsChat = (line: HumanLine, room: string): boolean => {
+  const groupClaims: GroupClaims = new Map();
+  const ownsChat = (line: HumanLine, room: string, msg: BaseMessage): boolean => {
     const native = nativeGroupOf(room);
-    const owner = native ? opts.chatOwnerOf?.(native) : undefined;
+    if (!native || !opts.chatOwnerOf) return true;
     const mine = line.account ?? DEFAULT_ACCOUNT;
-    if (!native || !owner || owner === mine) return true;
-    log.info({ msgid: line.msgId, room, owner, account: mine }, "inbound: 本群已由另一个 bot 接待, 人话丢弃");
+    const now = Date.now();
+    const ledger = opts.chatOwnerOf(native);
+    if (ledger) groupClaims.delete(native);
+    const authorized = isAllowed(allowFromOf(cfg, line.transport, line.account), authPrincipals(msg));
+    const owner = ledger ?? claimedOwner(groupClaims, native, now) ?? (authorized ? claimGroup(groupClaims, native, mine, now) : undefined);
+    if (!owner || owner === mine) return true;
+    log.info({ msgid: line.msgId, room, owner, account: mine, authorized }, "inbound: 本群已由另一个 bot 接待, 人话丢弃");
     const told = `${mine}|${native}`;
-    if (!toldNotOwner.has(told)) {
+    if (authorized && !toldNotOwner.has(told)) {
       toldNotOwner.add(told);
       void opts.transports?.send(room, { md: `[agentteam] 本群已由 bot ${transportNameOf(line.transport, owner)} 接待, 这个 bot 在本群不会回应。` })
         .catch((e: unknown) => log.warn({ room, err: (e as Error).message }, "inbound: 同群归属提示发送失败"));
@@ -1549,8 +1556,10 @@ export const installInboundRouter = (
       log.info({ msgid: line.msgId, transport: line.transport, chat: line.addr.kind === "thread" ? line.addr.container : line.addr.chat, from: line.sender.id, files: line.files.length, mentionsBot: line.mentionsBot }, "rx line");
       const room = opts.transports?.byId(line.transport, line.account)?.roomOf(line.addr);
       if (!room) { log.warn({ msgid: line.msgId, transport: line.transport }, "inbound: 传输没注册, 人话丢弃"); return; }
-      if (!ownsChat(line, room)) return;
-      framesOfLine(line, room).forEach((f) => run(f as WsFrame<BaseMessage>));
+      const frames = framesOfLine(line, room) as WsFrame<BaseMessage>[];
+      const first = frames[0]?.body;
+      if (!first || !ownsChat(line, room, first)) return;
+      frames.forEach(run);
     },
   };
 };

@@ -26,6 +26,7 @@ const cfg = ConfigSchema.parse({
     accounts: {
       sales: { kind: "feishu", appId: "a2", appSecret: "s2", allowFrom: ["feishu@sales:ou_alice"] },
       ops: { kind: "feishu", appId: "a3", appSecret: "s3" },
+      team: { kind: "feishu", appId: "a4", appSecret: "s4", allowFrom: ["feishu@team:ou_alice"] },
     },
   },
 });
@@ -34,8 +35,9 @@ wiz.upsert("user:home", { identity: "user:home", name: "gsw", description: "x", 
 
 const def = createFakeTransport({ id: "feishu" }), sales = createFakeTransport({ id: "feishu", account: "sales" });
 const ops = createFakeTransport({ id: "feishu", account: "ops" }), slack = createFakeTransport({ id: "slack" });
+const team = createFakeTransport({ id: "feishu", account: "team" });
 const registry = createTransportRegistry();
-for (const r of [def, sales, ops, slack]) registry.register(r.transport);
+for (const r of [def, sales, ops, slack, team]) registry.register(r.transport);
 const texts = (r: { outbox: Array<{ kind: string; text?: string }> }): string[] => r.outbox.flatMap((o) => (o.kind === "text" ? [o.text!] : []));
 
 // 账本: sales 最早建了 oc_1 这个群的 room → 它是 oc_1 的主人
@@ -82,18 +84,30 @@ assert.equal(guideCalls.length, 2, "ops 的 feishu@ops:ou_alice 不在任何名�
 assert.ok(texts(ops).some((t) => t.includes("未授权")), "回一句未授权 (带命名账号的 id, 人照抄进 allowFrom 即可)");
 assert.ok(texts(ops).some((t) => t.includes("feishu@ops:ou_alice")));
 
-// 3. 同群冲突: ops / 默认实例在 sales 已占的 oc_1 里发话 → 丢弃, 不进处理, 在各自账号的群里只提示一次
+// 3. 同群冲突: 通过了准入的非主人账号 (team / 默认) 在 sales 已占的 oc_1 里发话 → 丢弃, 不进处理, 在各自账号的群里只提示一次;
+//    没通过准入的 (ops) 既不被提示也不触发提示 (未授权的人拿不到「谁在接待」这种信息)
 const before = guideCalls.length;
-await ops.emitMessage({ addr: { kind: "group", chat: "oc_1" }, sender: alice("feishu@ops:"), text: "第一句" });
-await ops.emitMessage({ addr: { kind: "group", chat: "oc_1" }, sender: alice("feishu@ops:"), text: "第二句" });
+await team.emitMessage({ addr: { kind: "group", chat: "oc_1" }, sender: alice("feishu@team:"), text: "第一句" });
+await team.emitMessage({ addr: { kind: "group", chat: "oc_1" }, sender: alice("feishu@team:"), text: "第二句" });
 await def.emitMessage({ addr: { kind: "group", chat: "oc_1" }, sender: alice("feishu:"), text: "默认账号也来凑" });
+await ops.emitMessage({ addr: { kind: "group", chat: "oc_1" }, sender: alice("feishu@ops:"), text: "未授权的人" });
 await settle();
 assert.equal(guideCalls.length, before, "非主人账号的人话不落账 / 不唤醒 / 不进引导");
 const hint = (t: string) => t.includes("已由 bot 飞书·sales 接待");
-assert.equal(texts(ops).filter(hint).length, 1, "ops 在 oc_1 里只收到一次提示 (两句话)");
+assert.equal(texts(team).filter(hint).length, 1, "team 在 oc_1 里只收到一次提示 (两句话)");
 assert.equal(texts(def).filter(hint).length, 1, "默认账号同理, 各自一次");
 assert.equal(texts(sales).filter(hint).length, 0, "主人那边不被提示");
+assert.equal(texts(ops).filter(hint).length, 0, "未授权者不触发提示");
 assert.equal(store.get("feishu@ops:chat:oc_1")?.msgs.length, 0, "被挡的话没有落进 ops 的 room 账本");
+
+// 3b. 空窗竞态: oc_7 账本里还没有任何 room, 两路首句在同一个同步段里到达 → 先到的占位放行, 后到的按非主人处理
+assert.equal(chatOwnerIn(store, "feishu:chat:oc_7"), undefined);
+const g0 = guideCalls.length;
+void sales.emitMessage({ addr: { kind: "group", chat: "oc_7" }, sender: alice("feishu@sales:"), text: "并发一" });
+void team.emitMessage({ addr: { kind: "group", chat: "oc_7" }, sender: alice("feishu@team:"), text: "并发二" });
+await settle();
+assert.deepEqual(guideCalls.slice(g0), ["feishu@sales:chat:oc_7"], "两路并发: 一放一挡 (没有各建一个 room)");
+assert.equal(texts(team).filter((t) => t.includes("接待")).length, 2, "team 在 oc_7 也收到一次提示 (共两个群各一次)");
 
 // 4. DM 不冲突: ops 的单聊照常处理 (/help 免准入, 答复落在 ops 自己的 outbox)
 await ops.emitMessage({ addr: { kind: "direct", chat: "ou_alice" }, isDm: true, sender: alice("feishu@ops:"), text: "/help" });

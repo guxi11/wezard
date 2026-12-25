@@ -17,10 +17,10 @@
 ## 3. 准入与发卡去处 (待 admin 确认的默认 ⚠)
 - allowFrom: 全局 `wrc.allowFrom` ∪ 该实例 `allowFrom` (值带本实例前缀)。命名账号来的人 id 带 `feishu@sales:` 前缀, 因此全局名单里的老 `feishu:ou_x` 不会误放行别的 bot 来的同名 open_id —— 飞书 open_id 是**应用级**的, 同一个人在两个 app 下 open_id 不同。
 - 审批 / 提问卡的去处与点击名单: 该实例 `approvers` (缺省 → 回落全局 `approval.approvers[0]` / `defaultChat`)。⚠ **admin 还没答「审批卡发给谁」, 按这条默认执行, 交代里单列。**
-- claim / defaultChat: `defaultChat` 仍是全局一个值 (企微首个认领人); 新实例不自动 claim (多 bot 下谁是 owner 要人定), 由 `transports.accounts.<n>.approvers` 显式给。
+- claim / defaultChat: `defaultChat` 仍是全局一个值 (企微首个认领人); 新实例不自动 claim (多 bot 下谁是 owner 要人定): 命名账号的人话永不自动认领, 默认实例 (含企微) 判「allowFrom 为空」时把所有实例 (transports.feishu|slack 与 accounts.*) 的 allowFrom 也算进去, 任一非空就不自动认领, 由 `transports.accounts.<n>.approvers` 显式给。
 
 ## 4. 同一个群被两个 bot 加入 (room 归属)
-飞书 `chat_id` 是**租户级**, 两个 app 在同一个群里看到的是同一个 chat_id, 因此两个账号都会收到同群的消息。规则 **先到先得, 后者只读/拒绝**: 一个原生群 (`stripAccount(roomId)`) 的主人 = 账本里最早建立的那个 bound room 所属账号 (读账本, 不加新状态, 不迁移); 另一个账号收到该群的人话 → 丢弃 (不落账、不唤醒), 并在该账号的该群里发**一次**提示「本群已由 bot <主人> 接待」(去重, 不刷屏)。同一个群的主人要换 = 人在主人那边 `room_unbind` / 关掉旧 room 后另一个账号的下一句即接管。DM (`user:`) 不冲突 (open_id 本就应用级)。
+飞书 `chat_id` 是**租户级**, 两个 app 在同一个群里看到的是同一个 chat_id, 因此两个账号都会收到同群的消息。规则 **先到先得, 后者只读/拒绝**: 一个原生群 (`stripAccount(roomId)`) 的主人 = 账本里最早建立的那个 bound room 所属账号 (读账本, 不加新状态, 不迁移); 另一个账号收到该群的人话 → 丢弃 (不落账、不唤醒), 并在该账号的该群里发**一次**提示「本群已由 bot <主人> 接待」(去重, 不刷屏)。**主人固定** = 账本里最早 bound room 的账号; 要换主人目前需人工处理账本 (阶段 2 再设计接管)。提示只发给**通过了准入**的非主人 (未授权的人既不占位也不触发提示)。账本里还没有该群的 room 时 (room 要到处理链末尾才建), 进程内按原生群键做同步占位 (先通过准入的账号占位, TTL 60s, 账本有主人即以账本为准), 免得两路首句并发各建一个 room。DM (`user:`) 不冲突 (open_id 本就应用级)。
 
 ## 5. 不变的东西 (别碰)
 `bot` (企微) / `weixin` 的配置与 id; `wecom` 兜底语义; room 账本格式; `transportOfRoomId` 返回 kind (新增 `accountOfRoomId`); 默认实例的所有现有 id。
