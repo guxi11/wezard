@@ -12,6 +12,7 @@
 import type { Logger } from "pino";
 import type { Config } from "../shared/config.js";
 import { expandHome } from "../shared/paths.js";
+import { tmuxSessionOf } from "../shared/tmux-session.js";
 import { answerWorkspaceTrust, parseTmuxVersion, runTmux, trustWorkspace } from "./spawn-tmux.js";
 import { startupConfirmation } from "../shared/workspace-trust.js";
 import { resolveCliBackend } from "../shared/cli-backends.js";
@@ -95,7 +96,7 @@ const capture = async (pane: string, rows: number): Promise<string> => {
 // teardown in `finally` so a dead session name never lingers.
 export const captureQuota = async (cfg: Config, log: Logger): Promise<QuotaReport> => {
   const cwd = expandHome(cfg.wrc.cwd);
-  const session = `${cfg.wrc.tmuxPrefix}-usage`; // isolated from the mirror session
+  const session = `${tmuxSessionOf(cfg)}-usage`; // isolated from the mirror session
   const backend = resolveCliBackend(cfg.wrc);
   const claudeBin = backend.bin;
 

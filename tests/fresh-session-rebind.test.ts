@@ -15,6 +15,7 @@
 //   ④ 两条入站连发、第二条在第一条 spawn 未完成时到达: 只起一个 pane, 两条都贴进它;
 //   ⑤ 管家新化身首次起会话成功后 freshSteward 清掉: /new 或首条裸文本之后, 绑定一时不在内存里,
 //      后续裸文本不再触发新 spawn。
+import { isOurTmuxSession } from "../shared/tmux-session.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -63,6 +64,7 @@ const HOUR = 3_600_000;
       deps: { store: { all: () => ({}), get: () => undefined } },
       psSnap: async () => ({ kids: new Map(), etimes: new Map() }),
       cfg: { wrc: { tmuxPrefix: "corps" } },
+      isOurTmuxSession,
       spawningPanes: new Set<string>(),
       paneOf: (t: string) => fakes.find((f) => f.target === t)?.pane ?? "",
       ORPHAN_GRACE_MS: 10 * 60_000,

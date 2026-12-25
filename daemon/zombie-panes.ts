@@ -88,10 +88,10 @@ export type SkipReason =
 /** 不收的原因; `undefined` = 满足全部判据 (还要过两拍确认与动手前复核)。 */
 export const skipReason = (
   row: ZPane,
-  c: { mainSession: string; now: number; idleMs: number; childCount: number; owners: number },
+  c: { mainSessions: readonly string[]; now: number; idleMs: number; childCount: number; owners: number },
 ): SkipReason | undefined => {
   if (c.idleMs <= 0) return "disabled";
-  if (row.session !== c.mainSession) return "other-session";
+  if (!c.mainSessions.includes(row.session)) return "other-session";
   if (!row.managed) return "unmanaged";
   if (row.dead) return "dead";
   if (!SHELL_RE.test(row.command)) return "not-shell";
@@ -151,7 +151,7 @@ export interface ReclaimedRecord {
 export interface ZombieDeps {
   log?: Logger;
   now?: () => number;
-  mainSession: () => string;
+  mainSessions: () => readonly string[];
   /** 0 = 关。每拍现读 (hot)。 */
   idleMs: () => number;
   /** 每拍最多收几块。 */
@@ -180,7 +180,7 @@ export const createZombiePaneReaper = (deps: ZombieDeps) => {
   const judge = (row: ZPane, procs: ReadonlyMap<number, ProcRow>, kids: ReadonlyMap<number, number>, refs: readonly BindingRef[]): SkipReason | undefined => {
     if (!procs.has(row.pid)) return "dead"; // 快照里看不到这个 shell: 认不出就不动
     return skipReason(row, {
-      mainSession: deps.mainSession(), now: now(), idleMs: deps.idleMs(),
+      mainSessions: deps.mainSessions(), now: now(), idleMs: deps.idleMs(),
       childCount: kids.get(row.pid) ?? 0, owners: ownersOf(row, refs, treeHasIn(procs)).length,
     });
   };

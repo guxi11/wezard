@@ -6,7 +6,7 @@ HOME_DIR="$HOME"
 OS="$(uname -s)"
 
 # ── 状态目录: 解析 + 首次迁移 (shared/home.ts 的 shell 侧, 单一来源 scripts/home-lib.sh) ──────────
-# $CORPS_HOME → $CORPS_HOME → $CORPS_HOME → ~/.corps (没迁成的老机器回落 ~/.corps / ~/.corps)。
+# $CORPS_HOME → $AGENTTEAM_HOME → $WEZARD_HOME → ~/.corps (没迁成的老机器回落 ~/.agentteam / ~/.wezard)。
 # Resolve symlinks so REPO_ROOT points at the real package dir even when this
 # script is invoked via the npm-installed bin symlink (e.g. ~/.npm-global/bin/corps).
 # macOS ships BSD readlink without -f, so chase the chain by hand.
