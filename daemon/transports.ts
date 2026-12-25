@@ -8,7 +8,7 @@
 //  - 入站: `start(sink)` 把每个传输的 sink 汇成同一个: 下游只订阅一处, 不必知道有几个传输。
 import { instanceKey } from "../shared/account-ns.js";
 import { isBoundId } from "../shared/room-kind.js";
-import type { Addr, Card, CardAction, HumanLine, InboundSink, OutMsg, SendResult, Transport, TransportId, TransportStatus } from "../shared/transport.js";
+import type { Addr, Card, CardAction, HumanLine, InboundSink, OutMsg, ReplyHandle, SendResult, Transport, TransportId, TransportStatus } from "../shared/transport.js";
 
 /** 一次出站的上下文: 中间件据此决定要不要动手。 */
 export interface OutCtx { room: string; addr: Addr; transport: TransportId; what: "text" | "card" }
@@ -47,6 +47,9 @@ export interface TransportRegistry {
   /** 在容器 room (话题群 / 频道的虚地址) 里开新话题: 与 send 同一套出站中间件, 拿回新话题的根消息 id。传输没有 createThread / room 不是群地址 = ok:false。 */
   createThread(room: string, m: OutMsg): Promise<SendResult & { root?: string }>;
   sendCard(room: string, c: Card, asker?: string): Promise<SendResult>;
+  /** 用答复盖掉 room 里的占位卡 (句柄来自 placeholder.open): 与 send 同一套出站中间件 (footer / 分页 / 空消息 gate), 第一页盖在卡上, 余页照常往后发。
+   *  没盖成 (被 gate 丢了 / 传输拒 / 没占位能力) = false, 不抛; 卡怎么善后归调用方。 */
+  coverPlaceholder(room: string, h: ReplyHandle, m: OutMsg): Promise<boolean>;
   /** 启动全部传输, 入站汇进 sink; 单个传输起不来只记成 lifecycle fatal, 不拖垮别的。 */
   start(sink: InboundSink, sel?: StartSel): Promise<void>;
   /** 各传输并行停, 每个最多等 timeoutMs (缺省 1500): 某个传输的断连卡住 (Slack disconnect 等) 不拖住关机。 */
@@ -154,6 +157,23 @@ export const createTransportRegistry = (): TransportRegistry => {
     return r;
   };
 
+  const coverPlaceholder = async (room: string, h: ReplyHandle, m: OutMsg): Promise<boolean> => {
+    const t = byId(h.transport, h.account);
+    const addr = of(room)?.addrOf(room);
+    if (!t?.placeholder || !addr) return false;
+    const ctx: OutCtx = { room, addr, transport: t.id, what: "text" };
+    const pre = await runBefore(ctx, m);
+    if ("dropped" in pre) return false;
+    const [head, ...rest] = pre.msgs;
+    if (!head || !(await t.placeholder.cover(h, head.md))) return false;
+    for (const one of rest) {
+      const r = await t.send(addr, one);
+      if (!r.ok) { await runAfter(ctx, r); return true; } // 首页已盖上, 余页失败不回头撤卡
+    }
+    await runAfter(ctx, { ok: true });
+    return true;
+  };
+
   const merged = (sink: InboundSink): InboundSink => ({
     message: (l: HumanLine) => sink.message(l),
     action: (a: CardAction) => sink.action(a),
@@ -177,6 +197,7 @@ export const createTransportRegistry = (): TransportRegistry => {
     send,
     createThread,
     sendCard,
+    coverPlaceholder,
     start: async (sink, sel = {}) => {
       const picked = transports.filter((t) => (!sel.only || selects(t, sel.only)) && !(sel.except && selects(t, sel.except)));
       await Promise.all(picked.map(async (t) => {
