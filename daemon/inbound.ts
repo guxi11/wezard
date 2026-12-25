@@ -1,4 +1,8 @@
 // Inbound text router. Hands the message off to the mirror bridge.
+import { DEFAULT_ACCOUNT, isNamespaced } from "../shared/account-ns.js";
+import { chatOwner, nativeGroupOf } from "../shared/chat-owner.js";
+import { allowFromOf } from "../shared/instance-policy.js";
+import { transportNameOf } from "../shared/room-class.js";
 import { parseForeignThreadId } from "../shared/topic-room.js";
 import type { WSClient, WsFrame, TextMessage, ImageMessage, MixedMessage, FileMessage, VideoMessage, VoiceMessage, BaseMessage, QuoteContent } from "@wecom/aibot-node-sdk";
 import { attachmentLine, inboxName, saveToInbox, sniffExt } from "./media.js";
@@ -46,7 +50,6 @@ const QUOTE_TAIL_TURNS = 12;
 // session-map key, mirror target, defaultChat. NOT used for auth.
 // 带命名空间的 chatid (飞书 / Slack: `feishu:chat:oc_x`、`feishu:user:ou_x`) 本身就是 room id / principal, 原样用;
 // 企微 / 微信的 chatid 不带冒号, 照旧按 chattype 拼 `chat:` / `user:`。
-const isNamespaced = (id: string | undefined): id is string => !!id && /^(feishu|slack):/.test(id);
 const chatPrincipal = (msg: BaseMessage): string =>
   isNamespaced(msg.chatid) ? msg.chatid
   : msg.chattype === "group" && msg.chatid ? `chat:${msg.chatid}` : `user:${msg.from.userid}`;
@@ -619,6 +622,9 @@ const downloadToInbox = async (
 export interface InboundOpts {
   /** 传输 registry: 非企微的人话 (微信 / 飞书 / Slack) 的回话、附件下载经它找回那条传输。缺省 = 只有企微 (旧测试 / 接线前)。 */
   transports?: Pick<TransportRegistry, "byId" | "send">;
+  /** 同群归属 (契约 §4): 原生群键 (`feishu:chat:C`, 账号段去掉) → 账本里最早建立该群 room 的账号 (默认账号 = "default"); 没有 = undefined。
+   *  缺省 = 不设闸 (老接线 / 单账号测试)。 */
+  chatOwnerOf?: (nativeKey: string) => string | undefined;
   /** 引导在途状态 (onboarding.json)。daemon 传一份共享实例 —— 否则 /onboarding/bind 那边
    *  finish 的是一份自己现读的盘, 与这里的在途表各算各的。缺省 = 自己读。 */
   onboarding?: OnboardingStore;
@@ -673,7 +679,7 @@ export const installInboundRouter = (
       const line = currentLine.getStore();
       if (!line || line.transport === "wecom") return undefined;
       const ref = line.files.find((f) => f.ref === url);
-      const t = opts.transports?.byId(line.transport);
+      const t = opts.transports?.byId(line.transport, line.account);
       if (!ref || !t) return Promise.resolve(undefined);
       return t.download(ref).then((r) => {
         if (!r.ok) { log.warn({ transport: line.transport, kind: ref.kind, reason: r.reason }, "inbound: 附件下载失败"); return undefined; }
@@ -771,7 +777,7 @@ export const installInboundRouter = (
     if (!line || line.transport === "wecom") { await client.replyStream(frame, msg.msgid, text, finish); return; }
     if (finish) { await opts.transports?.send(chatPrincipal(msg), { md: text }); return; }
     // 非 finish = 进度帧: 只有「open 不落消息」的传输 (caps.placeholder.silent) 才亮; 会落真消息的 (飞书卡 / Slack ⏳) 没人收口, 不开。
-    await openSilentPlaceholder(opts.transports?.byId(line.transport), line.handle);
+    await openSilentPlaceholder(opts.transports?.byId(line.transport, line.account), line.handle);
   };
   /** 非企微人话的认领回执出口 (企微 = undefined: 照旧 client.sendMessage)。 */
   const foreignVia = (frame: WsFrame<BaseMessage>, msg: BaseMessage): ((md: string) => Promise<unknown>) | undefined => {
@@ -789,12 +795,17 @@ export const installInboundRouter = (
   const replySystem = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, text: string): Promise<void> => {
     try { await say(frame, msg, text, true); } catch { /* ignore */ }
   };
+  /** 准入名单: 全局 wrc.allowFrom ∪ 正在处理的这条人话所属实例的 allowFrom (企微 / 微信 / 没有人话上下文 = 只有全局)。 */
+  const allowNow = (): string[] => {
+    const line = currentLine.getStore();
+    return line && line.transport !== "wecom" ? allowFromOf(cfg, line.transport, line.account) : [...cfg.wrc.allowFrom];
+  };
   // Common gating: claim bootstrap + allowFrom check. Returns true if the
   // caller should stop (claim consumed or message rejected).
   const gate = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, text: string, who: string, asked = ""): Promise<{ stop: boolean }> => {
     const auths = authPrincipals(msg);
-    // 每条现算: 全局名单是热配置 (认领 / config_set 会改它)。
-    let allow = [...cfg.wrc.allowFrom];
+    // 每条现算: 全局名单是热配置 (认领 / config_set 会改它); 外传输再并上这条人话所属实例的 allowFrom。
+    let allow = allowNow();
     // Bootstrap / allowFrom operations are chat-scoped, not session-scoped;
     // use the chat principal, not the routed wizard — a first-time user typing
     // `.foo hello` still promotes them as `user:xxx` (not `user:xxx#foo`).
@@ -880,7 +891,7 @@ export const installInboundRouter = (
       }
       await ackAutoClaim(client, basePrincipal, log, foreignVia(frame, msg));
       // 认领写的是活的内存 cfg —— 下面的准入不能看认领前的旧快照, 否则首条消息会被判未授权吞掉。
-      allow = [...cfg.wrc.allowFrom];
+      allow = allowNow();
       // fall through to dispatch
     }
     if (!isAllowed(allow, auths) && !isMirrorTarget(bridge, who)) {
@@ -1283,7 +1294,7 @@ export const installInboundRouter = (
       return false;
     }
     // 与 gate 同一把 allowFrom 尺子: 陌生人交给老路 (gate 回未授权), 引导不搭理。
-    const allow = cfg.wrc.allowFrom;
+    const allow = allowNow();
     if (!isAllowed(allow, authPrincipals(msg))) return false;
     const text = raw.trim();
     // 引导期每条消息落一行: 「人说了但没反应」时要先分清是没进 daemon 还是判定没走通 —— 这条
@@ -1509,6 +1520,23 @@ export const installInboundRouter = (
     text: onText as never, image: onImage as never, mixed: onMixed as never, file: onFile as never, video: onVideo as never, voice: onVoice as never,
   };
   if (!opts.viaSink) for (const [t, h] of Object.entries(byType)) client.on(`message.${t}` as never, h as never);
+  /** 同一个原生群被两个 bot 加入: 主人 (账本里最早建立该群 room 的账号) 之外的账号收到的人话丢弃 (不落账、不唤醒),
+   *  并在它那边的该群里提示一次 (进程内去重)。没有主人 = 这个账号即将建出第一个 room, 放行。 */
+  const toldNotOwner = new Set<string>();
+  const ownsChat = (line: HumanLine, room: string): boolean => {
+    const native = nativeGroupOf(room);
+    const owner = native ? opts.chatOwnerOf?.(native) : undefined;
+    const mine = line.account ?? DEFAULT_ACCOUNT;
+    if (!native || !owner || owner === mine) return true;
+    log.info({ msgid: line.msgId, room, owner, account: mine }, "inbound: 本群已由另一个 bot 接待, 人话丢弃");
+    const told = `${mine}|${native}`;
+    if (!toldNotOwner.has(told)) {
+      toldNotOwner.add(told);
+      void opts.transports?.send(room, { md: `[agentteam] 本群已由 bot ${transportNameOf(line.transport, owner)} 接待, 这个 bot 在本群不会回应。` })
+        .catch((e: unknown) => log.warn({ room, err: (e as Error).message }, "inbound: 同群归属提示发送失败"));
+    }
+    return false;
+  };
   return {
     message: (line) => {
       const run = (frame: WsFrame<BaseMessage> | undefined): void => {
@@ -1519,8 +1547,9 @@ export const installInboundRouter = (
       // 企微: 适配器给的 raw 就是原帧 (gate / 回执在 cut-bridge 之前仍要它)。别的传输: 翻成同形的帧, 同一套处理器照读 (见 transport/line-frame.ts)。
       if (line.transport === "wecom") { run(line.raw as WsFrame<BaseMessage> | undefined); return; }
       log.info({ msgid: line.msgId, transport: line.transport, chat: line.addr.kind === "thread" ? line.addr.container : line.addr.chat, from: line.sender.id, files: line.files.length, mentionsBot: line.mentionsBot }, "rx line");
-      const room = opts.transports?.byId(line.transport)?.roomOf(line.addr);
+      const room = opts.transports?.byId(line.transport, line.account)?.roomOf(line.addr);
       if (!room) { log.warn({ msgid: line.msgId, transport: line.transport }, "inbound: 传输没注册, 人话丢弃"); return; }
+      if (!ownsChat(line, room)) return;
       framesOfLine(line, room).forEach((f) => run(f as WsFrame<BaseMessage>));
     },
   };

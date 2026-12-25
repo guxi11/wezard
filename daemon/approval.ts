@@ -3,6 +3,7 @@ import type { WSClient } from "@wecom/aibot-node-sdk";
 import type { Logger } from "pino";
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { type Config } from "../shared/config.js";
+import { approverDestOf } from "../shared/instance-policy.js";
 import { createPending, getPending, getResolvedSnapshot, listPending, resolvePending, resolvePendingsByChat, failPending, stashResolved, markCardSent, isReloadError, type Decision } from "./pending.js";
 import {
   cacheGet,
@@ -89,10 +90,7 @@ const say = async (cards: CardPort, key: string, content: string): Promise<void>
 };
 
 // 绑了镜像的会话, 卡片发到它的聊天。没绑镜像的不属于任何聊天: 审批人, 再不行 defaultChat。
-const pickApprover = (cfg: Config): string | undefined => {
-  if (cfg.approval.approvers.length > 0) return cfg.approval.approvers[0];
-  return cfg.defaultChat || undefined;
-};
+const pickApprover = (cfg: Config): string | undefined => approverDestOf(cfg);
 
 // ── Card construction ──────────────────────────────────────────────────
 interface CardArgs {
