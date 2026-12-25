@@ -23,9 +23,11 @@ const load = (world, panel) => {
   const S = { panelBox: { w: panel.w, h: panel.h } };
   const store = { getItem: () => null, setItem: () => {} };
   const names = ["participants", "directPair", "graphModel", "reconcileGraph", "gStep", "gLayout", "roomHasRole", "nodeIdOf", "gFrameBox", "gBox", "frameTitle"];
-  const fn = new Function("W", "S", "D", "localStorage", "convsEl", "esc", "isRoleId",
+  // WZ 是 chat-render 注入的全局 (发言头原子 + 档位 emoji); 布局计算只要有个默认头像字符串, 不关心是哪个 emoji。
+  const WZ = { tierEmoji: () => "?" };
+  const fn = new Function("W", "S", "D", "localStorage", "convsEl", "esc", "isRoleId", "WZ",
     SRC.slice(a, b) + "\nreturn {" + names.map((n) => n + ":" + n).join(",") + "};");
-  return { ...fn(W, S, { role: "", roomId: "" }, store, { querySelector: () => null }, String, () => false), W, S };
+  return { ...fn(W, S, { role: "", roomId: "" }, store, { querySelector: () => null }, String, () => false, WZ), W, S };
 };
 
 /** 照 renderGraph 拼 model: 时间窗 2d (now = world.at), 两 wizard 的 dm 收成直连线 */
