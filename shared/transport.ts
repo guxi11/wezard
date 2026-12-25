@@ -76,8 +76,10 @@ export interface TransportCaps {
   maxTextBytes: number;
   /** silent = `open` 不落任何可见消息 (只是「正在输入」之类的指示, 之后任何一条答复自然收掉它), 调用方可以不持句柄放心 open;
    *  缺省 = open 会发出一条真消息 (飞书「处理中」卡 / Slack「⏳」消息 / 企微 stream), 必须由 cover / close 收口, 不持句柄就不许开。
+   *  hold = daemon 在人话入站时开这张占位并持句柄收口 (daemon/bubble-table.ts: 第一条 re 它的 reply cover, 到期 / 关账 / reload 后 close); 只有声明了的传输才开,
+   *  声明它 = 保证 cover / close 在真机上收得了口 (飞书卡)。Slack ⏳ 的 close 只是改字不撤回, 暂不声明。
    *  流式占位气泡; null = hub 不开占位 (此时 Transport.placeholder 必须不存在)。 */
-  placeholder: { windowMs: number; silent?: boolean } | null;
+  placeholder: { windowMs: number; silent?: boolean; hold?: boolean } | null;
   /** native 原生按钮卡 / menu 编号菜单降级 (人回数字) / none 不支持 (sendCard 退成纯文本)。 */
   cards: "native" | "menu" | "none";
   /** 点击后能改卡多久 (企微 5000); null = 不限或不支持改卡。 */

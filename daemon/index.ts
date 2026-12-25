@@ -75,6 +75,7 @@ import { bindCandidates, planBind, planUnbind } from "./room-bind.js";
 import { stewardRoute as resolveSteward } from "./steward.js";
 import { repairStewardInstances, unspawnedStewards } from "./steward-repair.js";
 import { createRoomWatchdog, parsePaneIds, watchedPaneOf } from "./room-watchdog.js";
+import { createBubbleTable, gcBubbles, isHandleBubble, type Bubble } from "./bubble-table.js";
 import { recordStatRows } from "./stats-log.js";
 import { owesSplitOf, readMem, sampledCandidatesOf, sampleOf } from "./stats-sampler.js";
 import { statEventsOfOps } from "../shared/stats-events.js";
@@ -406,6 +407,14 @@ const main = async (): Promise<void> => {
   const typingOn = (h?: ReplyHandle): void => {
     if (h && !isWecomHandle(h)) void openSilentPlaceholder(registry.byId(h.transport, h.account), h);
   };
+  /** 这条人话的占位该由 daemon 持句柄收口吗 (传输声明了 caps.placeholder.hold 且不是静默型)? 是 → 返回该传输的窗口 ms (卡的 expires = now + 它); 否 = undefined。
+   *  飞书「处理中」卡走这条 (bubble-table.ts 的句柄项); 企微走 frame 表, 微信走 typingOn, Slack 没声明 hold 仍不开。 */
+  const heldWindowOf = (h?: ReplyHandle): number | undefined => {
+    if (!h || isWecomHandle(h)) return undefined;
+    const t = registry.byId(h.transport, h.account);
+    const ph = t?.caps.placeholder;
+    return t?.placeholder && ph?.hold && !ph.silent ? ph.windowMs : undefined;
+  };
   registry.use(chatOutboundMiddleware({
     policy: (chatid) => responseFormatPolicy(cfg, { chatid }, (target) => chatUrlFor(cfg.daemon, target)),
     up: () => ws.client.isConnected,
@@ -424,6 +433,8 @@ const main = async (): Promise<void> => {
   let roomHub: RoomHub | undefined;
   let roomStateOf: ((id: string) => RoomState | undefined) | undefined;
   let rememberBubble: ((msgid: string, frame: unknown, expires: number) => void) | undefined;
+  /** 落行后给人话挂一张持句柄的占位卡 (room 块里回填; 见 heldWindowOf)。 */
+  let hangBubble: ((a: { msgid: string; room: string; row: string; handle: ReplyHandle; principal: string; expires: number }) => void) | undefined;
   let ensureRoom: ((room: string, routed: string) => string) | undefined;
   /** mirror 轮终回调 (bridge 创建早于 room 块, 这里先挂口)。 */
   let roomTurnEnd: (target: string) => void = () => undefined;
@@ -520,17 +531,21 @@ const main = async (): Promise<void> => {
     // 占位气泡: frame 记表 (reload 后也能收口), 先挂 loading; 第一条 re 它的 reply 覆盖 (§3a)。
     // 帖子 / 频道 room 不挂: 它们的答复只能落评论区 (send_reply), 覆盖路径被禁 —— 挂了就永远
     // 没人收口, 企微里留一条不消失的「…」(2026-12-05 人报)。
-    const placeholder = !topicSourceHook(a.src ?? a.channel ?? room) && isWecomHandle(a.handle);
-    if (placeholder) {
+    const wecomBubble = !topicSourceHook(a.src ?? a.channel ?? room) && isWecomHandle(a.handle);
+    // 飞书这类「卡」: 句柄由 bubble-table 持, 落行成功后才开 (没落进账本的话没人答, 不该挂一张永远转圈的卡)
+    const heldMs = wecomBubble ? undefined : heldWindowOf(a.handle);
+    const cardExpires = heldMs ? Date.now() + heldMs : expires;
+    const placeholder = wecomBubble || heldMs !== undefined;
+    if (wecomBubble) {
       rememberBubble?.(streamId, a.frame, expires);
       if (a.frame && streamId) void ws.client.replyStream(a.frame, streamId, withTagHeader(a.principal, "…"), false).catch(() => undefined);
-    } else typingOn(a.handle);
+    } else if (heldMs === undefined) typingOn(a.handle);
     // 引用了哪一行 → re: 人话关账只关被引用的那条 (对不上就不带 re, 关它在本 room 名下全部的账, 见 humanCloses)。
     // 帖子 room 的 quote 是整帖正文 (含全部历史评论), 不是被回复的那一条 —— quotedRowIds 对它直接返回 []。
     const st = roomStateOf?.(room);
     const re = st && a.quoted ? quotedRowIds(st, a.quoted, author) : [];
     const v = roomHub?.append(room, { author, kind: "say", text, origin: "inbound", ext: streamId,
-      ...(placeholder ? { bubble: { stream: streamId, expires } } : {}), ...(re.length ? { re } : {}),
+      ...(placeholder ? { bubble: { stream: streamId, expires: cardExpires } } : {}), ...(re.length ? { re } : {}),
       ...(a.images?.length ? { files: a.images.map((p) => ({ path: p, kind: kindOf(p), name: basename(p) })) } : {}),
       ...(to?.length ? { to } : {}), ...(a.mentionBot ? { mention: "bot" as const } : {}),
       ...(a.src ? { src: a.src } : {}), ...(a.post ? { post: a.post } : {}) });
@@ -544,6 +559,7 @@ const main = async (): Promise<void> => {
       else if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, refusal, true).catch(() => undefined);
       return;
     }
+    if (heldMs !== undefined && a.handle && !v.duplicate) hangBubble?.({ msgid: streamId, room, row: v.row.id, handle: a.handle, principal: a.principal, expires: cardExpires });
     if (fromChannel) noteNativeRow({ room, author: author.id, text: baseText, msgid: streamId });
     // 冷目标 (会话还没起): pump 贴不进没有绑定的 pane, 先起一个; pump 30s 重 kick 会接上。
     postNameTrigger?.(room);
@@ -1467,29 +1483,29 @@ const main = async (): Promise<void> => {
         log.info({ mod: "lead", target: rec.target, leadOf: rec.leadOf ?? [], boot }, "lead: 领的活都关账了, 摘 lead");
       }
     };
-    /** 占位气泡的 frame 表 (cutmap A-4): 企微 msgid → {frame, expires}。
-     *  人话行 append 时写 (B 节接 inbound), 第一条 re 它的 reply 用它把占位收口 ——
+    /** 占位气泡表 (cutmap A-4; 实现与收口时机见 bubble-table.ts): 企微 msgid → {frame, expires} 与飞书这类 → {handle, room, row, expires} 共用一张。
+     *  人话行 append 时写 (企微 B 节接 inbound, 飞书在落行后), 第一条 re 它的 reply 用它把占位收口 ——
      *  bridge 的 replyBubbles 只认自己 dispatch 过的 event id, room 的人话行不再走
-     *  dispatch, frame 只能由 daemon 自己记。TTL = bubble.expires, 落盘扛 reload。 */
-    interface BubbleFrame { frame: Record<string, unknown>; expires: number }
-    const bubbleFrames = loadJsonMap<BubbleFrame>(join(expandHome(cfg.daemon.stateDir), "bubble-frames.json"), (rows) => {
-      const now = Date.now();
-      return Object.fromEntries(Object.entries(rows).filter(([, v]) => !!v && typeof v === "object" && (v as BubbleFrame).expires > now));
-    }, { strict: true });
-    const rememberBubbleFrame = (msgid: string, frame: unknown, expires: number): void => {
-      if (!msgid?.trim() || !frame) return;
-      try { bubbleFrames.set(msgid, { frame: frame as Record<string, unknown>, expires }); } catch { /* 记录失败不挡消息 */ }
-    };
-    /** 覆盖一条占位气泡: 表里有 frame (未过期) 就直接收口; 再退化试 bridge 的
-     *  finishPlaceholder (legacy 路径注册过的); 都没有 → false, 调用方退回普通发送。 */
-    const coverBubble = async (msgid: string, md: string): Promise<boolean> => {
-      const hit = bubbleFrames.get(msgid);
-      if (hit && hit.expires > Date.now()) {
-        try { await ws.client.replyStream(hit.frame as Parameters<typeof ws.client.replyStream>[0], msgid, md, true); return true; }
-        catch (e) { log.warn({ mod: "room", msgid, err: errText(e) }, "room: 占位气泡覆盖失败, 退回普通发送"); }
-      }
-      return false;
-    };
+     *  dispatch, frame / 句柄只能由 daemon 自己记。TTL = bubble.expires, 落盘扛 reload。 */
+    const bubbleFrames = loadJsonMap<Bubble>(join(expandHome(cfg.daemon.stateDir), "bubble-frames.json"), (rows) => gcBubbles(rows, Date.now()), { strict: true });
+    const bubbleLog = log.child({ mod: "room" });
+    const bubbles = createBubbleTable({
+      store: bubbleFrames,
+      coverFrame: async (frame, msgid, md) => { await ws.client.replyStream(frame as Parameters<typeof ws.client.replyStream>[0], msgid, md, true); },
+      openCard: (h, md) => registry.byId(h.transport, h.account)?.placeholder?.open(h, md) ?? Promise.resolve(undefined),
+      // 与 sendChatText 同口径: 先挂 .name 链接, 页脚 / 分页 / 空消息 gate 由 registry 的出站中间件补
+      coverCard: (room, h, md) => registry.coverPlaceholder(room, h, { md: linkTags(room, md) }),
+      closeCard: async (h) => { await registry.byId(h.transport, h.account)?.placeholder?.close(h); },
+      rowOpen: (room, row) => {
+        try {
+          const s = roomState(room);
+          return s?.byId.has(row) ? [...s.duties.values()].some((d) => d.msg === row && !d.closed) : undefined;
+        } catch { return undefined; }
+      },
+      log: bubbleLog,
+    });
+    const rememberBubbleFrame = bubbles.rememberFrame;
+    const coverBubble = bubbles.cover;
     /** 频道帖里**已经开出去**的残留流 (3.0.11 及以前挂的「…」): 帖子原生 aibot 会话里的流气泡
      *  不会自己消失 —— 真机 2026-12-05: 3.0.11 挂的三个「…」在帖下挂了几十分钟, 人反复报。
      *  开机 (首次 WS 认证) 时把表里认得的频道流逐条 finish 掉再清表。必须走 installChannelTransport
@@ -1498,6 +1514,7 @@ const main = async (): Promise<void> => {
       const raw = rawReplyStream(ws.client);
       if (!raw) return;
       for (const [msgid, hit] of Object.entries(bubbleFrames.all())) {
+        if (isHandleBubble(hit)) continue;
         const from = (hit?.frame as { body?: { compat_info?: { source?: string } } })?.body?.compat_info?.source;
         if (from !== "channel") continue;
         void raw(hit.frame, msgid, " ", true)
@@ -1744,7 +1761,7 @@ const main = async (): Promise<void> => {
         const r = await m.interruptPane(target);
         if (!r.ok) roomLog.warn({ target, reason: r.reason }, "room: Esc 打断失败 (照常投递本条)");
       },
-      onClosed: () => settleLeads(),
+      onClosed: () => { settleLeads(); void bubbles.sweep(); },
       replyHintWindow: () => cfg.rooms?.replyHint?.window ?? 10,
       tailOf: (target, triggers) => humanWakeTail(wakeTailPorts(cfg, m), target, triggers),
       // 感知懒建 (2026-11-24): 人话需要感知而本 room 还没有 perceptron 时, append 先建再判 (见 ensurePerceptron)。
@@ -3166,7 +3183,8 @@ const main = async (): Promise<void> => {
       warn: (f, msg) => log.warn(f, msg),
     });
     // pump 的注入也算「最后一次事件」: 正在投递的 wizard 不进 stale 名单 (paste 端口的 touch 见 hub ports)。
-    const watchdogTimer = setInterval(() => void bg.track("room-watchdog", () => roomWatchdog.scan()), (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
+    // 占位卡到期 / reload 残留的清扫搭这一拍 (不另开定时器); 首拍在 boot 后一个周期, 那时飞书传输已连上, 撤回才送得出去
+    const watchdogTimer = setInterval(() => { void bg.track("room-watchdog", () => roomWatchdog.scan()); void bg.track("bubble-sweep", () => bubbles.sweep()); }, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     watchdogTimer.unref?.();
     // ── 冷 room 归档 (契约 §1a): 搭看门狗节拍, 每 scanMin 分钟至多一轮, 每轮 ≤ perScan 个, 逐个 await ──
     // 判定 (同步、只读内存 + stat) 很便宜; 读 / 压 / 写 gz 都是异步的, 一个 room 一个 room 来, 不堵事件循环。
@@ -3422,16 +3440,19 @@ const main = async (): Promise<void> => {
       // 占位气泡: 引导的 chat_reply 覆盖它 (coverBubble 认 ext + bubble.expires)。
       // 帖子 / 频道 room 的房间答复只能落评论区, 覆盖被禁 —— 不挂 (见 topicSourceHook)。
       const expires = at + 6 * 60_000;
-      const placeholder = !topicSourceHook(room) && isWecomHandle(a.handle);
-      if (placeholder) {
+      const wecomBubble = !topicSourceHook(room) && isWecomHandle(a.handle);
+      const heldMs = wecomBubble ? undefined : heldWindowOf(a.handle);
+      const cardExpires = heldMs ? at + heldMs : expires;
+      if (wecomBubble) {
         rememberBubbleFrame(a.streamId, a.frame, expires);
         if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, withTagHeader(a.guide, "…"), false).catch(() => undefined);
-      } else typingOn(a.handle);
+      } else if (heldMs === undefined) typingOn(a.handle);
       const v = hub.append(room, {
         author: { kind: "human", id: a.from }, kind: "say", text: a.text, origin: "inbound",
-        ext: a.streamId, ...(placeholder ? { bubble: { stream: a.streamId, expires } } : {}),
+        ext: a.streamId, ...(wecomBubble || heldMs !== undefined ? { bubble: { stream: a.streamId, expires: cardExpires } } : {}),
       });
       if (!v.ok) return { ok: false, reason: v.reason };
+      if (heldMs !== undefined && a.handle && !v.duplicate) hangBubble?.({ msgid: a.streamId, room, row: v.row.id, handle: a.handle, principal: a.guide, expires: cardExpires });
       roomLog.info({ room, guide: a.guide, msgId: v.row.id }, "onboarding: 人话进了引导 room");
       return { ok: true };
     };
@@ -3590,6 +3611,7 @@ const main = async (): Promise<void> => {
     roomHub = hub;
     roomStateOf = roomState;
     rememberBubble = rememberBubbleFrame;
+    hangBubble = (a) => bubbles.hang(a.msgid, a.room, a.row, a.handle, withTagHeader(a.principal, "⏳ 处理中…"), a.expires);
     ensureRoom = ensureBoundRoom;
 
     // 类 / 实例 (人 2026-11-18): 管家身份 → 一条类 + 一串有序号的实例 (名字 <类名>-N)。
