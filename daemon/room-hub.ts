@@ -24,7 +24,7 @@ import type { DeliveryBatch, ShortIdLog } from "./short-id-log.js";
 import type { DeliveryEvent } from "./delivery-log.js";
 import { sleep } from "../shared/std.js";
 import { STATUS_GUIDE } from "../shared/room-overdue.js";
-import { parseTopicRoomId } from "../shared/topic-room.js";
+import { parseThreadRoomId } from "../shared/topic-room.js";
 
 /** gone = 目标没有任何会话绑定 (stop_wizard end / /kill 丢掉了它): 重试也贴不进去, 要有人重生或改派。
  *  唯一例外是先过 coldStart (帖子 / 频道 room 只落记录的实例, 第一次唤醒时由它起会话)。
@@ -319,7 +319,7 @@ export const createRoomHub = (p: HubPorts) => {
       // 退回全 id (反查、寻址、账本一律仍用全 id, 这里只是渲染)。
       const ref = p.store.hashAmbiguous(h8) ? "(" + room + ")" : "#" + h8 + " " + roomMark(room, s.kind);
       // 频道帖子 room: 头上补 topic=<频道 id> —— read_channel 翻频道历史要它 (频道没有 room, id 里才有)。
-      const topicTag = parseTopicRoomId(room) ? " · topic=" + parseTopicRoomId(room)!.channel : "";
+      const topicTag = parseThreadRoomId(room) ? " · topic=" + parseThreadRoomId(room)!.channel : "";
       const head = "【" + label + "】" + ref + topicTag + (again?.has(room) ? " · 上次投递不确定, 下面可能有你已读过的" : "") + (u.more ? " · 更早还有 " + u.more + " 条没列, 用 room_read 翻" : "");
       const lines = u.rows.map((r) => renderMsgLine(r, names, triggers.some((t) => t.id === r.id) ? 100_000 : 500, h8));
       noteShown(room, u.rows);

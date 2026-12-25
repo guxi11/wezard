@@ -375,7 +375,7 @@ export const createWezardServer = (): McpServer => {
     {
       title: "Say something in a room",
       description:
-        "在一个 room 里说一句 (不开 duty、不关账)。绑定 room 里这一行就真的进企微; dm / adhoc 只在 rolepage。派活 ack / 中间进展 / 只是想让别人看见一句话, 都用它。`to` 只指出对谁说, 不唤醒、不开 duty —— 要对方交代就用 chat_ask。room 给 `chat:<topic_id>` (已知频道 id; 频道本身没有 room) = 在该频道发新帖: 帖子发出后开 `topic:<频道>/<post_id>` room (你入座), 这句话记在新 room 里, 回包带 `room` / `post`; 发帖失败 → 报错、不落行; 发出了但拿不到 post_id → 回包 ok 带 `warning`、没有新 room。除此之外, 帖子 room 里说话一律评论回根帖。",
+        "在一个 room 里说一句 (不开 duty、不关账)。绑定 room 里这一行就真的进企微; dm / adhoc 只在 rolepage。派活 ack / 中间进展 / 只是想让别人看见一句话, 都用它。`to` 只指出对谁说, 不唤醒、不开 duty —— 要对方交代就用 chat_ask。room 给 `chat:<topic_id>` (已知频道 id; 频道本身没有 room) = 在该频道发新帖: 帖子发出后开 `topic:<频道>/<post_id>` room (你入座); 飞书话题群同理 —— room 给话题群的 id `feishu:chat:<chat_id>` = 在群里开新话题, 开 `feishu:thread:<chat_id>/<根消息 id>` room, 这句话记在新 room 里, 回包带 `room` / `post`; 发帖失败 → 报错、不落行; 发出了但拿不到 post_id → 回包 ok 带 `warning`、没有新 room。除此之外, 帖子 room 里说话一律评论回根帖。",
       inputSchema: currentAddressSchema({
         room: z.string().optional().describe(ROOM_DOC),
         text: z.string().describe("要说的话 (markdown)"),
@@ -724,7 +724,7 @@ export const createWezardServer = (): McpServer => {
       description:
         "翻一个**频道**（企微 topic，不是群聊）的聊天历史，或者按关键词搜。频道帖子 room 的唤醒头上有 `topic=<id>` —— 注入的上下文（当前线程 + 最近若干条 + 搜索命中）不够时用它自己往前翻。先读本地缓存（daemon 为每个频道存了一份，含 reload / 断线期回填的消息）；给了 `query` 且本地不够时才走官方搜索（`aibot_topic_search` 两步：先出 jobid 再取摘要，正文再按 post_id 取回）。返回一行一条：`[HH:MM] 作者: 正文`，作者是 userid 或 `bot:<aibotid 前十位>`。这是**频道**视角；群聊 / 私聊 / dm 的账本用 room_read，单个 wizard 的会话用 peek_peer。只读，随便查。",
       inputSchema: {
-        topic: z.string().describe("频道 id：`chat:<topic_id>` 或裸 topic_id —— 频道消息上下文头的 `topic=` 就是它。"),
+        topic: z.string().describe("频道 id：`chat:<topic_id>` 或裸 topic_id —— 频道消息上下文头的 `topic=` 就是它。飞书话题群: 容器 id `feishu:chat:<chat_id>` (整个群的历史) 或话题 room id `feishu:thread:<chat_id>/<根消息 id>` (只这一个话题)。"),
         query: z.string().optional().describe("按关键词搜历史（先本地 grep，不够再走官方搜索）。不给 = 按时间翻最新若干条。"),
         limit: z.number().optional().describe("最多回多少条（1-100，默认 20）。"),
         since: z.string().optional().describe("从什么时候起：`2h` / `30m` / `3d`、`14:30`、`09-30 14:30` 或 ISO 时间。"),

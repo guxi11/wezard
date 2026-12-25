@@ -38,10 +38,10 @@ import { newStewardSpec } from "./steward-model.js";
 import { inboundLine, installInboundRouter, type GuideInbound, type InboundOpts } from "./inbound.js";
 import { installChannelTransport, installChannelEvents, rawReplyStream, readChannel, isTopicChat, channelOutboundOf, sendTopicPost, sendTopicPostRaw, sendTopicReply, sendTopicReplyOrPost, dedupNativeChannelFrame, noteNativeRow, takeNativeRowForFallback, noteChannelFallbackRow, type ChannelHuman, type TopicMedia } from "./channel.js";
 import { channelNewPost, createSelfPostLog, newPostSeatOps, newPostTopicOfRef } from "./channel-newpost.js";
-import { channelNameOf, channelNameOfBase, channelOf, channelRefOf, knownChannels, learnChannel, markChannelPostGhost, postRefOf, postsOfChannel, topicRoomOf, topicRoomsOf } from "./channel-posts.js";
+import { channelNameOf, channelNameOfBase, channelOf, channelRefOf, knownChannels, learnChannel, markChannelPostGhost, postRefOf, postsOfChannel, threadRefOf, topicRoomOf, topicRoomsOf } from "./channel-posts.js";
 import { POST_NAME_SYS, postNameDue, postNameTriggerText } from "./channel-post-name.js";
 import { healGhostRoom } from "./ghost-room.js";
-import { isTopicRoomId, parseTopicRoomId, parseTopicRoomIdWith, topicRoomLabel } from "../shared/topic-room.js";
+import { channelBaseOf, foreignThreadRoomId, isForeignId, isTopicRoomId, parseThreadRoomId, parseTopicRoomId, parseTopicRoomIdWith, topicOfChannelBase, topicRoomLabel } from "../shared/topic-room.js";
 import { channelKeyOf, channelMonitorLeaveOps, channelMonitorWanted, channelGuideJoinOps, hostJoinOps, planChannelGuideTurn, topicRoomBirthOps, type ChannelGuideTurn } from "./channel-onboarding.js";
 import { rebindChannel } from "./channel-rebind.js";
 import { loadMirrorStore } from "./mirror-store.js";
@@ -295,7 +295,7 @@ const main = async (): Promise<void> => {
       return { identity: cls?.id ?? bound, name: cls?.name ?? bound };
     }
     // ② 接待口径的有效身份 (chatPolicy 老绑定 / 频道键的默认会话) —— 与实际接待同一判据, 框上不再写「未绑」而 room 里明明有人接待。
-    const eff = stewardIdentityOf(cfg, store, "chat:" + topic);
+    const eff = stewardIdentityOf(cfg, store, channelBaseOf(topic));
     if (eff) return named(eff, store?.all().find((w) => identityOfRec(w) === eff)?.name ?? eff);
     // ③ 表空、接待也没有: 看各 room 现任 host 的类 (只在这里推断 —— 表一写上就以表为准, 不会随 host 换人闪烁); 取最多的那个。
     const tally = new Map<string, { identity: string; name: string; n: number }>();
@@ -1229,6 +1229,19 @@ const main = async (): Promise<void> => {
         json(res, 400, { ok: false, reason: "时间认不出 —— 写 `2h` / `30m` / `3d` (多久以前)、`14:30` (今天)、`09-30 14:30` 或 ISO 时间" });
         return;
       }
+      // 飞书 / Slack 话题群: 容器 id (整个群) 或话题 room id (只这个话题, 飞书走 container_id_type=thread) 交给对应传输读历史。
+      if (isForeignId(topic)) {
+        const t = registry.of(topic);
+        if (!t?.history) { json(res, 400, { ok: false, reason: "这个传输读不了历史: " + topic }); return; }
+        const text = await t.history(topic, {
+          ...(raw.query ? { query: String(raw.query) } : {}),
+          ...(raw.limit !== undefined ? { limit: Number(raw.limit) } : {}),
+          ...(since !== undefined ? { since } : {}),
+          ...(until !== undefined ? { until } : {}),
+        });
+        json(res, 200, { ok: true, text });
+        return;
+      }
       const r = await readChannel({ client: ws.client, cfg, log }, {
         topic,
         ...(raw.query ? { query: String(raw.query) } : {}),
@@ -1522,7 +1535,7 @@ const main = async (): Promise<void> => {
       }
       if (room.startsWith("adhoc:")) return memberLabel([...(s?.members.values() ?? [])].map((x) => roomNameOf(x.who))) || room;
       // topic room: 「频道名 · 帖 xxxxxx」(频道名沿用 chat-name 键 chat:<topic_id>; 没起名用 id 前 8 位)。
-      const tr = parseTopicRoomId(room);
+      const tr = parseThreadRoomId(room);
       if (tr) return topicRoomLabel(tr, channelNameOf(cfg, tr.channel));
       return chatNameOf(cfg, room) || room;
     };
@@ -1555,6 +1568,7 @@ const main = async (): Promise<void> => {
           // 发新帖并带引用标注 (人 2026-11-24 拍板) —— 不再把答案发去私聊。
           replyToSource: async (r, said, md) => {
             const base = said.src ?? "";
+            if (isForeignId(base)) return false; // 飞书 / Slack 话题: 企微频道 API 够不着, 走普通回落
             const ref = channelRefOf(cfg, base);
             const topicId = ref ? ref.channel : isChannelRoom(base) ? base.slice("chat:".length) : "";
             if (!topicId) return false;
@@ -2009,9 +2023,15 @@ const main = async (): Promise<void> => {
       // 频道 id 是「开新帖」的虚地址 (频道自己没有 room; 旧频道 room 只读存档): 先发帖, 再开 topic room 记这句。
       // 全 id `chat:<T>` 与 #hash8 / 聊天名指到存档频道 room 同一口径 (后者经 roomResolve 还原成 id)。
       const channelOfRef = (base: string): string => channelOf(cfg, base);
-      const newPostTopic = newPostTopicOfRef(b.room, (ref) => roomResolve(ref).room, channelOfRef);
+      // 飞书 / Slack 的话题群 (容器): 与企微频道同一概念, 只是「这是不是容器」要问传输 (已绑管家 / 已认出的走 channelOf, 其余 isContainer)。
+      const foreignContainer = async (ref: string | undefined): Promise<string | undefined> => {
+        const raw = (ref ?? "").trim();
+        return isForeignId(raw) && (await registry.of(raw)?.isContainer?.(raw).catch(() => false)) ? raw : undefined;
+      };
+      const newPostTopic = newPostTopicOfRef(b.room, (ref) => roomResolve(ref).room, channelOfRef) ?? await foreignContainer(b.room);
       if (newPostTopic) {
-        const archive = "chat:" + newPostTopic;
+        const archive = channelBaseOf(newPostTopic);
+        const foreign = isForeignId(newPostTopic);
         if (refuseReception(res, "POST /room/say", self, { rooms: [archive] })) return;
         // 硬门由 channelNewPost 在 send_post **之前**判 (先发后判 = 外发收不回): monitor / 引导化身一律拒;
         // 其余须是频道 host 类实例或存档 room 成员。
@@ -2022,10 +2042,18 @@ const main = async (): Promise<void> => {
             monitor: rec?.kind === "monitor",
             guide: isGuideManifestation(rec),
             hostClass: !!rec && !!hostIdentity && identityOfRec(rec) === hostIdentity,
-            archiveMember: !!roomState(archive)?.members.has(whoKey(me)),
+            // 飞书容器没有存档 room: 坐在它任一话题 room 里的 wizard 就是这个容器的成员。
+            archiveMember: !!roomState(archive)?.members.has(whoKey(me))
+              || (foreign && roomStore.ids().some((r) => channelOf(cfg, r) === newPostTopic && !!roomState(r)?.members.has(whoKey(me)))),
           },
-          send: () => sendTopicPostRaw(ws.client, log.child({ mod: "channel" }), newPostTopic,
-            linkTags(archive, withBubbleFooter(headed(ownHead(self), text, "\n\n"), self))),
+          ...(foreign ? { roomOf: foreignThreadRoomId } : {}),
+          send: foreign
+            ? async () => {
+              const r = await registry.createThread(archive, { md: linkTags(archive, withBubbleFooter(headed(ownHead(self), text, "\n\n"), self)) });
+              return { ok: r.ok, body: r.root ? { post_id: r.root } : {}, ...(r.ok ? {} : { errmsg: r.reason ?? "send failed" }) };
+            }
+            : () => sendTopicPostRaw(ws.client, log.child({ mod: "channel" }), newPostTopic,
+              linkTags(archive, withBubbleFooter(headed(ownHead(self), text, "\n\n"), self))),
           remember: (post) => selfPosts.add(post),
           ensureRoom: (room) => {
             // founder = 频道 host 身份在**本 room**的实例 (与人话诞生的帖子 room 同口径); 频道没绑才退成调用方。
@@ -2992,7 +3020,7 @@ const main = async (): Promise<void> => {
         return { room: bound, target, ...(bound !== base ? { src: base } : {}), ...(ref?.post ? { post: ref.post } : {}) };
       }
       if (!ref?.post) return undefined;
-      const key = "chat:" + ref.channel;
+      const key = channelBaseOf(ref.channel);
       if (!channelMonitorWanted(cfg, wizardStore(), key)) return undefined; // 引导期: 人话归引导
       const room = landing();
       if (!room) return undefined;
@@ -3432,7 +3460,7 @@ const main = async (): Promise<void> => {
     /** 引导所在的 room 们 (引导化身是成员的): 群 = [群 room]; 频道键 = 该频道每个 topic room 里引导在座的
      *  (一个频道一条引导可同时住几个 topic room), 加上旧版留下的存档频道 room (若引导还坐在里面)。 */
     const guideRoomsOf = (base: string, guide: Who): string[] => {
-      const topic = base === "chat:" + channelOf(cfg, base) ? channelOf(cfg, base) : "";
+      const topic = base === channelBaseOf(channelOf(cfg, base)) ? channelOf(cfg, base) : "";
       const cands = topic ? [base, ...topicRoomsOf(cfg, topic, roomStore.ids())] : [base];
       return cands.filter((r) => roomState(r)?.members.has(whoKey(guide)));
     };
@@ -3471,7 +3499,7 @@ const main = async (): Promise<void> => {
       const guideTarget = guideOf(wizards, base);
       const guide = guideTarget ? roomSelfOf(guideTarget) : undefined;
       if (!guide) return false;
-      const channelBase = !!channelOf(cfg, base) && base === "chat:" + channelOf(cfg, base);
+      const channelBase = !!channelOf(cfg, base) && base === channelBaseOf(channelOf(cfg, base));
       // roomMirror 给 daemon 的行补 "[agentteam] " 前缀, 完成确认自己已经带了一个。
       const text = renderOnboardingDone(bound).replace(/^\[(?:agentteam|wezard)\]\s*/, "");
       let handed = false;
@@ -3504,7 +3532,7 @@ const main = async (): Promise<void> => {
       const topicId = channelOf(cfg, base);
       if (!topicId) return;
       const rooms = topicRoomsOf(cfg, topicId, roomStore.ids());
-      for (const room of rooms) seatChannelRoom(room, "chat:" + topicId);
+      for (const room of rooms) seatChannelRoom(room, channelBaseOf(topicId));
       roomLog.info({ room: base, topicId, rooms: rooms.length }, "onboarding: 频道交出管家 (每个 topic room 一个实例)");
     };
     /** 引导收尸 (绑定后): 工具调用已经回成功, 等它这一轮结束 (或 60s 上限) 再 kill + drop ——
@@ -3575,7 +3603,7 @@ const main = async (): Promise<void> => {
     // **直绑**: 频道表按裸 topic 只对频道 room 自己, chatPolicy 看自己那一条 —— 只用来找
     // 「该 room 自己该是哪个类」, 帖子 room 按它所属频道查 (channelClassOf)。
     const boundClassOf = (room: string): string => {
-      const bare = room.startsWith("chat:") ? room.slice("chat:".length) : "";
+      const bare = topicOfChannelBase(room);
       const name = (bare ? (cfg.wrc.channel.steward ?? {})[bare] : "") || appointedSteward(cfg, room);
       return name ? (wizards.classes?.byName(name)?.id ?? "") : "";
     };
@@ -3604,10 +3632,10 @@ const main = async (): Promise<void> => {
       // 已绑定频道的 topic room 一个 host 都没有 (绑完就崩 / 老数据): 补本 room 的实例。存档频道
       // room (chat:<topic_id>, 不再收入站) 不补座。
       for (const room of roomStore.ids()) {
-        const ref = postRefOf(cfg, room);
+        const ref = threadRefOf(cfg, room);
         if (!ref?.post || !(cfg.wrc.channel.steward ?? {})[ref.channel]) continue;
         const s = roomState(room);
-        if (s && !roomHost(s)) seatChannelRoom(room, "chat:" + ref.channel);
+        if (s && !roomHost(s)) seatChannelRoom(room, channelBaseOf(ref.channel));
       }
     } catch (e) { classLog.warn({ err: errText(e) }, "steward instance repair failed (不影响启动)"); }
     // v3 §3: 全局管家身份落位 —— home (defaultChat) 的默认会话就是它的锚点化身。
@@ -3926,7 +3954,7 @@ const main = async (): Promise<void> => {
         }),
         names: nameTable(wizards.all()),
         // 已知频道 (没有 room 的绑定频道也要有一个框): 种子, /api/world 再并上 rooms 里归并出的。
-        channels: knownChannels(cfg).map((id) => ({ id, name: channelNameOf(cfg, id) || "chat:" + id, ...((h) => (h ? { host: h } : {}))(hostOfChannel(id)) })),
+        channels: knownChannels(cfg).map((id) => ({ id, name: channelNameOf(cfg, id) || channelBaseOf(id), ...((h) => (h ? { host: h } : {}))(hostOfChannel(id)) })),
         classes: classes.all().map((c) => ({ id: c.id, name: c.name, role: c.role, workspace: c.workspace })),
         overdueMin: { remind: cfg.rooms?.overdue?.remindMin ?? 60, group: cfg.rooms?.overdue?.groupMin ?? 120 },
       };

@@ -39,6 +39,8 @@ export interface TransportRegistry {
   /** room 里的入站行该落哪个 room: 适配器遗留钩子 > roomOf(addr)。 */
   roomOfLine(l: HumanLine): string | undefined;
   send(room: string, m: OutMsg): Promise<SendResult>;
+  /** 在容器 room (话题群 / 频道的虚地址) 里开新话题: 与 send 同一套出站中间件, 拿回新话题的根消息 id。传输没有 createThread / room 不是群地址 = ok:false。 */
+  createThread(room: string, m: OutMsg): Promise<SendResult & { root?: string }>;
   sendCard(room: string, c: Card, asker?: string): Promise<SendResult>;
   /** 启动全部传输, 入站汇进 sink; 单个传输起不来只记成 lifecycle fatal, 不拖垮别的。 */
   start(sink: InboundSink, sel?: StartSel): Promise<void>;
@@ -65,11 +67,8 @@ export const createTransportRegistry = (): TransportRegistry => {
     }
   };
 
-  const send = async (room: string, m: OutMsg): Promise<SendResult> => {
-    const t = of(room);
-    const addr = t?.addrOf(room);
-    if (!t || !addr) return noTransport(room);
-    const ctx: OutCtx = { room, addr, transport: t.id, what: "text" };
+  /** before 中间件依序过一遍: 拆成要发的几条, 或被某个中间件丢弃 (已记账)。 */
+  const runBefore = async (ctx: OutCtx, m: OutMsg): Promise<{ msgs: readonly OutMsg[] } | { dropped: SendResult }> => {
     let cur: readonly OutMsg[] = [m];
     for (const mw of middleware) {
       if (!mw.before) continue;
@@ -79,12 +78,45 @@ export const createTransportRegistry = (): TransportRegistry => {
         if (isDrop(v)) {
           const r: SendResult = { ok: true, reason: `dropped by ${mw.name}: ${v.drop}` };
           await runAfter(ctx, r);
-          return r;
+          return { dropped: r };
         }
         next.push(...asList(v));
       }
       cur = next;
     }
+    return { msgs: cur };
+  };
+
+  const createThread = async (room: string, m: OutMsg): Promise<SendResult & { root?: string }> => {
+    const t = of(room);
+    const base = t?.addrOf(room);
+    if (!t || !base) return noTransport(room);
+    if (!t.createThread || base.kind !== "group") return { ok: false, reason: `${t.id} cannot open a thread in ${room}`, retryable: false };
+    // 新话题还没有根: 按话题口径过中间件 (署名尾部以 room 为 principal), 不记「群里最后一条」
+    const ctx: OutCtx = { room, addr: { kind: "thread", container: base.chat, root: "" }, transport: t.id, what: "text" };
+    const pre = await runBefore(ctx, m);
+    if ("dropped" in pre) return pre.dropped;
+    const [head, ...rest] = pre.msgs;
+    const made = await t.createThread(base.chat, head!);
+    if (!made.ok || !made.root) { await runAfter(ctx, made); return made; }
+    // 超长被拆成几页: 第一页开话题, 其余页回评进这个话题
+    const tail = { kind: "thread", container: base.chat, root: made.root } as const;
+    for (const one of rest) {
+      const r = await t.send(tail, one);
+      if (!r.ok) { await runAfter(ctx, r); return { ...r, root: made.root }; }
+    }
+    await runAfter(ctx, made);
+    return made;
+  };
+
+  const send = async (room: string, m: OutMsg): Promise<SendResult> => {
+    const t = of(room);
+    const addr = t?.addrOf(room);
+    if (!t || !addr) return noTransport(room);
+    const ctx: OutCtx = { room, addr, transport: t.id, what: "text" };
+    const pre = await runBefore(ctx, m);
+    if ("dropped" in pre) return pre.dropped;
+    const cur = pre.msgs;
     // 几条依次发; 第一条失败就停 (后面的发出去也是缺了头的残篇), 回那条的失败。
     const sent: SendResult[] = [];
     for (const one of cur) {
@@ -129,6 +161,7 @@ export const createTransportRegistry = (): TransportRegistry => {
       return t ? (t.inboundRoom?.(l) ?? t.roomOf(l.addr)) : undefined;
     },
     send,
+    createThread,
     sendCard,
     start: async (sink, sel = {}) => {
       const picked = transports.filter((t) => (!sel.only || sel.only.includes(t.id)) && !sel.except?.includes(t.id));

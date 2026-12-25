@@ -17,6 +17,7 @@ import {
 } from "./room.js";
 import { kindOfId, transportOfRoomId, type RoomKindV2 } from "./room-kind.js";
 import { stripSigil } from "./session-label.js";
+import { channelBaseOf } from "./topic-room.js";
 import { clipLine } from "./std.js";
 
 // ── 快照 ───────────────────────────────────────────────────────────────
@@ -130,7 +131,7 @@ export const buildRoomFact = (s: RoomState, n: RenderNames, channelOf?: ChannelO
     ...(chRef ? {
       ...(chRef.post ? { rootPost: chRef.post } : {}),
       ...(chRef.post && firstAskOf(s) ? { firstAsk: firstAskOf(s) } : {}),
-      channel: { id: chRef.channel, name: n.roomLabel("chat:" + chRef.channel), ...(chRef.host ? { host: chRef.host } : {}) },
+      channel: { id: chRef.channel, name: n.roomLabel(channelBaseOf(chRef.channel)), ...(chRef.host ? { host: chRef.host } : {}) },
     } : {}),
     notice: s.notice ?? "",
     bound: isBoundRoom(s.id),

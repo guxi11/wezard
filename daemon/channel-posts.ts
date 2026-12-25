@@ -16,7 +16,7 @@ import type { Config } from "../shared/config.js";
 import { loadJsonMap, type JsonMap } from "../shared/json-map-store.js";
 import { sleep } from "../shared/std.js";
 import { chatNameOf } from "./chat-name.js";
-import { parseTopicRoomId, topicRoomId } from "../shared/topic-room.js";
+import { channelBaseOf, parseForeignThreadId, parseTopicRoomId, topicOfChannelBase, topicRoomId } from "../shared/topic-room.js";
 
 export interface ChannelPostRef {
   channel: string;
@@ -49,15 +49,22 @@ const refOf = (v: ChannelPostRef | string | undefined): ChannelPostRef | undefin
 export const postRefOf = (cfg: Config, base: string): ChannelPostRef | undefined =>
   parseTopicRoomId(base) ?? refOf(storeOf(cfg).get(base));
 
+/** 话题 room 的 {频道键, 根}: 企微帖子 (postRefOf) 或外传输的话题 room (`feishu:thread:<C>/<R>` → 容器键 + 根消息)。
+ *  「这个 room 属于哪个频道」的统一口径; postRefOf 仍只管企微 (出站规划靠它分开两边)。 */
+export const threadRefOf = (cfg: Config, room: string): ChannelPostRef | undefined =>
+  postRefOf(cfg, room) ?? parseForeignThreadId(room);
+
 /** 帖子 base 所属频道的裸 topic_id; 没配对过 = ""。 */
 export const channelOfPost = (cfg: Config, base: string): string => postRefOf(cfg, base)?.channel ?? "";
 
 /** base 所属频道: topic room 从 id 拆, 旧帖子查映射; chat:<topic_id> 本身 (频道键 / 存档频道 room)
  *  在映射值或频道管家表里就是频道。 */
 export const channelOf = (cfg: Config, base: string): string => {
-  const post = channelOfPost(cfg, base);
-  if (post || !base.startsWith("chat:")) return post;
-  const bare = base.slice("chat:".length);
+  const post = channelOfPost(cfg, base) || parseForeignThreadId(base)?.channel || "";
+  if (post) return post;
+  // 频道键本身 (企微 chat:<topic_id> / 外传输的容器 room id): 在映射值或频道管家表里就是频道。
+  const bare = topicOfChannelBase(base);
+  if (!bare) return "";
   const known = bare in (cfg.wrc.channel.steward ?? {})
     || Object.values(storeOf(cfg).all()).some((v) => refOf(v)?.channel === bare);
   return known ? bare : "";
@@ -77,7 +84,7 @@ export const postsOfChannel = (cfg: Config, topicId: string): string[] =>
  *  也要认得出 —— 引导 / 绑定落 wrc.channel.steward 都要先认出「这是一个频道」。幂等。
  *  频道本身没有 room (2026-11-27 起); 这条映射只是「已知频道」名单, 图上框标题 / read_channel 认频道用。 */
 export const learnChannel = (cfg: Config, topicId: string): boolean =>
-  learnChannelPost(cfg, "chat:" + topicId, topicId, "");
+  learnChannelPost(cfg, channelBaseOf(topicId), topicId, "");
 
 /** 已知频道的裸 topic_id 全集: 映射里出现过的 + 频道管家表里绑过的。 */
 export const knownChannels = (cfg: Config): string[] => [...new Set([
@@ -108,10 +115,10 @@ export const markChannelPostGhost = (cfg: Config, base: string): boolean => {
 /** 读模型用: room id 是频道还是帖子 (帖子带根帖 id); 都不是 = undefined。
  *  频道 = 映射值里出现过的 topic, 或在频道管家表里绑过的 (chat:<topic_id>)。 */
 export const channelRefOf = (cfg: Config, room: string): ChannelPostRef | undefined => {
-  const post = postRefOf(cfg, room);
+  const post = threadRefOf(cfg, room);
   if (post) return post.post ? post : { ...post, post: "" };
-  if (!room.startsWith("chat:")) return undefined;
-  const bare = room.slice("chat:".length);
+  const bare = topicOfChannelBase(room);
+  if (!bare) return undefined;
   const known = bare in (cfg.wrc.channel.steward ?? {})
     || Object.values(storeOf(cfg).all()).some((v) => refOf(v)?.channel === bare);
   return known ? { channel: bare, post: "" } : undefined;
@@ -161,13 +168,13 @@ export const topicRoomOf = (a: {
 /** 一个频道名下所有 topic room (含旧 chat:<opk> 帖子 room); 不含存档频道 room (chat:<topic_id>)。
  *  roomIds 由调用方给 (账本里现有的全部 room id) —— 本模块不持有 room 账本。 */
 export const topicRoomsOf = (cfg: Config, topicId: string, roomIds: readonly string[]): string[] =>
-  roomIds.filter((r) => { const ref = postRefOf(cfg, r); return !!ref?.post && ref.channel === topicId; });
+  roomIds.filter((r) => { const ref = threadRefOf(cfg, r); return !!ref?.post && ref.channel === topicId; });
 
 /** 频道显示名: wrc.channel.name.<T> (config_set 可改) > 旧的存量冻结标签 chats[…]=chat:<T> > ""。
  *  不碰 chatNameOf —— 它进宪章、还决定 settleName 的默认命名, 频道名只是 rolepage 的展示用字。 */
 export const channelNameOf = (cfg: Config, topicId: string): string =>
-  ((cfg.wrc.channel.name ?? {})[topicId] ?? "").trim() || chatNameOf(cfg, "chat:" + topicId);
+  ((cfg.wrc.channel.name ?? {})[topicId] ?? "").trim() || chatNameOf(cfg, channelBaseOf(topicId));
 
 /** `chat:<T>` 形式的 base 若是频道键且有频道名 → 它; 否则 ""。 */
 export const channelNameOfBase = (cfg: Config, base: string): string =>
-  base.startsWith("chat:") ? ((cfg.wrc.channel.name ?? {})[base.slice(5)] ?? "").trim() : "";
+  ((cfg.wrc.channel.name ?? {})[topicOfChannelBase(base)] ?? "").trim();

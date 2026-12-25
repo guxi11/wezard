@@ -13,6 +13,7 @@
 import type { Config } from "../shared/config.js";
 import { DAEMON, applyOp, roomHost, sameWho, whoKey, type RoomOp, type RoomState } from "../shared/room.js";
 import { baseOfKey } from "../shared/session-label.js";
+import { channelBaseOf } from "../shared/topic-room.js";
 import { channelOf, topicRoomsOf } from "./channel-posts.js";
 import { instanceName, normPath, validClassName } from "./classes.js";
 import { bindChannelSteward, validateWorkspace } from "./onboarding.js";
@@ -61,7 +62,7 @@ export interface ChannelRebindResult {
 export const rebindChannel = (a: ChannelRebindArgs): ChannelRebindResult => {
   const now = a.now ?? (() => Date.now());
   const topicId = (a.topicId ?? "").trim();
-  const base = "chat:" + topicId;
+  const base = channelBaseOf(topicId);
   const fail = (reason: string): ChannelRebindResult => ({
     ok: false, reason, topicId, className: "", classId: "", createdClass: false, rooms: [],
   });

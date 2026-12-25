@@ -228,6 +228,11 @@ const line = (over: Parameters<typeof messageEventFixture>[0] = {}, ctx = { botO
   assert.equal(roomOf(th.addr), "feishu:thread:oc_1/om_root1");
   const first = line({ message: { thread_id: "omt_new", message_id: "om_first" } })!;
   assert.deepEqual(first.addr, { kind: "thread", container: "oc_1", root: "om_first" }, "话题第一条没有 root_id → 根就是它自己");
+  // 话题群 (chat_type=topic_group): 每条都属于某个话题, 哪怕事件没带 thread_id
+  const tg = line({ message: { chat_type: "topic_group", message_id: "om_t1" } })!;
+  assert.deepEqual(tg.addr, { kind: "thread", container: "oc_1", root: "om_t1" }, "话题群里没带 thread_id 的第一条 = 新话题, 根是它自己");
+  assert.deepEqual(line({ message: { chat_type: "topic_group", root_id: "om_t1", message_id: "om_t2", thread_id: "omt_1" } })!.addr, { kind: "thread", container: "oc_1", root: "om_t1" });
+  assert.equal(line({ message: { chat_type: "group", message_id: "om_g1" } })!.addr.kind, "group", "普通群没有 thread_id 仍是群消息");
   const quoted = line({ message: { root_id: "om_a", parent_id: "om_b" } })!;
   assert.equal(quoted.addr.kind, "group", "只是引用回复 (没有 thread_id) 不开话题");
   assert.deepEqual(quoted.replyTo, { id: "om_b" });
@@ -465,6 +470,18 @@ const parse = (s: { content: string }): J => JSON.parse(s.content);
   assert.equal((await t.history!("oc_1", { query: "收到" })).split("\n").length, 1, "query 过滤");
   assert.equal((await t.history!("oc_1", { limit: 1 })).split("\n").length, 1);
   assert.equal(renderHistory([], {}), "");
+  // 话题 room 的历史走 container_id_type=thread (thread_id 先从事件里记, 没见过的问一次 API); 容器 / 群走 chat
+  fake.listCalls.length = 0;
+  await t.history!("feishu:chat:oc_1", {});
+  assert.deepEqual(fake.listCalls.at(-1)!.container, { type: "chat", id: "oc_1" });
+  fake.handlers()!.message(asMessageEvent(messageEventFixture({ message: { chat_id: "oc_1", message_id: "om_in1", root_id: "om_root9", thread_id: "omt_9" } })));
+  await t.history!("feishu:thread:oc_1/om_root9", {});
+  assert.deepEqual(fake.listCalls.at(-1)!.container, { type: "thread", id: "omt_9" }, "事件里见过的话题: 不必再问 API");
+  fake.threads["om_old"] = "omt_old";
+  await t.history!("feishu:thread:oc_1/om_old", {});
+  assert.deepEqual(fake.listCalls.at(-1)!.container, { type: "thread", id: "omt_old" }, "没见过的话题: threadOf 查 thread_id");
+  await t.history!("oc_1/om_nothread", {});
+  assert.deepEqual(fake.listCalls.at(-1)!.container, { type: "chat", id: "oc_1" }, "根消息不属于任何话题: 退成按群拉");
   fake.names["ou_alice"] = "爱丽丝";
   assert.equal(await t.resolveName!("feishu:ou_alice"), "爱丽丝");
   assert.equal(await t.resolveName!("feishu:ou_nobody"), undefined, "没通讯录权限 = undefined, 不抛");
@@ -475,6 +492,35 @@ const parse = (s: { content: string }): J => JSON.parse(s.content);
   // 中立 Card 的降级工具对飞书也是可用的 (cards:"menu"/"none" 的传输才用, 这里只钉住 cardAck 对终态卡的口径)
   assert.equal(cardAck(resolved), "✅ 已允许");
   assert.equal(menuReplyToAction(approval, "1")?.key, "req1|deny");
+}
+
+{
+  // 容器 (话题类群) 判定: 事件白送的 topic_group / chatInfo 的 chat_mode=topic 或 group_message_type=thread; 其余 (普通群 / 单聊 / 话题 room / 查不到) 都不是
+  const { fake, t, sink } = mk();
+  await t.start(sink);
+  fake.chats["oc_topic"] = { chat_mode: "topic" };
+  fake.chats["oc_threadmode"] = { chat_mode: "group", group_message_type: "thread" };
+  fake.chats["oc_plain"] = { chat_mode: "group", group_message_type: "chat" };
+  assert.equal(await t.isContainer!("feishu:chat:oc_topic"), true, "老式话题群 chat_mode=topic");
+  assert.equal(await t.isContainer!("feishu:chat:oc_threadmode"), true, "话题模式的群 group_message_type=thread");
+  assert.equal(await t.isContainer!("feishu:chat:oc_plain"), false);
+  assert.equal(await t.isContainer!("feishu:chat:oc_nobody"), false, "查不到 = 否 (退回普通群发送)");
+  assert.equal(await t.isContainer!("feishu:thread:oc_topic/om_r"), false, "话题 room 不是容器");
+  assert.equal(await t.isContainer!("feishu:user:ou_a"), false);
+  assert.equal(await t.isContainer!("chat:wr1"), false);
+  const asked = fake.chatInfoCalls.length;
+  await t.isContainer!("feishu:chat:oc_topic");
+  await t.isContainer!("feishu:chat:oc_plain");
+  assert.equal(fake.chatInfoCalls.length, asked, "判过的群不再问");
+  fake.handlers()!.message(asMessageEvent(messageEventFixture({ message: { chat_type: "topic_group", chat_id: "oc_seen", message_id: "om_x1" } })));
+  assert.equal(await t.isContainer!("feishu:chat:oc_seen"), true, "事件里见到 topic_group 就记下, 不必问 API");
+  assert.ok(!fake.chatInfoCalls.includes("oc_seen"));
+  // 在容器里开新话题: 发一条顶层消息, message_id 就是话题根
+  const r = await t.createThread!("oc_topic", { md: "新话题" });
+  assert.ok(r.ok && r.root, "createThread 拿回根消息 id");
+  assert.equal(fake.sent.at(-1)!.how, "create");
+  assert.equal(roomOf({ kind: "thread", container: "oc_topic", root: r.root! }), `feishu:thread:oc_topic/${r.root}`, "之后这个话题里的回话落到这个 room");
+  ok("容器: isContainer (topic_group / chat_mode / group_message_type, 带缓存) + createThread 开新话题");
 }
 
 console.log("transport-feishu: all passed");

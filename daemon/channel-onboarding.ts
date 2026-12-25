@@ -20,6 +20,7 @@
 //      guideHandoffOps, 各 room 坐本 room 的 steward 实例当 host。
 import type { Config } from "../shared/config.js";
 import { DAEMON, leaveOps, whoKey, type Draft, type RoomOp, type RoomState, type Who } from "../shared/room.js";
+import { channelBaseOf } from "../shared/topic-room.js";
 import { channelOf } from "./channel-posts.js";
 import { needsOnboarding, guideTargetOf, type OnboardingStore } from "./onboarding.js";
 import type { WizardStore } from "./wizard.js";
@@ -29,7 +30,7 @@ import type { WizardStore } from "./wizard.js";
  *  按老路走)。注意它只是引导 / 绑定的状态键, 不是 room。 */
 export const channelKeyOf = (cfg: Config, room: string): string => {
   const topic = channelOf(cfg, room);
-  return topic ? "chat:" + topic : "";
+  return topic ? channelBaseOf(topic) : "";
 };
 
 /** 未绑定频道要引导? 与群同一把尺子 (needsOnboarding), 只是 base 换成频道键。

@@ -33,6 +33,13 @@ export interface FakeLark {
   /** 让 botInfo 失败 (默认不可重试 = 凭据错)。 */
   failBotInfo(retryable?: boolean): void;
   history: LarkHistoryItem[];
+  /** list 收到的每次调用参数 (断言按群 / 按话题拉)。 */
+  listCalls: Array<{ container: { type: string; id: string }; limit: number }>;
+  /** chat_id → 群信息 (chatInfo 回它; 缺 = 失败); chatInfoCalls = 被问过几次 (缓存断言)。 */
+  chats: Record<string, { chat_mode?: string; group_message_type?: string }>;
+  chatInfoCalls: string[];
+  /** 根消息 id → thread_id (threadOf 回它)。 */
+  threads: Record<string, string>;
   names: Record<string, string>;
   closed(): boolean;
 }
@@ -43,6 +50,10 @@ export const createFakeLark = (): FakeLark => {
   const removed: string[] = [];
   const uploads: FakeLark["uploads"] = [];
   const history: LarkHistoryItem[] = [];
+  const listCalls: FakeLark["listCalls"] = [];
+  const chats: FakeLark["chats"] = {};
+  const chatInfoCalls: string[] = [];
+  const threads: Record<string, string> = {};
   const names: Record<string, string> = {};
   let h: FeishuHandlers | undefined;
   let broken: { retryable: boolean } | undefined;
@@ -73,7 +84,9 @@ export const createFakeLark = (): FakeLark => {
       uploadImage: async (path) => (path.includes("huge") ? failOf("图片超过 10MB") : (uploads.push({ kind: "image", path }), { ok: true, key: `img_${uploads.length}` })),
       uploadFile: async (path, fileType, name) => (uploads.push({ kind: "file", path, fileType, name }), { ok: true, key: `file_${uploads.length}` }),
       download: async ({ messageId, key, dest }) => (key.startsWith("file_missing") ? failOf("resource not found", { code: 234001 }) : { ok: true, path: `${dest}#${messageId}` }),
-      list: async () => ({ ok: true, items: history }),
+      list: async ({ container, limit }) => (listCalls.push({ container, limit }), { ok: true, items: history }),
+      chatInfo: async (id) => (chatInfoCalls.push(id), chats[id] ? { ok: true, info: chats[id]! } : failOf("chat not found", { code: 232006 })),
+      threadOf: async (id) => ({ ok: true, threadId: threads[id] ?? "" }),
       userName: async (id) => (names[id] ? { ok: true, name: names[id]! } : failOf("no permission", { code: 99991672 })),
     },
     connect: async (handlers) => {
@@ -85,7 +98,7 @@ export const createFakeLark = (): FakeLark => {
   };
 
   return {
-    client, sent, patches, removed, uploads, history, names,
+    client, sent, patches, removed, uploads, history, listCalls, chats, chatInfoCalls, threads, names,
     handlers: () => h,
     breakNext: (retryable = true) => { broken = { retryable }; },
     expirePatches: () => { expired = true; },

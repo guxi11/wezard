@@ -1,6 +1,6 @@
 // 飞书适配器的 IO 缝: 适配器逻辑只认这里的接口, 真实现 (sdk.ts) 是唯一 import @larksuiteoapi/node-sdk 的地方,
 // 测试注入假 client —— 所以适配器测试不联网。
-import type { LarkCardEvent, LarkHistoryItem, LarkMessageEvent } from "./types.js";
+import type { LarkCardEvent, LarkChatInfo, LarkHistoryItem, LarkMessageEvent } from "./types.js";
 
 export interface ApiFail { ok: false; reason: string; code?: number; retryable: boolean }
 export type Api<T extends object = object> = ({ ok: true } & T) | ApiFail;
@@ -25,8 +25,12 @@ export interface FeishuApi {
   uploadFile(path: string, fileType: string, name: string): Promise<Api<{ key: string }>>;
   /** GET /im/v1/messages/:id/resources/:key?type= (≤100MB) 落到 dest。 */
   download(a: { messageId: string; key: string; type: "image" | "file"; dest: string }): Promise<Api<{ path: string }>>;
-  /** GET /im/v1/messages?container_id_type=chat —— 按时间升序。 */
-  list(a: { chatId: string; limit: number; startSec?: number; endSec?: number }): Promise<Api<{ items: LarkHistoryItem[] }>>;
+  /** GET /im/v1/messages —— 按时间升序。container_id_type=chat 拉整个群; =thread 只拉一个话题 (id = thread_id, omt_…)。 */
+  list(a: { container: { type: "chat" | "thread"; id: string }; limit: number; startSec?: number; endSec?: number }): Promise<Api<{ items: LarkHistoryItem[] }>>;
+  /** GET /im/v1/chats/:chat_id —— 群信息 (分辨话题群)。 */
+  chatInfo(chatId: string): Promise<Api<{ info: LarkChatInfo }>>;
+  /** GET /im/v1/messages/:message_id —— 一条消息所属话题的 thread_id (话题没有 thread_id = 空)。 */
+  threadOf(messageId: string): Promise<Api<{ threadId: string }>>;
   /** GET /contact/v3/users/:open_id (要通讯录权限; 没权限 = 失败)。 */
   userName(openId: string): Promise<Api<{ name: string }>>;
 }

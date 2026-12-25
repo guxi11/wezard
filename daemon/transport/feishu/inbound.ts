@@ -3,7 +3,7 @@
 //   消息内容结构:           https://open.feishu.cn/document/server-docs/im-v1/message-content-description/message_content
 // 约定:
 //  - 群里 @ 在文本里是占位 `@_user_N` (N = mentions[].key), 这里换回 `@名字`, @ 机器人自己的整段剔除;
-//  - 话题: 事件带 thread_id 才算话题消息, 根 = root_id (话题群里第一条没有 root_id, 根就是它自己);
+//  - 话题: 事件带 thread_id (或来自话题群 chat_type=topic_group) 才算话题消息, 根 = root_id (话题里第一条没有 root_id, 根就是它自己);
 //  - 单聊 (p2p) 地址用发言人的 open_id (发单聊直接按 open_id 投), 话题不适用于单聊;
 //  - 引用: parent_id 就是真消息 id (caps.replyToId), 但引用文本拿不到。
 import type { Addr, HumanLine, MediaKind, MediaRef } from "../../../shared/transport.js";
@@ -81,7 +81,9 @@ export const bodyOf = (messageId: string, type: string, rawContent: string, ment
 const addrOfEvent = (ev: LarkMessageEvent, openId: string): Addr => {
   const m = ev.message;
   if (m.chat_type === "p2p") return { kind: "direct", chat: openId };
-  return m.thread_id ? { kind: "thread", container: m.chat_id, root: m.root_id || m.message_id } : { kind: "group", chat: m.chat_id };
+  // 话题群 (chat_type=topic_group) 里每条消息都属于某个话题: 没有 root_id 的就是新话题的第一条, 根是它自己 (哪怕事件没带 thread_id)。
+  // 普通群里只有「在话题里回复」的才带 thread_id, 其余仍是群消息。
+  return m.thread_id || m.chat_type === "topic_group" ? { kind: "thread", container: m.chat_id, root: m.root_id || m.message_id } : { kind: "group", chat: m.chat_id };
 };
 
 /** 入站事件 → HumanLine; 不是用户发的 / 缺发言人 = undefined (机器人互发不进 room)。 */

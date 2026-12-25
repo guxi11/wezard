@@ -5,7 +5,7 @@
 // 先发后记: 发帖失败 = 不写任何行 (账本里不留一句没说出去的话); 发成功拿不到 post_id = 帖子已经在频道里了,
 // 不编造 room, 带 warning 回给调用方。纯编排, 传输 / 账本都由调用方注入, 便于不起 daemon 就测。
 import { DAEMON, whoKey, type RoomOp, type RoomState, type Verdict, type Who } from "../shared/room.js";
-import { topicRoomId } from "../shared/topic-room.js";
+import { channelBaseOf, isForeignId, topicRoomId } from "../shared/topic-room.js";
 import { hostJoinOps, topicRoomBirthOps } from "./channel-onboarding.js";
 import type { TopicPostResult } from "./channel.js";
 
@@ -13,9 +13,9 @@ import type { TopicPostResult } from "./channel.js";
  *  channelOf 对帖子 base 也返回频道, 所以要再比一次 id 本身。 */
 export const newPostChannelOf = (ref: string | undefined, channelOf: (base: string) => string): string | undefined => {
   const raw = (ref ?? "").trim();
-  if (!raw.startsWith("chat:")) return undefined;
+  if (!raw.startsWith("chat:") && !isForeignId(raw)) return undefined;
   const topic = channelOf(raw);
-  return topic && raw === "chat:" + topic ? topic : undefined;
+  return topic && raw === channelBaseOf(topic) ? topic : undefined;
 };
 
 /** 调用方给的 room 引用 (全 id / #hash8 / 聊天名) 指到存档频道 room 也算虚地址: 全 id 直接判, 其余先经 resolve
@@ -89,6 +89,8 @@ export interface NewPostDeps {
   record: (room: string) => Verdict;
   /** 帖子发出且拿到 post_id 的一刻 (先于开 room): 记进最近自发集合。 */
   remember?: (post: string) => void;
+  /** 新帖 / 话题的 room id (缺省 = 企微 `topic:<T>/<P>`; 飞书话题群 = `feishu:thread:<C>/<root>`)。 */
+  roomOf?: (topic: string, post: string) => string;
   /** 一行 info: 真实回包形状 (便于以后真机确认 post_id 字段)。 */
   logShape: (o: { topic: string; keys: string[]; postId: string; errcode?: number }) => void;
 }
@@ -109,7 +111,7 @@ export const channelNewPost = async (topic: string, d: NewPostDeps): Promise<New
   if (!sent.ok) return { ok: false, status: 502, reason: "发新帖被企微拒绝: " + (sent.errmsg || "errcode " + sent.errcode) };
   if (!postId) return { ok: true, warning: NO_POST_ID_WARNING };
   d.remember?.(postId);
-  const room = topicRoomId(topic, postId);
+  const room = (d.roomOf ?? topicRoomId)(topic, postId);
   try { d.ensureRoom(room); }
   catch (e) { return { ok: true, warning: "帖子已发出 (" + postId + "), 但开 room 失败: " + (e instanceof Error ? e.message : String(e)) }; }
   const verdict = d.record(room);
