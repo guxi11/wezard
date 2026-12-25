@@ -5,7 +5,7 @@ import type { Config } from "../shared/config.js";
 import type { CliBackendName } from "../shared/cli-backends.js";
 import type { ConfirmContext } from "../shared/modal-pane.js";
 import { evaluateAllow, ruleMatchesAny } from "../shared/allow-rules.js";
-import { dangerEarlyExit, dangerOf, dangerOfScript, selfConfigWriteOf } from "./danger.js";
+import { dangerEarlyExit, dangerOf, dangerOfScript, keepCardOf, keepCardOfScript, selfConfigWriteOf } from "./danger.js";
 
 export interface PickerPolicy {
   decision: "allow" | "deny" | "manual" | "leave";
@@ -69,6 +69,9 @@ export const pickerPolicy = (
     // Confirm 头与 toolName/params, complete 恒 false —— skip_all 若被这道闸门挡住,
     // 在哨兵上永远轮空, 调用卡死在原生选择框。代价: 屏面解不出入参时 denyRules 同样
     // 匹配不上 —— 配 skip_all 的人已接受「不再逐条问」。
+    // skip_all 的例外 (approval.skipAll.keepCardPatterns): 看得见的正文命中就仍然出卡。
+    const keepBody = cfg.approval.mode === "skip_all" ? keepCardOfScript(cfg, ctx.body ?? "") : undefined;
+    if (keepBody) return { decision: "manual", reason: keepBody.rule, forceSingle: keepBody.rule, danger: keepBody.rule };
     if (cfg.approval.mode === "skip_all") return { decision: "allow", reason: "skip_all" };
     // 结构解不出 ≠ 看不出危险: 正文里那段操作 (REPL 包裹的命令 / 被 pane 宽度截断的
     // params) 照样过一遍危险名单。判出强推/提权就打红走「危险」行 —— 看不懂的只是
@@ -86,6 +89,8 @@ export const pickerPolicy = (
   }
   const deny = ruleMatchesAny(cfg.approval.denyRules, ctx.toolName, ctx.toolInput);
   if (deny) return { decision: "deny", reason: `deny_rule:${deny}` };
+  const keep = cfg.approval.mode === "skip_all" ? keepCardOf(cfg, ctx.toolName, ctx.toolInput) : undefined;
+  if (keep) return { decision: "manual", reason: keep.rule, forceSingle: keep.rule, danger: keep.rule };
   if (cfg.approval.mode === "skip_all") return { decision: "allow", reason: "skip_all" };
   const ask = ruleMatchesAny(cfg.approval.askRules, ctx.toolName, ctx.toolInput);
   const self = selfConfigWriteOf(ctx.toolName, ctx.toolInput);

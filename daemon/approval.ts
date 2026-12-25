@@ -20,7 +20,7 @@ import { EXEC_SHELLS, shortToolOf } from "./exec-surface.js";
 import { replToolNames } from "../shared/repl-script.js";
 import { redact } from "./redact.js";
 import { readHookMode } from "../shared/hook-mode.js";
-import { dangerOf, dangerEarlyExit, selfConfigWriteOf, type DangerHit } from "./danger.js";
+import { dangerOf, dangerEarlyExit, keepCardOf, selfConfigWriteOf, type DangerHit } from "./danger.js";
 import { appendUnique } from "../shared/config-writer.js";
 import { claudeConfigWrite, type ClaudeConfigHit } from "../shared/claude-config-path.js";
 import type { NativeModalAnswer } from "./mirror-bridge.js";
@@ -2282,7 +2282,12 @@ export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, 
     // 是「出厂自带的 askRules」—— 所以它必须和用户写的 askRules 站在同一层, 排在
     // allowRules 之前。放在后面的话, 一条 `Bash(git *)` 这样的宽 allow 规则 (尤其
     // 是从 Claude settings.json 批量导入来的) 就能让整份危险名单失效。
-    const danger: DangerHit | undefined = selfWrite ?? dangerOf(cfg, toolName, toolInput, { cwd });
+    // skip_all 的例外 (approval.skipAll.keepCardPatterns, admin 7aeb85fc.918): 命中者「skip_all 也要问」,
+    // 当 danger 用 —— 走同一条出卡链路 (mustCard: 单次确认、无⏱/总是、不进合流/缓存/窗口)。
+    // keepHit 不看 mode (挂起卡的 hardCard 要在任何档下都算得出来), 只有 skip_all 才把它当 danger。
+    const keepHit = keepCardOf(cfg, toolName, toolInput);
+    const keepActive = Boolean(keepHit) && cfg.approval.mode === "skip_all";
+    const danger: DangerHit | undefined = selfWrite ?? dangerOf(cfg, toolName, toolInput, { cwd }) ?? (keepActive ? keepHit : undefined);
     if (danger) log.info({ toolName, sessionId, rule: danger.rule }, "danger hit — forcing single approval");
 
     // 必发卡 = 危险名单 或 askRules 命中。这两者的语义是「每次都要人单独看一眼」,
@@ -2389,7 +2394,7 @@ export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, 
     // 名单 / askRules / ⏱窗口 / 会话缓存 (原 danger.skipAll, 2026-10-28 并入 mode)。
     // denyRules / EnterPlanMode 拦截在前面已生效 (拒绝不是审批);
     // AskUserQuestion / ExitPlanMode 交互卡在上方分支已返回, 不受影响。
-    if (!nativePermission && !forceCard && cfg.approval.mode === "skip_all" && !apprenticeSession(sessionId)) {
+    if (!nativePermission && !forceCard && cfg.approval.mode === "skip_all" && !keepActive && !apprenticeSession(sessionId)) {
       log.info({ toolName, sessionId }, "skip_all auto allow");
       json(res, 200, { decision: "allow", reason: "skip_all" } satisfies ApproveResp);
       settleGuard();
@@ -2519,8 +2524,8 @@ export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, 
         danger: danger?.rule,
         singleNote,
         forceSingle: mustCard,
-        // skip_all 切换时 releaseForSkipAll 要认得「连 skip_all 也不放」的两类 (见 PendingMeta.hardCard)。
-        hardCard: nativePermission || forceCard,
+        // skip_all 切换时 releaseForSkipAll 要认得「连 skip_all 也不放」的几类 (见 PendingMeta.hardCard)。
+        hardCard: nativePermission || forceCard || Boolean(keepHit),
         sessionName,
         denyReason,
         cardSent: Boolean(resumeId), // 续接的前提就是卡已经在群里

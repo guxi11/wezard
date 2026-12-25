@@ -70,6 +70,10 @@ assert.ok(pickerPolicy(mode, "codebuddy", dangerous, true).forceSingle);
 // 原 danger.skip=true 的语义 (跳过危险卡) 2026-10-28 收敛为 mode:"skip_all" —— 它
 // 压过危险名单与 askRules (承自旧 skipAll), 只想在 danger 档下微调已无此档。
 mode.approval.mode = "skip_all";
+// skip_all 的例外 (approval.skipAll.keepCardPatterns, 默认含强推): 命中者仍走危险单次卡, 不被盲放。
+assert.equal(pickerPolicy(mode, "codebuddy", dangerous, false).decision, "manual", "skip_all 下强推默认仍发卡");
+assert.ok(pickerPolicy(mode, "codebuddy", dangerous, false).forceSingle);
+mode.approval.skipAll.keepCardPatterns = [];
 assert.equal(pickerPolicy(mode, "codebuddy", dangerous, false).reason, "skip_all");
 mode.approval.askRules = ["Bash(git push *)"];
 assert.equal(pickerPolicy(mode, "codebuddy", dangerous, true).decision, "allow", "skip_all 压过 askRules");

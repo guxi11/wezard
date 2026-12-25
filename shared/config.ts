@@ -279,6 +279,22 @@ const Danger = z.object({
   ),
 });
 
+// skip_all 下「仍然发卡」的命令清单默认值。每条 ≤ 120 字符的 JSON 形态: /config/get 渲染数组项时
+// 在 120 处截断, lisct 的 push 门 (lisct-remote bin/pretool-guard.mjs, `KEEPCARD_FORCE_PATTERN`) 要读回
+// 整条逐字比对 —— 改这里的第一条, 那边的常量与 docs/审批配置.md 同步改, 否则门读不到就 fail closed (deny)。
+// 口径与 danger.ts 内置「git 强推 / git 删远程分支」同类, 只是写短了 (不展开 git 全局选项): 宁可多发一张卡。
+export const KEEP_CARD_FORCE_PUSH = String.raw`\bgit\b[^\n;&|)]*\bpush\b[^\n;&|)]*\s(?:--force|-[a-zA-Z]*f[a-zA-Z]*(?=\s|$)|["']?\+\S)`;
+export const KEEP_CARD_DELETE_REMOTE = String.raw`\bgit\b[^\n;&|)]*\bpush\b[^\n;&|)]*\s(?:--delete|-d)\b`;
+
+const SkipAll = z.object({
+  keepCardPatterns: z.array(z.string()).default([KEEP_CARD_FORCE_PUSH, KEEP_CARD_DELETE_REMOTE]).describe(
+    "mode=skip_all 时仍然发审批卡的命令正则 (Bash 命令原文, 大小写不敏感; 复用 danger 的出卡与点击链路: 单次确认、无「⏱全过 / 总是」、approvers 点击校验照旧)。"
+    + "默认 = git 强推 (--force* / -f / +refspec) 与删远程分支 (--delete / -d); 普通 push 不在其内。"
+    + "只在 skip_all 下起作用 (danger / all 档本来就按各自规则发卡); 不受 danger.allowPatterns 豁免; denyRules 仍先拒。写 [] = 全放。"
+    + "改它属放权项, 走人点卡; 热生效。",
+  ),
+});
+
 const Approval = z.object({
   enabled: z.boolean().default(true).describe("审批总开关"),
   // 一个枚举表达全部审批粒度 (2026-10-28 收敛: 原 danger.enabled/skip/skipAll 三个
@@ -307,6 +323,7 @@ const Approval = z.object({
   // 用户仍可在本地 Shift+Tab 手动进 plan mode (那条路径不过 hook)。
   blockAutoPlanMode: z.boolean().default(true).describe("拦截模型主动调用的 EnterPlanMode"),
   danger: Danger.default({}).describe("危险操作名单: 命中者强制单次审批"),
+  skipAll: SkipAll.default({}).describe("skip_all 档的例外: keepCardPatterns 命中的命令仍然发卡"),
   // 语法子集见 shared/allow-rules.ts。matcher 决定哪些工具进入审批, allowRules 在其中
   // 再挖细粒度豁免 (对 Bash 可按命令前缀区分, matcher 只认工具名做不到)。
   // 默认放行 ToolSearch: 它只是 deferred 工具的 schema 查询 (本身无执行能力,

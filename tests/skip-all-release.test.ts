@@ -48,9 +48,9 @@ const until = async (cond: () => boolean, what: string): Promise<void> => {
   for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 20));
   assert.ok(cond(), what);
 };
-const DANGER = { session_id: "s-danger", tool_name: "Bash", tool_input: { command: "git push --force origin main" }, cwd: "/tmp" };
+const DANGER = { session_id: "s-danger", tool_name: "Bash", tool_input: { command: "docker volume rm data" }, cwd: "/tmp" };
 
-// ① danger 档下 danger 请求发卡并挂起
+// ① danger 档下 danger 请求发卡并挂起 (用 docker volume rm: 强推在 skip_all 下默认仍发卡, 见 skip-all-keepcard.test.ts)
 const parked = post(DANGER);
 await until(() => client.cards.length === 1, "danger 卡已发出");
 const native = post({ session_id: "s-native", cli_backend: "codex", hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "printf hi" }, cwd: "/tmp" });

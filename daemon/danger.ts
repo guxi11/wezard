@@ -7,7 +7,7 @@
 // 判据必须来自「看懂了的操作」(人 2026-10-28): 认不出 / 解析不完整 / 动态拼接
 // 的一律不立 danger, 交回普通审批; 每次命中的理由要具体到命令与目标, 卡片可见。
 // 纯函数, 只做匹配; 所有副作用留在 approval.ts。
-import type { Config } from "../shared/config.js";
+import { KEEP_CARD_DELETE_REMOTE, KEEP_CARD_FORCE_PUSH, type Config } from "../shared/config.js";
 import { COMMAND_KEYS, replBashCommands, replFallbackCommands } from "../shared/repl-script.js";
 import { posix } from "node:path";
 import { KEY_PATTERN, WRAPPER_NAMES, leadWords, scrubCommand, shellWords } from "./danger-scrub.js";
@@ -593,6 +593,25 @@ export const dangerOf = (cfg: Config, toolName: string, toolInput: unknown, ctx?
     )
   );
 };
+
+/** skip_all 档的例外 (approval.skipAll.keepCardPatterns): 命中者仍要出卡, 复用 danger 的出卡链路
+ *  (调用方把它当 danger 用 → mustCard)。读 Bash 命令原文 (与 danger.commandPatterns 同口径);
+ *  **不吃 danger.allowPatterns** —— 那是危险规则的豁免, 这里是人明确要求「skip_all 也要问」的清单。
+ *  只看清单本身, 不看 mode —— 调用方决定 skip_all 才生效 (挂起卡的 hardCard 标记也要在别的档下算出来)。 */
+export const keepCardOf = (cfg: Config, toolName: string, toolInput: unknown): DangerHit | undefined => {
+  void toolName; // 与 dangerOf 同形; 命令文本来自入参的命令键, 不看工具名
+  const rules = compile(cfg.approval.skipAll?.keepCardPatterns ?? []);
+  const hit = rules.length === 0
+    ? undefined
+    : commandsOf(toolInput).reduce<DangerHit | undefined>((acc, c) => acc ?? firstHit(rules, c), undefined);
+  if (!hit) return undefined;
+  const src = hit.rule.replace(/^自定义:/u, "");
+  const label = src === KEEP_CARD_FORCE_PUSH ? "git 强推" : src === KEEP_CARD_DELETE_REMOTE ? "git 删远程分支" : src.slice(0, 40);
+  return { rule: `${label} (skip_all 仍发卡)` };
+};
+
+export const keepCardOfScript = (cfg: Config, text: string): DangerHit | undefined =>
+  text.trim() ? keepCardOf(cfg, "Bash", { command: text }) : undefined;
 
 /** 屏面解不出结构时的危险判定 (pane 宽度截断 / 裸命令 / REPL 包裹): 可见正文是
  *  裸 shell 文本 (或 REPL 代码的展示), 不是 JS —— 直接整段按 Bash 命令判: 命令位
