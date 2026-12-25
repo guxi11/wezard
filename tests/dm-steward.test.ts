@@ -165,7 +165,7 @@ assert.deepEqual(reseatDmHost({ ...args, path: ["chatPolicy", "user:nobody", "st
 // ── 4. D: 写入时校验 ──
 const sb = (path: string[], value: unknown, op = "set"): string | undefined => stewardBindingError(store, path, op, value);
 assert.equal(sb(["chatPolicy", DM, "steward"], "corps"), undefined, "已知类名放行");
-assert.equal(sb(["chatPolicy", DM, "steward"], "Wezard"), undefined, "类名大小写不敏感");
+assert.equal(sb(["chatPolicy", DM, "steward"], "Corps"), undefined, "类名大小写不敏感");
 assert.equal(sb(["chatPolicy", DM, "steward"], ".corps"), undefined, "带点的写法也认");
 assert.equal(sb(["chatPolicy", DM, "steward"], "corps-1"), undefined, "实例 / 身份名放行 (读侧本来就认)");
 assert.equal(sb(["chatPolicy", DM, "steward"], "workspace"), undefined, "全局管家的身份名放行");
