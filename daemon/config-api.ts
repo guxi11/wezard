@@ -12,6 +12,7 @@ import {
 } from "../shared/config-meta.js";
 import { z } from "zod";
 import { chatBaseOf } from "./chat-name.js";
+import { parseForeignThreadId } from "../shared/topic-room.js";
 
 type Err = { ok: false; reason: string };
 type Obj = Record<string, unknown>;
@@ -302,7 +303,19 @@ export const tierEvidence = (
 // chatPolicy 的键一律落成 base principal: 聊天名会改, 拿它当键一改名策略就悄悄失效。写名字照收,
 // 换成它此刻指向的 principal; 认不出的拒写 (写错的键静默无效, 比报错难查)。unset 一个盘上原样存在的
 // 键不换 —— 留给清理老写法 / 失效的键。
-export const pinChatKeys = (cfg: Config, req: SetReq): SetReq | { ok: false; reason: string } => {
+//
+// 话题群 (飞书 / Slack): 管家绑定的粒度是容器 (频道表 wrc.channel.steward.<容器键>), chatPolicy 的读侧按精确键读、
+// 读不到话题键。所以 `chatPolicy.<话题 room 键 | 话题容器键>.steward` 改写到频道表 —— 写的人 (wizard) 只知道自己
+// 所在 room 的 id, 不必知道这条内部分表。容器键是否话题群由调用方告知 (hasThreads: 账本里有它的话题 room)。
+const FOREIGN_CONTAINER = /^(?:feishu|slack):chat:[^#/]+$/;
+const channelKeyOfChatKey = (key: string, hasThreads: (container: string) => boolean): string =>
+  parseForeignThreadId(key)?.channel ?? (FOREIGN_CONTAINER.test(key) && hasThreads(key) ? key : "");
+
+export const pinChatKeys = (
+  cfg: Config,
+  req: SetReq,
+  hasThreads: (container: string) => boolean = () => false,
+): SetReq | { ok: false; reason: string } => {
   const p = parsePath(req.path);
   const bad = (k: string) => ({ ok: false as const, reason: `认不出聊天 \`${k}\`: 键写 base principal (\`chat:wr…\` / \`user:…\`) 或聊天名 (/chats)` });
   if (p[0] !== "chatPolicy") return req;
@@ -313,6 +326,8 @@ export const pinChatKeys = (cfg: Config, req: SetReq): SetReq | { ok: false; rea
     return miss ? bad(miss[0]) : { ...req, value: Object.fromEntries(pairs.map(([, b, v]) => [b, v])) };
   }
   const key = p[1]!;
+  const channel = p.length === 3 && p[2] === "steward" ? channelKeyOfChatKey(key, hasThreads) : "";
+  if (channel) return { ...req, path: `wrc.channel.steward.${channel}` };
   if (req.op === "unset" && p.length === 2 && key in cfg.chatPolicy) return req;
   const base = chatBaseOf(cfg, key);
   return base ? { ...req, path: ["chatPolicy", base, ...p.slice(2)].join(".") } : bad(key);

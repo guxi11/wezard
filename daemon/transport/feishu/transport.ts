@@ -231,22 +231,33 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
     : d.chatId ? { kind: "group", chat: d.chatId }
     : undefined;
 
+  /** 中立 md → 飞书方言 → 按 maxTextBytes 分块; 至少一块 (空串 = " ", 卡片不接受空 markdown)。 */
+  const chunksOf = (md: string): [string, ...string[]] => {
+    const [first = " ", ...rest] = chunkMd(toLarkMd(md), caps.maxTextBytes);
+    return [first, ...rest];
+  };
+  /** 把一块 md 整卡 PATCH 到句柄上的占位消息 (update / cover 共用); 没开过占位 / 接口拒绝 = false。 */
+  const patchPlaceholder = async (h: ReplyHandle, md: string): Promise<boolean> => {
+    const id = dataOf(h).placeholder;
+    return !!id && (await api.patch(id, markdownCardJson(md))).ok;
+  };
+
   const placeholder: Placeholder = {
-    open: async (h) => {
+    open: async (h, md) => {
       const d = dataOf(h);
       const addr = addrOfHandle(d);
       if (!addr) return undefined;
-      // 回复入站那条 (话题里自动落进话题, 群 / 单聊里是带引用的回复)
-      const r = await post(destOf(addr, d.messageId), "interactive", markdownCardJson("⏳ 处理中…"));
+      // 回复入站那条 (话题里自动落进话题, 群 / 单聊里是带引用的回复); 首帧 = 调用方给的文本 (brief 的链接头), 没给才是「处理中」
+      const r = await post(destOf(addr, d.messageId), "interactive", markdownCardJson(md ? chunksOf(md)[0] : "⏳ 处理中…"));
       return r.ok ? { transport: "feishu", ...acct, data: { ...d, placeholder: r.messageId } } : undefined;
     },
+    // 非终态刷新 (进度行): 整卡 PATCH 同一条占位消息, 单块即止 (进度行不分页); 没占位 / 被拒 = false
+    update: (h, md) => patchPlaceholder(h, chunksOf(md)[0]),
     cover: async (h, md) => {
       const d = dataOf(h);
       const addr = addrOfHandle(d);
-      if (!d.placeholder) return false;
-      const [first = " ", ...rest] = chunkMd(toLarkMd(md), caps.maxTextBytes);
-      const r = await api.patch(d.placeholder, markdownCardJson(first));
-      if (!r.ok) return false;
+      const [first, ...rest] = chunksOf(md);
+      if (!(await patchPlaceholder(h, first))) return false;
       // 超长答复: 第一块盖在占位卡上, 余下的照常往后发
       return !rest.length || !addr ? true : (await send(addr, { md: rest.join("\n") })).ok;
     },

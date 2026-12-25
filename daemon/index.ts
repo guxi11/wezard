@@ -41,9 +41,9 @@ import { channelNewPost, createSelfPostLog, newPostSeatOps, newPostTopicOfRef } 
 import { channelNameOf, channelNameOfBase, channelOf, channelRefOf, knownChannels, learnChannel, markChannelPostGhost, postRefOf, postsOfChannel, threadRefOf, topicRoomOf, topicRoomsOf } from "./channel-posts.js";
 import { POST_NAME_SYS, postNameDue, postNameTriggerText } from "./channel-post-name.js";
 import { healGhostRoom } from "./ghost-room.js";
-import { channelBaseOf, foreignThreadRoomId, isForeignId, isTopicRoomId, parseThreadRoomId, parseTopicRoomId, parseTopicRoomIdWith, topicOfChannelBase, topicRoomLabel } from "../shared/topic-room.js";
+import { channelBaseOf, foreignThreadRoomId, isForeignId, isTopicRoomId, parseForeignThreadId, parseThreadRoomId, parseTopicRoomId, parseTopicRoomIdWith, topicOfChannelBase, topicRoomLabel } from "../shared/topic-room.js";
 import { channelKeyOf, channelMonitorLeaveOps, channelMonitorWanted, channelGuideJoinOps, hostJoinOps, planChannelGuideTurn, topicRoomBirthOps, type ChannelGuideTurn } from "./channel-onboarding.js";
-import { rebindChannel } from "./channel-rebind.js";
+import { rebindChannel, reseatChannelHosts } from "./channel-rebind.js";
 import { loadMirrorStore } from "./mirror-store.js";
 import { startMirror } from "./mirror-bridge.js";
 import { backendFor, prewarmShell, runTmux, setTmuxTimeoutReporter, spawnTmuxClaude } from "./spawn-tmux.js";
@@ -5321,7 +5321,7 @@ const main = async (): Promise<void> => {
       }
       const body = raw as SetReq & { sessionId?: string; tmuxPane?: string; target?: string };
       if (refuseReception(res, "POST /config/set", resolveSelf(body))) return;
-      const ask = pinChatKeys(cfg, body);
+      const ask = pinChatKeys(cfg, body, (container) => roomStore.ids().some((r) => parseForeignThreadId(r)?.channel === container));
       if ("ok" in ask) { json(res, 400, ask); return; }
       const reply = (pl: Plan, text: string, extra: Record<string, unknown> = {}): void =>
         json(res, 200, { ok: true, text, ...extra });
@@ -5341,6 +5341,10 @@ const main = async (): Promise<void> => {
           patchJsonc(sourcePath, [{ path: now.jsonPath, value: now.value }]);
           const wasSkipAll = cfg.approval.mode === "skip_all";
           applyHot(cfg, now);
+          // 频道管家表被写: 该频道每个 topic room 的 host 立刻换成新绑身份在本 room 的实例 (旧 host 不离开, 同 /mirror/channel/rebind)。
+          // 只补座位不预起 pane, 首次被唤醒时泵冷启动它。
+          const seats = reseatChannelHosts({ cfg, store: wizards, stateOf: roomState, roomIds: roomStore.ids, write: (room, ops) => { hub.write(room, ops); }, path: now.path });
+          if (seats.length) roomLog.info({ path: now.path.join("."), seats }, "config_set: 频道管家表变更, topic room host 已落座");
           // 切到 skip_all 的那一刻, 切换前就挂着的卡 / hook 长轮询要一并放行 (见 releaseForSkipAll)。
           if (!wasSkipAll && cfg.approval.mode === "skip_all") {
             void releaseForSkipAll({ cards: cardPort, cfg, log }).catch((e: unknown) => log.warn({ err: errText(e) }, "skip_all release failed"));
