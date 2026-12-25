@@ -22,7 +22,7 @@ import { anchorOf, identityFieldsOf, identityOf, identityWorkspaceOf, manifestat
 import { stewardIdentityOf, stewardRoute as resolveSteward, type StewardRoute } from "./steward.js";
 import { parseInstanceName } from "./classes.js";
 import { noteNativeChannelFrame } from "./channel.js";
-import { awaitChannelOfPost, channelOf, channelOfPost, postsOfChannel } from "./channel-posts.js";
+import { awaitChannelOfPost, channelOf, channelOfPost, learnChannel, postsOfChannel } from "./channel-posts.js";
 import { settleChannelSteward } from "./onboarding.js";
 import { applyOnboarding, bindSteward, classifyOnboardingInput, GUIDE_DESC, GUIDE_TWO_WAYS, guideCandidatesOf, guideOf, guideTargetOf, judgeOnboarding, loadOnboardingStore, needsOnboarding, renderGuideOpening, renderGuideRetry, renderOnboardingDone, type OnboardingBound, type OnboardingStore } from "./onboarding.js";
 import { isApprentice } from "./apprentice.js";
@@ -1275,6 +1275,11 @@ export const installInboundRouter = (
       // 丢弃这一帧 (事件路径是兜底/正路)。
       if (!topicId) return true;
     }
+    // 飞书 / Slack 话题群: 话题 room (feishu:thread:<C>/<R>) 不是群键, 引导与绑定的粒度是容器 (feishu:chat:<C>),
+    // 与企微频道同一口径 —— 引导状态键 = 容器键, 引导化身住人说话的那个话题 room (guideRoom)。
+    // 容器已绑 (频道表 / chatPolicy) → needsOnboarding 为 false, 下面直接短路, 新话题不再进引导。
+    const thread = parseForeignThreadId(base);
+    if (thread) { guideRoom = base; base = thread.channel; }
     const store = wizardStore();
     if (!needsOnboarding(cfg, store, base)) {
       // 绑定已在 (含同频道别的帖子绑的): 在途引导状态 (出站豁免) 与引导化身一并收掉。
@@ -1285,6 +1290,8 @@ export const installInboundRouter = (
     // 与 gate 同一把 allowFrom 尺子: 陌生人交给老路 (gate 回未授权), 引导不搭理。
     const allow = cfg.wrc.allowFrom;
     if (!isAllowed(allow, authPrincipals(msg))) return false;
+    // 话题群的容器要先认成「频道」, bindSteward 才会落频道表 (chatPolicy 的读侧读不到话题键); 只在确要引导时学, 已绑的群不沾。
+    if (thread) learnChannel(cfg, base);
     const text = raw.trim();
     // 引导期每条消息落一行: 「人说了但没反应」时要先分清是没进 daemon 还是判定没走通 —— 这条
     // 路径原本一个日志都没有, 空正文那条回复也只走 replySystem (不落日志)。

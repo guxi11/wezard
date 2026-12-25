@@ -2691,10 +2691,10 @@ const main = async (): Promise<void> => {
         (t) => identityWorkspaceOf(wizards, t) || ((c) => c.runningCwd || c.defaultCwd)(m.getCwd(t)),
         plan.name,
         // 频道: 座位 = 引导所在的 topic room (频道键不是 room); 群 = base 本身。
-        ((g) => (g ? guideRoomsOf(base, g).find((r) => !!postRefOf(cfg, r)?.post) : undefined))(roomSelfOf(self)) ?? base);
+        ((g) => (g ? guideRoomsOf(base, g).find((r) => !!threadRefOf(cfg, r)?.post) : undefined))(roomSelfOf(self)) ?? base);
       roomLog.info({ room: base, ...bound, roomName: plan.roomName ?? "" }, "onboarding: steward bound (guide tool)");
+      settleBoundChannel(base); // 先坐最前再交接: 话题 room 若早有别的 founder, 交接里追加在末尾的座位当不了 host
       const handed = guideSettleRoom(base, bound, plan.roomName);
-      settleBoundChannel(base);
       if (!handed) notifyChat(base, renderOnboardingDone(bound)); // 引导不在 room 里 (老流程): 至少回报一句
       void reapGuideAfterTurn(self); // 先回成功: 这一轮的话还要说完, 收尸在轮终之后 (或 60s)
       json(res, 200, { ok: true, name: bound.name, target: bound.target, workspace: bound.workspace, fresh: bound.fresh,
@@ -3550,9 +3550,10 @@ const main = async (): Promise<void> => {
     const settleBoundChannel = (base: string): void => {
       const topicId = channelOf(cfg, base);
       if (!topicId) return;
-      const rooms = topicRoomsOf(cfg, topicId, roomStore.ids());
-      for (const room of rooms) seatChannelRoom(room, channelBaseOf(topicId));
-      roomLog.info({ room: base, topicId, rooms: rooms.length }, "onboarding: 频道交出管家 (每个 topic room 一个实例)");
+      // 坐最前 (同 config_set 写频道表 / 换绑): 话题 room 若早有别的 founder (飞书话题群在引导上线前由全局管家接待过),
+      // 追加在末尾换不了 host。引导已在 guideSettleRoom 里交接过的 room 是「已在座」, 一个字节都不写。
+      const seats = reseatChannelHosts({ cfg, store: wizards, stateOf: roomState, roomIds: roomStore.ids, write: (room, ops) => { hub.write(room, ops); }, path: ["wrc", "channel", "steward", topicId] });
+      roomLog.info({ room: base, topicId, rooms: seats.length }, "onboarding: 频道交出管家 (每个 topic room 一个实例)");
     };
     /** 引导收尸 (绑定后): 工具调用已经回成功, 等它这一轮结束 (或 60s 上限) 再 kill + drop ——
      *  半路杀 pane 会把这一轮截断在 CLI 里。它已经 leave 过 room, 所以 drop 不会再产生
@@ -3569,9 +3570,8 @@ const main = async (): Promise<void> => {
     // 群引导的落定也走频道补建: base 是频道键时, 绑定后每个 topic room 补 host (口径③);
     // 普通群 channelOf 认不出, settleBoundChannel 无操作。settleBoundChannel 幂等。
     guideSettleHook = (base, bound) => {
-      const ok = guideSettleRoom(base, bound);
       settleBoundChannel(base);
-      return ok;
+      return guideSettleRoom(base, bound);
     };
     // rolepage 的 room 历史路由 (room-ui 的第 4 个接线点): 坏账本按「没有这个 room」处理。
     setRoomReader({ ids: roomStore.ids, get: (id) => roomState(id), archived: roomStore.archivedStates });
