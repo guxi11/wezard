@@ -112,10 +112,11 @@ import { openTaskRegistry } from "./task-registry.js";
 import { type ScheduledDispatchOptions, type ScheduledResult } from "./scheduled-delivery.js";
 import { describeTrigger, nextFire, parseTrigger, WHEN_HELP } from "../shared/trigger.js";
 import { slugify, uniqueId } from "../shared/task-file.js";
-import { baseOfKey, bindTagLinker, headed, ownHead, isInternalKey, keyOf, linkTags, normalizeTag, stripSigil, tagOfKey, uniqueTag, withTagHeader } from "../shared/session-label.js";
+import { baseOfKey, bindTagLinker, headed, ownHead, isGroupBase, isInternalKey, keyOf, linkTags, normalizeTag, stripSigil, tagOfKey, uniqueTag, withTagHeader } from "../shared/session-label.js";
 import { createBulletinBoard, type BulletinSeen } from "./class-bulletin.js";
 import { appendEpisode, bulletinPath, clipForCharter, cwdOfMd, episodePath, inboxPath, mdsOf, proposedCwds, memoryPath, memoryRoot, proposeMemory, readMemory, workspaceRootOf, type MemoryScope } from "./wizard-memory.js";
 import { startSteward, stewardEnvelope, STEWARD_ID, STEWARD_RUN_MS, STEWARD_TARGET, type RefsOf } from "./memory-steward.js";
+import { bareDefersToHost, liveHostOf } from "./bare-route.js";
 import { chatBaseOf, chatNameOf, chatPolicyOf, listChatNames, peerAddress, type CharterChange, type CharterGuard } from "./chat-name.js";
 import { appointedSteward, coldStartVerdict, isStewardTarget, localManifestation, markGlobalSteward, STEWARD_KINDS, stewardIdentityOf, stewardRoute, stewardsAt } from "./steward.js";
 import { apprenticeOf, ensureApprentice, ensurePatrolTask, handoffLineOf, isApprentice } from "./apprentice.js";
@@ -250,7 +251,7 @@ const main = async (): Promise<void> => {
   /** 自己刚发的新帖 post_id (最近 N 个): channel.ts 的 topic_event 命中就不当人话落行 (!asker 之外的双保险)。 */
   const selfPosts = createSelfPostLog();
   /** 入站源解析 (§4.1): 群源已绑 / 频道帖子 (原生 @ 帧) 这句话落哪本账、谁是接待人。恒等路径 = undefined。 */
-  let sourceRouteHook: ((base: string) => { room: string; target: string; src?: string; post?: string } | undefined) | undefined;
+  let sourceRouteHook: ((base: string, o?: { bare?: boolean }) => { room: string; target: string; src?: string; post?: string } | undefined) | undefined;
   let stewardRun: ((prompt: string) => Promise<{ ok: boolean; reason?: string }>) | undefined;
   let stewardWiring: { refsOf?: RefsOf; onMerged?: (mds: readonly string[]) => void } = {};
   let scheduledTaskInject:
@@ -480,11 +481,16 @@ const main = async (): Promise<void> => {
     if (routed?.uid && roomStateOf) {
       const w: Who = { kind: "wizard", id: routed.uid };
       let st = roomStateOf(room);
-      if (st && !st.members.has(whoKey(w))) {
-        roomHub?.write(room, [{ op: "join", at: Date.now(), room, who: w, ord: st.nextOrd, via: "mention", by: author }]);
-        st = roomStateOf(room);
+      // 人没点名且 room 已有 live host: 这句交给 host (wake 规则), 不把不在 room 的 routed (退群的接待人) 拉回来。
+      const defer = bareDefersToHost({ named: a.named, state: st, routed: w,
+        hostLive: !!liveHostOf(st, (uid) => { const r = wizardStore()?.byUid(uid); return r ? { target: r.target, guide: isGuideManifestation(r) } : undefined; }) });
+      if (!defer) {
+        if (st && !st.members.has(whoKey(w))) {
+          roomHub?.write(room, [{ op: "join", at: Date.now(), room, who: w, ord: st.nextOrd, via: "mention", by: author }]);
+          st = roomStateOf(room);
+        }
+        if (st && !sameWho(roomHost(st), w)) to = [w];
       }
-      if (st && !sameWho(roomHost(st), w)) to = [w];
     }
     // 图片以 @path 文本随行 (codebuddy 的唯一通道), 账本行同时记 files。
     // 账本行只存人的原话 (rawText): prompt 里为引用加的块不进正文 —— rolepage 与之后每次
@@ -537,7 +543,7 @@ const main = async (): Promise<void> => {
         .catch(() => undefined);
     }
   }   }, sourcePath, (w, c) => guardCharter(w, c), { onboarding, viaSink: true, transports: registry,
-    sourceRoute: (base) => sourceRouteHook?.(base),
+    sourceRoute: (base, o) => sourceRouteHook?.(base, o),
     channelRoom: (base) => { const r = postRefOf(cfg, base); return r?.post ? channelRoomFor?.(r.channel, r.post, base) : undefined; },
     guideInbound: (a) => (guideInboundHook ? guideInboundHook(a) : Promise.resolve({ ok: false, reason: "room 接线还没就绪" })),
     guideSettle: (base, bound) => (guideSettleHook ? guideSettleHook(base, bound) : false),
@@ -2411,7 +2417,7 @@ const main = async (): Promise<void> => {
       const b = body as { rooms?: unknown; apply?: unknown; keepRecentHours?: unknown };
       const now = Date.now();
       const keepRecentMs = Math.max(1, Number(b.keepRecentHours ?? 48)) * 3600_000;
-      const picked = Array.isArray(b.rooms) && b.rooms.length ? b.rooms.map(String) : roomStore.ids().filter((id) => id.startsWith("chat:"));
+      const picked = Array.isArray(b.rooms) && b.rooms.length ? b.rooms.map(String) : roomStore.ids().filter(isGroupBase);
       const rooms = picked.map((id) => {
         const s = roomState(id);
         if (!s) return { room: id, error: "没有这个 room" };
@@ -2964,8 +2970,8 @@ const main = async (): Promise<void> => {
      *   - 源已绑进 room R (群源, 或存量的帖子源 bind) → 落 R, 接待 = R 的 host (不是源自己的类绑定化身);
      *   - 普通群 / 恒等路径 → undefined (现行为, stewardReception)。
      *  host 必须是 wizard 且还在名册上; 解析不出就回落恒等 (主流程不因绑定出错)。 */
-    sourceRouteHook = (base) => {
-      if (!base.startsWith("chat:")) return undefined;
+    sourceRouteHook = (base, o) => {
+      if (!isGroupBase(base)) return undefined;
       const bound = roomStore.roomOfSource(base);
       const ref = postRefOf(cfg, base);
       /** 正在处理的人话 (就是这个 base 发来的) → 经 registry 的统一解析落 room (bind > 适配器遗留钩子 > 源本身);
@@ -2991,7 +2997,19 @@ const main = async (): Promise<void> => {
         if (!target) return undefined;
         return { room: bound, target, ...(bound !== base ? { src: base } : {}), ...(ref?.post ? { post: ref.post } : {}) };
       }
-      if (!ref?.post) return undefined;
+      // 普通群的裸消息 (人没点名): room 已有 live host 而 stewardRoute 的接待人不在 room 里 (退群了 / 没入过)
+      // → 接待 = host, 不为一条裸话把已退群的接待人再拉回来。接待人在 room 里 (哪怕不是 host) 仍走原路 (undefined);
+      // 点名 `.name` 不带 bare, 也不吃这条 —— 点名仍自动入群。
+      if (!ref?.post) {
+        if (!o?.bare) return undefined;
+        const st = roomState(base);
+        const host = liveHostOf(st, (uid) => { const r = wizards.byUid(uid); return r ? { target: r.target, guide: isGuideManifestation(r) } : undefined; });
+        if (!st || !host) return undefined;
+        const steward = resolveSteward(cfg, wizardStore(), base, (t) => ((c) => c.runningCwd || c.defaultCwd)(m.getCwd(t))).target;
+        const sUid = wizards.get(steward)?.uid;
+        if (sUid && st.members.has(whoKey({ kind: "wizard", id: sUid }))) return undefined;
+        return { room: base, target: host.target };
+      }
       const key = "chat:" + ref.channel;
       if (!channelMonitorWanted(cfg, wizardStore(), key)) return undefined; // 引导期: 人话归引导
       const room = landing();

@@ -46,8 +46,9 @@ export const chatNameOf = (cfg: Config, target: string): string => {
 export const chatBaseOf = (cfg: Config, ref: string): string => {
   const r = normChatName(ref ?? "");
   if (!r) return "";
-  if (/^(?:chat|user|group|external_user):[^#/]+(?:#[^#/]+)?$/.test(r)) return baseOfKey(r);
-  if (/^(?:chat|user|group|external_user):/.test(r) || /[#/]/.test(r)) return "";
+  // 传输命名空间前缀 (feishu: / slack:) 可选: `feishu:chat:oc_…` 与 `chat:wr…` 同为 base principal。
+  if (/^(?:(?:feishu|slack):)?(?:chat|user|group|external_user):[^#/]+(?:#[^#/]+)?$/.test(r)) return baseOfKey(r);
+  if (/^(?:(?:feishu|slack):)?(?:chat|user|group|external_user):/.test(r) || /[#/]/.test(r)) return "";
   const f = fold(r);
   return entries(cfg).find(([n]) => fold(n) === f)?.[1] ?? "";
 };

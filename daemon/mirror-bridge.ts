@@ -2715,6 +2715,8 @@ export interface MirrorDispatchArgs {
   /** 人这句 @ 了机器人 (inbound 的 atBot 判据): 账本行记 mention:"bot" —— @ 了机器人的人话已有
    *  确定的接待者 (host / 被点名者), 不再交给 room 的 monitor 判决。 */
   mentionBot?: boolean;
+  /** 人这句是否显式点了名 (`.name` / 引用了某 wizard 的话)。false = 裸消息: room 已有 live host 时投 host, 不把退群的接待人拉回来; 缺省 = 老行为 (自动入群)。 */
+  named?: boolean;
   /** 这句从哪个信息源进来 (multi-source-binding §3.3): 落进承载 room 的行上写死; 缺省 = 本 room 主源。 */
   src?: string;
   /** 频道 room 的行所属帖子 id (与 src 正交)。 */

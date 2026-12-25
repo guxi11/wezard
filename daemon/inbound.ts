@@ -631,7 +631,7 @@ export interface InboundOpts {
   /** multi-source-binding §4.1: 这个入口源 (群 / 帖子群 / 频道) 该落哪本账、谁是接待人。
    *  源已绑 / 帖子源还没诞生 (落频道接待) 时给结论; 恒等路径 = undefined (走 stewardReception)。
    *  src / post = 账本行要写死的入口源与频道帖子 id (重放不推断)。 */
-  sourceRoute?: (base: string) => { room: string; target: string; src?: string; post?: string } | undefined;
+  sourceRoute?: (base: string, o?: { bare?: boolean }) => { room: string; target: string; src?: string; post?: string } | undefined;
   /** 频道原生 @ 帧 (base = 帖子自己的 chat:opk…, 已配上频道): 这个帖子的 topic room id (不开 room);
    *  没配上 = undefined。频道引导用它决定引导化身入座哪个 room。 */
   channelRoom?: (base: string) => string | undefined;
@@ -1190,7 +1190,8 @@ export const installInboundRouter = (
     if (name === ME_TAG && speaker) return ensureMeWizard(wizardStore(), speaker, meWorkspaceOf(sourcePath));
     // §4.1: 源已绑 / 帖子源首触时, 裸消息的接待对象是承载 room 的 host, 不是源自己的类绑定化身
     // (后者会给首触开一个新实例 —— 正是 P3 要停掉的行为)。
-    if (!name) return opts.sourceRoute?.(base)?.target ?? stewardReception(base);
+    // bare: 人没点名 —— 普通群里 room 已有 live host 而接待人不在 room 时, 接待 = host (点名走下面, 不吃这条)。
+    if (!name) return opts.sourceRoute?.(base, { bare: true })?.target ?? stewardReception(base);
     const store = wizardStore();
     const rec = store?.byName(name);
     if (store && rec) {
@@ -1340,7 +1341,7 @@ export const installInboundRouter = (
   };
   /** `text` 进 prompt (可带引用前缀); `spoken` = 人自己打的那部分, 账本人话行只存它;
    *  `mentionBot` = 这句 @ 了机器人 (见 atBot) —— 账本行记 mention:"bot", 不再交给 monitor 判决。 */
-  const send = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, who: string, text: string, images: string[] = [], spoken = "", mentionBot = false): Promise<void> => {
+  const send = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, who: string, text: string, images: string[] = [], spoken = "", mentionBot = false, named?: boolean): Promise<void> => {
     // 账本行只存人的原话: 信封已删 (谁说的 = 行作者, 哪个群 = 行所在 room), 管家自查 / 点名提示 /
     // 名册增量这些提醒尾巴也不在这里拼 —— 它们在唤醒渲染那一刻才挂 (wake-tail.ts / room-hub)。
     // §4.1: 入口源已绑 / 帖子源首触 → 落承载 room (不是入口 base), 行上写死 src / post。
@@ -1350,7 +1351,7 @@ export const installInboundRouter = (
     // room 模型: 人话行的去重键 = 企微 msgid (账本行 ext), 事件表已退役。
     try {
       // 回复回到发话的这个群 —— `who` 可能住在别的聊天 (名字全局可达)。
-      await bridge.dispatch({ eventId: undefined, identity: JSON.stringify(msg), originalAt: msg.create_time ? (msg.create_time < 1e12 ? msg.create_time * 1000 : msg.create_time) : Date.now(), principal: who, text, rawText: spoken || text, images, frame, streamId: msg.msgid, handle: handleOfFrame(frame), channel, speaker: `user:${msg.from.userid}`, quoted: parseQuote(msg.quote)?.body, ...(mentionBot ? { mentionBot: true } : {}), ...(sr?.src && sr.room !== sr.src ? { src: sr.src } : {}), ...(sr?.post ? { post: sr.post } : {}) });
+      await bridge.dispatch({ eventId: undefined, identity: JSON.stringify(msg), originalAt: msg.create_time ? (msg.create_time < 1e12 ? msg.create_time * 1000 : msg.create_time) : Date.now(), principal: who, text, rawText: spoken || text, images, frame, streamId: msg.msgid, handle: handleOfFrame(frame), channel, speaker: `user:${msg.from.userid}`, quoted: parseQuote(msg.quote)?.body, ...(mentionBot ? { mentionBot: true } : {}), ...(named !== undefined ? { named } : {}), ...(sr?.src && sr.room !== sr.src ? { src: sr.src } : {}), ...(sr?.post ? { post: sr.post } : {}) });
     } catch (e) {
       log.error({ err: (e as Error).message }, "bridge dispatch failed");
       try { await say(frame, msg, withTagHeader(who, `[agentteam] error: ${(e as Error).message}`), true); } catch { /* ignore */ }
@@ -1392,7 +1393,7 @@ export const installInboundRouter = (
     if (!known) log.info({ body: msg }, "rx text — unknown chat (raw)");
     const { stop } = await gate(frame, msg, text, who, tag);
     if (stop) return;
-    await send(frame, msg, who, text, [], spoken, atBot(botNames, msg, raw));
+    await send(frame, msg, who, text, [], spoken, atBot(botNames, msg, raw), tag !== "");
   };
 
   const onImage = async (frame: WsFrame<ImageMessage>): Promise<void> => {
@@ -1414,7 +1415,7 @@ export const installInboundRouter = (
     // each via macOS clipboard + Ctrl+V into the live TTY (matches Claude
     // Code's documented image paste flow → image content block, no Read tool
     // turn). Spawn-mode falls back to `@<path>` automatically.
-    await send(frame, msg, who, text, [path], "", atBot(botNames, msg, ""));
+    await send(frame, msg, who, text, [path], "", atBot(botNames, msg, ""), tag !== "");
   };
 
   const onMixed = async (frame: WsFrame<MixedMessage>): Promise<void> => {
@@ -1463,7 +1464,7 @@ export const installInboundRouter = (
     // consumed above; leaving it in would leak into Claude) and attaches the
     // quote only when it isn't already in the target's context.
     const composed = composeInbound(msg, texts.join("\n"), quoteInContext, stripAt, resolve);
-    await send(frame, msg, who, composed.text, images, composed.spoken, atBot(botNames, msg, rawText));
+    await send(frame, msg, who, composed.text, images, composed.spoken, atBot(botNames, msg, rawText), tag !== "");
   };
 
   // 文件 / 视频 (企微只在单聊里推): 落进 inbox, 以一行 `[文件: 路径 (大小)]` 注入 —— 不走剪贴板,
@@ -1480,7 +1481,7 @@ export const installInboundRouter = (
       const got = await downloadToInbox(dl, url, aeskey, msg.msgid, 0);
       // 丢了也照样告诉 agent (同 mixed): 那条流留给 bridge 回这一轮。
       const line = got ? attachmentLine(kind, got.path, got.bytes) : `[对方发来一个${kind === "file" ? "文件" : "视频"}, 下载失败 —— 请让发送者重发]`;
-      await send(frame, msg, who, [text, line].filter(Boolean).join("\n"), [], "", atBot(botNames, msg, ""));
+      await send(frame, msg, who, [text, line].filter(Boolean).join("\n"), [], "", atBot(botNames, msg, ""), tag !== "");
     };
   const onFile = onAttachment("file", (m) => (m as FileMessage).file);
   const onVideo = onAttachment("video", (m) => (m as VideoMessage).video);
@@ -1494,7 +1495,7 @@ export const installInboundRouter = (
     const { text, tag, who } = route(msg, heard);
     const { stop } = await gate(frame, msg, text, who, tag);
     if (stop) return;
-    await send(frame, msg, who, text ? `[语音转写] ${text}` : "[对方发来一段语音, 没有转写文本]", [], "", atBot(botNames, msg, heard));
+    await send(frame, msg, who, text ? `[语音转写] ${text}` : "[对方发来一段语音, 没有转写文本]", [], "", atBot(botNames, msg, heard), tag !== "");
   };
 
   // template_card_event is handled in approval module; no listener here.

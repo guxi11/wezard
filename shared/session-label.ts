@@ -94,6 +94,10 @@ export const baseOfKey = (target: string): string => {
   return h >= 0 ? target.slice(0, h) : target;
 };
 
+/** 群聊 base (而非单聊 / dm / adhoc): 企微 `chat:wr…` 与带传输命名空间的 `feishu:chat:oc_…` / `slack:chat:C…`。
+ *  只认群 id 形状 —— 飞书话题 (`feishu:thread:`) 不是它。判断「这是个群」一律走这里, 别再手写 `startsWith("chat:")`。 */
+export const isGroupBase = (base: string): boolean => /^(?:(?:feishu|slack):)?chat:./.test(base);
+
 /** Base of daemon-internal sessions (the memory steward): a home that is no chat,
  *  so it never shows in a chat roster, never gets auto-named, never takes a bubble. */
 export const INTERNAL_BASE = "wezard:internal";

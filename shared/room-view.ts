@@ -76,7 +76,7 @@ export interface RoomSourceFact {
 
 /** 源 id 的简写 (去掉 chat: 前缀, 过长截断) —— 没名字时的回落。 */
 const shortSourceId = (id: string): string => {
-  const bare = id.replace(/^chat:/, "");
+  const bare = id.replace(/^(?:(?:feishu|slack):)?chat:/, "");
   return bare.length > 10 ? bare.slice(0, 8) + "…" : bare;
 };
 

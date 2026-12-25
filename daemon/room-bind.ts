@@ -11,6 +11,7 @@ import type { Config } from "../shared/config.js";
 import { isBoundRoom, openDuties, roomHost, type BindOp, type RoomState, type UnbindOp, type Who } from "../shared/room.js";
 import { channelOf, postRefOf } from "./channel-posts.js";
 import { isTopicRoomId } from "../shared/topic-room.js";
+import { isGroupBase } from "../shared/session-label.js";
 
 /** 绑定的判定面: 索引 / 账本 / 对账闸都由调用方现取 (hot, 不缓存)。 */
 export interface BindContext {
@@ -29,7 +30,7 @@ export type BindVerdict =
  *  topic room, 不再并进别的 room (2026-11-27); 频道键 (chat:<topic_id>) 不是 room; 单聊 (user:…) 一人
  *  一 room 收益低 (非目标)。 */
 export const bindableSource = (cfg: Config, source: string): boolean => {
-  if (!source.startsWith("chat:")) return false;
+  if (!isGroupBase(source)) return false;
   return !channelOf(cfg, source);
 };
 

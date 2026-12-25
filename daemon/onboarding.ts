@@ -15,7 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { ChatPolicy, type Config } from "../shared/config.js";
 import { patchJsonc } from "../shared/config-writer.js";
 import { expandHome } from "../shared/paths.js";
-import { baseOfKey, keyOf, tagOfKey, uniqueTag } from "../shared/session-label.js";
+import { baseOfKey, isGroupBase, keyOf, tagOfKey, uniqueTag } from "../shared/session-label.js";
 import { parse } from "acorn";
 import { EXEC_SHELLS, execToolRefusal, shortToolOf } from "./exec-surface.js";
 import { instanceName, validClassName } from "./classes.js";
@@ -38,7 +38,7 @@ export interface OnboardingState {
  *  (人 2026-11-17 拍板: 整个频道一个管家); 配不上频道的帖子按普通群判。 */
 export const needsOnboarding = (cfg: Config, store: WizardStore | undefined, base: string): boolean =>
   !!cfg.defaultChat
-  && base.startsWith("chat:")
+  && isGroupBase(base)
   && !appointedChannelSteward(cfg, base)
   && !appointedSteward(cfg, base)
   && !store?.get(base);

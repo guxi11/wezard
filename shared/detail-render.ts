@@ -949,7 +949,7 @@ const DELIVERED_TIP: Readonly<Record<string, string>> = {
   channel: "评论在频道里那条消息下",
   passed: "判定无需答复, 群里没有发言",
 };
-const chatLabel = (c: string): string => (/^(?:chat|user):/.test(c) ? "未命名群" : c);
+const chatLabel = (c: string): string => (/^(?:(?:feishu|slack):)?(?:chat|user):/.test(c) ? "未命名群" : c);
 const renderPost = (h: Extract<Hint, { k: "post" }>, deco?: HandoffDeco): string => {
   const [glyph, verb0] = POST_VIA[h.via];
   const passed = h.via === "reply" && (h.delivered === "passed" || (!h.text && h.state !== "failed"));
