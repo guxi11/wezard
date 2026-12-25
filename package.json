@@ -1,6 +1,6 @@
 {
   "name": "corps-cli",
-  "version": "3.0.23",
+  "version": "0.1.0",
   "description": "Bridge Claude Code and WeCom: PreToolUse approval cards + bidirectional tmux session mirror with image paste",
   "type": "module",
   "license": "MIT",
