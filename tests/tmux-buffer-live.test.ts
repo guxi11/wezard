@@ -1,6 +1,6 @@
 // Uses an isolated server (never the wizard server). To exercise real tmux 1.8:
 // PATH=/path/to/tmux-1.8:$PATH npx tsx tests/tmux-buffer-live.test.ts
-// Add WEZARD_TEST_TMUX_VERSION='tmux 3.4' to exercise real 1.8 after a wrong probe.
+// Add CORPS_TEST_TMUX_VERSION='tmux 3.4' to exercise real 1.8 after a wrong probe.
 import assert from "node:assert/strict";
 import { createTmuxBufferPaster } from "../daemon/tmux-buffer.js";
 import { parseTmuxVersion, runTmux } from "../daemon/spawn-tmux.js";
@@ -15,7 +15,7 @@ const checked = async (args: string[]): Promise<string> => {
   return result.stdout.trim();
 };
 const version = await checked(["-V"]);
-const reportedVersion = process.env.WEZARD_TEST_TMUX_VERSION;
+const reportedVersion = process.env.CORPS_TEST_TMUX_VERSION;
 let rejectedNames = 0;
 const pasteTargets: string[] = [];
 const paste = createTmuxBufferPaster(async (args, opts) => {
@@ -72,13 +72,13 @@ try {
   }
   if (parseTmuxVersion(version) >= 3) {
     assert.equal(await checked(["show-buffer"]), sentinel, "named pastes preserve the user's default clipboard");
-    assert.ok(!(await checked(["list-buffers"])).includes("wezard-"), "successful pastes delete their named buffers");
+    assert.ok(!(await checked(["list-buffers"])).includes("corps-"), "successful pastes delete their named buffers");
   }
   const decoyBefore = await capture(decoy);
   assert.equal((await paste("%999999999", "must-not-reach-current-pane\n")).ok, false);
   assert.equal(await capture(decoy), decoyBefore, "missing target must never fall back to active pane");
   if (parseTmuxVersion(version) >= 3) {
-    assert.ok(!(await checked(["list-buffers"])).includes("wezard-"), "failed pastes also clean their named buffers");
+    assert.ok(!(await checked(["list-buffers"])).includes("corps-"), "failed pastes also clean their named buffers");
     assert.equal(await checked(["show-buffer"]), sentinel, "failure cleanup preserves unrelated clipboard");
   }
   // A rejected named load can close stdin while Node is still writing. This

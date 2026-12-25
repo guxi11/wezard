@@ -17,12 +17,12 @@ import { paneIdentityMatches, paneReclaimMatches } from "../daemon/mirror-store.
 assert.equal(paneIdentityMatches({}, undefined), true, "老记录无身份字段 → 通过 (仅凭 pane id)");
 assert.equal(paneIdentityMatches({}, { window: "w", pid: "1" }), true, "老记录 + 有 meta → 通过");
 // 存了身份: 必须窗口名与 pid 都对上。
-const rec = { tmuxWindow: "wezard-alice", tmuxPid: "4242" };
-assert.equal(paneIdentityMatches(rec, { window: "wezard-alice", pid: "4242" }), true, "窗口名+pid 都对上 → 通过");
-assert.equal(paneIdentityMatches(rec, { window: "wezard-bob", pid: "4242" }), false, "窗口名对不上 (id 被重发号) → 拒");
-assert.equal(paneIdentityMatches(rec, { window: "wezard-alice", pid: "9999" }), false, "pid 对不上 → 拒");
+const rec = { tmuxWindow: "corps-alice", tmuxPid: "4242" };
+assert.equal(paneIdentityMatches(rec, { window: "corps-alice", pid: "4242" }), true, "窗口名+pid 都对上 → 通过");
+assert.equal(paneIdentityMatches(rec, { window: "corps-bob", pid: "4242" }), false, "窗口名对不上 (id 被重发号) → 拒");
+assert.equal(paneIdentityMatches(rec, { window: "corps-alice", pid: "9999" }), false, "pid 对不上 → 拒");
 assert.equal(paneIdentityMatches(rec, undefined), false, "问不出 meta → 拒 (不猜)");
-assert.equal(paneIdentityMatches({ tmuxWindow: "wezard-alice" }, { window: "wezard-alice", pid: "" }), true,
+assert.equal(paneIdentityMatches({ tmuxWindow: "corps-alice" }, { window: "corps-alice", pid: "" }), true,
   "只存了窗口名: 只核窗口名");
 assert.equal(paneIdentityMatches({ tmuxPid: "4242" }, { window: "", pid: "4242" }), true, "只存了 pid: 只核 pid");
 

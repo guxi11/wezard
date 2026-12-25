@@ -1,4 +1,4 @@
-// 微信 (iLink / ClawBot) 传输适配器 (agentteam P2-weixin): 取代 daemon/weixin-port.ts 的 monkey-patch。
+// 微信 (iLink / ClawBot) 传输适配器 (corps P2-weixin): 取代 daemon/weixin-port.ts 的 monkey-patch。
 // 内部**委托** weixin.ts (账号表 / outbox 账本 / 频控 / typing / 媒体) 与 wx-text.ts (wxMarkdown / chunkText), 逻辑不重写;
 // 这里只做契约形状的翻译:
 //   出站  md → wxMarkdown 纯文本 → chunkText → wx.send (进 outbox, 由 weixin.ts 的 pump 按额度 / 节流发); 文件 → wx.sendMedia
@@ -70,7 +70,7 @@ export const createWeixinTransport = (opts: WeixinTransportOpts): Transport => {
   const { wx, log } = opts;
   const now = opts.now ?? Date.now;
   const manageWx = opts.manageWx ?? true;
-  const inboxDir = opts.inboxDir ?? join(tmpdir(), "wezard-weixin-inbox");
+  const inboxDir = opts.inboxDir ?? join(tmpdir(), "corps-weixin-inbox");
   const open = createOpenCards(opts.pending ?? (() => false), now);
   let sink: InboundSink | undefined;
   let up = false;

@@ -1,5 +1,5 @@
-// 宪章视图 —— 一个 wizard 出生时 wezard 压进它系统提示的那份身份, 按小节拆开、标上体量,
-// 再配一个实测的开局底座, 让人看得出「这个 wizard 一睁眼就背着多少, 其中多少是 wezard 给的」。
+// 宪章视图 —— 一个 wizard 出生时 corps 压进它系统提示的那份身份, 按小节拆开、标上体量,
+// 再配一个实测的开局底座, 让人看得出「这个 wizard 一睁眼就背着多少, 其中多少是 corps 给的」。
 // 纯函数: 输入是 detail store 的记录, daemon 与独立 svr 共用。
 import type { CharterRecord, DetailRecord, TurnDetailRecord } from "./detail-store.js";
 

@@ -179,14 +179,14 @@ try {
     writeFileSync(f, rows([
       rec("chat:C1", { name: "kappa", workspace: "/tmp/k", bornAt: 1 }),
       rec("chat:C1#two", { identity: "chat:C1", name: "kappa", bornAt: 2 }),
-      { target: "user:W9#wezard", identity: "user:W9#wezard", kind: "worker", name: "kappa-2", description: "", bornAt: 3, memory: [] },
+      { target: "user:W9#corps", identity: "user:W9#corps", kind: "worker", name: "kappa-2", description: "", bornAt: 3, memory: [] },
     ]));
     const cs = loadClassStore(join(d, "classes.json"));
     const st = loadWizardStore(f, () => undefined, cs);
     const pl = planClasses(st.all(), [], () => "");
-    assert.deepEqual(pl.renames.filter((r) => r.target === "user:W9#wezard").map((r) => r.to), ["kappa-w2"], "-N 形状让位成 -wN (保留序号)");
+    assert.deepEqual(pl.renames.filter((r) => r.target === "user:W9#corps").map((r) => r.to), ["kappa-w2"], "-N 形状让位成 -wN (保留序号)");
     assert.equal(migrateClasses(st, cs, f).migrated, 3, "两条实例 + 一条让位");
-    assert.equal(st.get("user:W9#wezard")!.name, "kappa-w2");
+    assert.equal(st.get("user:W9#corps")!.name, "kappa-w2");
     assert.equal(st.get("chat:C1#two")!.name, "kappa-2", "实例照常拿到 2 号, 不被让位挤掉");
     assert.equal(migrateClasses(loadWizardStore(f, () => undefined, cs), cs, f).migrated, 0, "第二次 0 写");
   }

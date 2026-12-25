@@ -112,7 +112,7 @@ export interface CliBackend {
   /** Plugin root env var (for hooks.json `${VAR}` resolution). */
   pluginRootEnv: "CLAUDE_PLUGIN_ROOT" | "CODEBUDDY_PLUGIN_ROOT";
   /** Flag that appends text to the session's system prompt at launch, or
-   *  undefined when the CLI has none. wezard uses it to press a wizard's
+   *  undefined when the CLI has none. corps uses it to press a wizard's
    *  identity into the process itself — a system prompt survives `/clear` and
    *  can't be squeezed out of the context window, which a first message can't
    *  promise. Undefined → the spawn silently goes without a charter rather

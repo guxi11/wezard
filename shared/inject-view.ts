@@ -2,9 +2,9 @@
 //
 // 守护进程唤醒一个 wizard 时贴进它输入框的是这样一段 (shared/room-hub 的 render):
 //
-//   【wezard-15 ↔ DavidPrice】(dm:w9506e9e4142d|wa4fcd5bff4eb) · 更早还有 3 条没列, 用 room_read 翻
+//   【corps-15 ↔ DavidPrice】(dm:w9506e9e4142d|wa4fcd5bff4eb) · 更早还有 3 条没列, 用 room_read 翻
 //   [d2581c34.7] .DavidPrice (re d2581c34.2) [done]: 已完成, commit 90d4f04…
-//   你要交代: d2581c34.7 (task, 来自 .wezard-15) —— 用 chat_reply({re, text, status}) 交代。
+//   你要交代: d2581c34.7 (task, 来自 .corps-15) —— 用 chat_reply({re, text, status}) 交代。
 //
 // 一次注入可以带多个 room 块 (块之间空一行), 每块可以有多行账本行。rolepage 要把它们
 // 逐条拆回消息, 所以解析必须按原格式认出来 —— 认不出就整段放弃 (调用方按原文画),
@@ -152,7 +152,7 @@ const isHumanAuthor = (author: string): boolean =>
 /** 一次唤醒里这一轮是谁在哪开的口: 取「你要交代」点到的行里**最后一条人话行** (live 路径只看触发行, 同口径);
  *  有交代行、但点到的都不是人话 (如同伴 chat_ask 唤醒, 未读上下文里恰好有人对别人说的话) = undefined;
  *  根本没有交代行 (room_watch 订阅者没有 duty) 才回落到全部行里最后一条人话。没有人话行 = undefined。
- *  作者认形状: 行里 wizard 写作 `.名字`、daemon 写作 `agentteam` (旧转录里是 `wezard`), 其余就是人 (nameOf 对人渲染 userid)。
+ *  作者认形状: 行里 wizard 写作 `.名字`、daemon 写作 `corps` (旧转录里是 `agentteam` / `wezard`), 其余就是人 (nameOf 对人渲染 userid)。
  *  人话信封删了之后, 重载接回这一轮的出处只剩这一处 —— 与 parseInjection 读同一个唤醒头 / 行头。 */
 export const humanOpening = (raw: string): { room: string; roomHash?: string; mark?: string; speaker: string } | undefined => {
   const blocks = (parseInjection(raw) ?? []).map(expandIds);

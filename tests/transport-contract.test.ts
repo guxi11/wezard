@@ -88,7 +88,7 @@ assert.deepEqual(supports("dm", noThreads), { ok: true, missing: [], degraded: [
 
 // ── 3. 中立 Card → 编号菜单 ──────────────────────────────────────────
 const approval: Card = {
-  id: "r1", from: { label: "🧙 .alice", tone: "alert" }, title: "部署到生产", quote: { text: "kubectl apply -f x.yaml", url: "http://x/detail" },
+  id: "r1", from: { label: "👮 .alice", tone: "alert" }, title: "部署到生产", quote: { text: "kubectl apply -f x.yaml", url: "http://x/detail" },
   facts: [{ label: "危险", value: "命中「kubectl apply」" }], links: [{ label: "🔍 完整命令 · 详情", url: "http://x/detail" }],
   menu: { label: "更多", items: [{ key: "FULLCMD|r1", label: "📄 展开完整命令" }] },
   buttons: [{ key: "r1|deny", label: "❌" }, { key: "r1|allow", label: "✅ 确认执行", tone: "danger" }],

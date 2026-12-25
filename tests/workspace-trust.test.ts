@@ -111,7 +111,7 @@ for (const text of ["{", "null", "[]", '{"projects":[]}', '{"projects":null}', J
   assert.throws(() => workspaceTrustConfig(text, cwd));
 }
 
-const root = mkdtempSync(join(tmpdir(), "wezard-trust-test-"));
+const root = mkdtempSync(join(tmpdir(), "corps-trust-test-"));
 try {
   const physical = join(root, "physical");
   const alias = join(root, "alias");
@@ -124,7 +124,7 @@ try {
 // 但那是输入框内容, 不是等人点/等人的框 —— 通知与就绪判定都不该认 (2026-11-19 误报)。
 const pasted = [
   "● REPL · 读 respawn 附近 store.set(7914)",
-  "> 就按上面这件事收口; 已做完就用 @wezard-15 RESULT: 交差。",
+  "> 就按上面这件事收口; 已做完就用 @corps-15 RESULT: 交差。",
   "> 1. 账本目录统一由 stateDir 派生",
   "> 2. 第 8 步加 O2 闸",
   "───────────────────────────────────────",

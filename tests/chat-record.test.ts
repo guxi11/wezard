@@ -53,15 +53,15 @@ say(s, { author: me, text: "我自己说的" }); // 自己的发言不进批
 // ── 2. reminder chatlog: 属性登记 / TAIL_ORDER / 剥离 / 折叠 label ──
 {
   assert.deepEqual(Object.keys(REMINDER_KINDS.chatlog), ["chat", "from", "to", "owes"], "chatlog 属性表");
-  const block = renderReminder({ agentteam: "chatlog", chat: "chat:wrA", from: "3", to: "9", owes: "2" }, ["群里的新话:"]);
+  const block = renderReminder({ corps: "chatlog", chat: "chat:wrA", from: "3", to: "9", owes: "2" }, ["群里的新话:"]);
   const parsed = parseReminders(block)[0]!;
   assert.equal(parsed.attrs.chat, "chat:wrA");
   assert.equal(parsed.attrs.from, "3");
   assert.equal(parsed.attrs.to, "9");
   assert.equal(parsed.attrs.owes, "2");
   assert.ok(TAIL_ORDER.indexOf("chatlog") > TAIL_ORDER.indexOf("mention") && TAIL_ORDER.indexOf("chatlog") < TAIL_ORDER.indexOf("roster"), "排在 mention 之后 roster 之前");
-  const tail = renderTail(renderReminder({ agentteam: "hint" }, ["旁注"]), block);
-  assert.ok(tail.indexOf('agentteam="hint"') < tail.indexOf('agentteam="chatlog"'), "信封/旁注在前, chatlog 按表排");
+  const tail = renderTail(renderReminder({ corps: "hint" }, ["旁注"]), block);
+  assert.ok(tail.indexOf('corps="hint"') < tail.indexOf('corps="chatlog"'), "信封/旁注在前, chatlog 按表排");
   assert.equal(stripReminders("正 文" + block), "正 文", "stripReminders 剥得掉 chatlog");
   assert.equal(parseEnvelope(block), undefined, "chatlog 不是信封, 不干扰轮次归属");
   assert.deepEqual(reminderLabel(parsed), { label: "聊天记录", machine: true });
@@ -69,10 +69,10 @@ say(s, { author: me, text: "我自己说的" }); // 自己的发言不进批
 
 // ── 4. room 工具面: 沟通口子是 chat_* + room_*, 旧的 chat_members / read_chat / tell_peer 退场 ──
 const toolNames = async (): Promise<string[]> => {
-  const { createWezardServer } = await import("../mcp/tools.js");
+  const { createCorpsServer } = await import("../mcp/tools.js");
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
-  const server = createWezardServer();
+  const server = createCorpsServer();
   const client = new Client({ name: "probe", version: "0" }, { capabilities: {} });
   const [t1, t2] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(t1), client.connect(t2)]);

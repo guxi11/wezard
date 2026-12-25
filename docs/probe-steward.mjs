@@ -9,21 +9,21 @@ import { stewardRoute, isStewardTarget, appointedSteward, markGlobalSteward } fr
 const home = homedir();
 const tmp = mkdtempSync(join(tmpdir(), "probe-"));
 const wizFile = join(tmp, "wizards.json");
-copyFileSync(join(home, ".wezard/wizards.json"), wizFile);
-const cfgRes = loadConfig(join(home, ".wezard/config.jsonc"));
+copyFileSync(join(home, ".corps/wizards.json"), wizFile);
+const cfgRes = loadConfig(join(home, ".corps/config.jsonc"));
 const cfg = cfgRes.config ?? cfgRes;
 const store = loadWizardStore(wizFile, () => undefined);
 const mig = migrateIdentities(store, wizFile);
 const gsBoot = markGlobalSteward(store, cfg.defaultChat);
-const mirror = JSON.parse(readFileSync(join(home, ".wezard/mirror-attachments.json"), "utf8"));
+const mirror = JSON.parse(readFileSync(join(home, ".corps/mirror-attachments.json"), "utf8"));
 const cwdOf = (t) => { const a = mirror[t]; return (a && (a.cwd || a.pendingCwd)) || ""; };
 const attached = (t) => !!mirror[t];
 const raw = JSON.parse(readFileSync(wizFile, "utf8"));
 const bases = new Set();
-for (const t of Object.keys(raw)) { const b = t.split("#")[0]; if (!b.startsWith("wezard:")) bases.add(b); }
+for (const t of Object.keys(raw)) { const b = t.split("#")[0]; if (!b.startsWith("corps:")) bases.add(b); }
 for (const c of Object.values(cfg.chats ?? {})) bases.add(c);
-for (const k of Object.keys(cfg.chatPolicy ?? {})) if (k !== "wezard") bases.add(k);
-for (const t of Object.keys(mirror)) { const b = t.split("#")[0]; if (!b.startsWith("wezard:")) bases.add(b); }
+for (const k of Object.keys(cfg.chatPolicy ?? {})) if (k !== "corps") bases.add(k);
+for (const t of Object.keys(mirror)) { const b = t.split("#")[0]; if (!b.startsWith("corps:")) bases.add(b); }
 const chatName = (b) => Object.entries(cfg.chats ?? {}).find(([, v]) => v === b)?.[0] ?? "";
 const N = (t) => store.get(t)?.name ?? "";
 const rows = [];
@@ -46,7 +46,7 @@ for (const base of [...bases].sort()) {
 }
 const all = store.all();
 const identities = new Set(all.map((w) => w.identity || w.target));
-const chatCount = new Set(all.map((w) => w.target.split("#")[0]).filter((b) => !b.startsWith("wezard:"))).size;
+const chatCount = new Set(all.map((w) => w.target.split("#")[0]).filter((b) => !b.startsWith("corps:"))).size;
 const gs = all.filter((w) => w.kind === "global-steward").map((w) => w.target);
 const out = [];
 out.push("== 管家接待解析表 (v3 dd8c890; 现场副本模拟 v3 boot: 迁移 " + mig.migrated + " 条, 全局管家锚点 " + gsBoot.target + ") ==");

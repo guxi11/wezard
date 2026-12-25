@@ -1,4 +1,4 @@
-// room 的「给人看」分类 (agentteam 阶段 2 · P2-rolepage): 服务端把 语义 kind × 传输 × 人话标签 一次算好随 /api/world、
+// room 的「给人看」分类 (corps 阶段 2 · P2-rolepage): 服务端把 语义 kind × 传输 × 人话标签 一次算好随 /api/world、
 // /api/room、/api/search 下发, 前端不再从 id 前缀猜种类、也不再写死「企微」。纯函数, 无 IO。
 // 判据全部来自 shared/room-kind.ts (kindOf / transportOfRoomId); 本文件只加两样东西: 传输的显示名、(kind × 传输) → 标签。
 import { DEFAULT_ACCOUNT } from "./account-ns.js";

@@ -27,7 +27,7 @@ const ingested: ChannelHuman[] = [];
 const pairedCalls: Array<[string, string, string]> = [];
 const client = {
   wsManager: { handleFrame: (_f: unknown) => {} },
-  reply: async (_h: unknown, body: { post_id_list?: string[] }) => ({ body: { post_list: [{ post_id: body.post_id_list?.[0], content: "@wezard hi" }] } }),
+  reply: async (_h: unknown, body: { post_id_list?: string[] }) => ({ body: { post_list: [{ post_id: body.post_id_list?.[0], content: "@corps hi" }] } }),
 };
 installChannelEvents(client as never, cfg, log, {
   nativeWaitMs: 400,
@@ -62,7 +62,7 @@ assert.equal(ingested.length, 1);
 assert.equal(ingested[0]!.room, "topic:topicT/p3", "没配对也不落频道: 第一条事件就是它自己的 topic room");
 assert.equal((ingested[0] as { post?: string }).post, undefined, "topic room 的行不带 post");
 assert.equal(ingested[0]!.mention, "bot");
-assert.ok(ingested[0]!.text.includes("@wezard hi"));
+assert.ok(ingested[0]!.text.includes("@corps hi"));
 
 // ④ 一帧只抵一个事件: 一条原生帧 + 两个事件 → 一个被认领, 另一个兜底。
 noteNativeChannelFrame("tester", "chat:opkC");
@@ -90,7 +90,7 @@ const { installInboundRouter } = await import("../daemon/inbound.js");
 const handlers = new Map<string, (f: unknown) => unknown>();
 const bridge = { hasMirrorTarget: () => false, status: () => ({ mirrors: [] }), getCwd: () => ({ runningCwd: "", pendingCwd: "", defaultCwd: "" }), chatRoster: () => [], peers: async () => [] };
 installInboundRouter({ on: (e: string, h: (f: unknown) => unknown) => handlers.set(e, h), replyStream: async () => ({}) } as never, cfg, log, bridge as never, join(ROOT, "unused.jsonc"), (() => {}) as never);
-handlers.get("message")!({ headers: { req_id: "n7" }, body: { msgid: "n7", chattype: "group", chatid: "opkE", from: { userid: "tester" }, msgtype: "text", text: { content: "@wezard hi" }, compat_info: { source: "channel" } } });
+handlers.get("message")!({ headers: { req_id: "n7" }, body: { msgid: "n7", chattype: "group", chatid: "opkE", from: { userid: "tester" }, msgtype: "text", text: { content: "@corps hi" }, compat_info: { source: "channel" } } });
 atBot("p7");
 await sleep(700);
 assert.equal(ingested.length, 4, "inbound 记下的原生频道帧抵掉同一句的 topic_at_bot");

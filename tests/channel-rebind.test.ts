@@ -38,16 +38,16 @@ const world = (tag: string) => {
     daemon: { stateDir: state },
     defaultChat: "user:home",
   });
-  cfg.wrc.channel.steward = { [TOPIC]: "wezard" };
+  cfg.wrc.channel.steward = { [TOPIC]: "corps" };
   const src = join(dir, "config.jsonc");
   writeFileSync(src, "{\n  \"bot\": { \"botId\": \"b\" }\n}\n");
   const classes = loadClassStore(join(dir, "classes.json"));
-  classes.create({ id: "user:T", name: "wezard", role: "steward", workspace: OLD_WS, nextOrdinal: 19 });
+  classes.create({ id: "user:T", name: "corps", role: "steward", workspace: OLD_WS, nextOrdinal: 19 });
   const store: WizardStore = loadWizardStore(join(dir, "wizards.json"), () => undefined, classes);
-  store.upsert("user:T", { identity: "user:T", kind: "global-steward", name: "wezard", workspace: OLD_WS, description: "wezard 群管家: 分派与验收" });
+  store.upsert("user:T", { identity: "user:T", kind: "global-steward", name: "corps", workspace: OLD_WS, description: "corps 群管家: 分派与验收" });
   // 三个 room 的旧实例 (每个 room 自己的那个) + 各自的 monitor。
   const seat: Record<string, string> = {};
-  for (const [room, name, ord] of [[BASE, "wezard-16", 16], [POST_A, "wezard-17", 17], [POST_B, "wezard-18", 18]] as const) {
+  for (const [room, name, ord] of [[BASE, "corps-16", 16], [POST_A, "corps-17", 17], [POST_B, "corps-18", 18]] as const) {
     const target = room + "#" + name;
     store.upsert(target, { identity: "user:T", kind: "global-steward", ordinal: ord, name, workspace: OLD_WS });
     store.upsert(room + "#monitor", { identity: room + "#monitor", kind: "monitor", name: "monitor-" + ord });
@@ -99,7 +99,7 @@ const runRebind = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof 
   assert.equal(r.classId, BASE, "新类的锚点 = 频道键 chat:<topic_id> 上的身份记录 (频道没有 room, 它只是身份锚点)");
   assert.equal(w.cfg.wrc.channel.steward?.[TOPIC], "cc-wecom", "频道表写类名");
   assert.equal(w.classes.byName("cc-wecom")!.workspace, w.newWs, "类的工作区 = 目标目录");
-  assert.equal(w.classes.byName("cc-wecom")!.description, "wezard 群管家: 分派与验收", "职责从旧绑定的锚点抄一份");
+  assert.equal(w.classes.byName("cc-wecom")!.description, "corps 群管家: 分派与验收", "职责从旧绑定的锚点抄一份");
   assert.deepEqual(r.rooms.map((f) => f.room), [POST_A, POST_B, TOPIC_C], "只遍历 topic room (旧帖子 room + 新 topic room), 不含存档频道 room");
 
   // 三个 room: host 都是新类的本 room 实例, 名字 <类名>-N (1 号是频道键上的身份锚点)。
@@ -122,8 +122,8 @@ const runRebind = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof 
   assert.ok([...w.rooms.get(POST_A)!.members.values()].some((m) => m.who.id === w.seat[POST_A]), "旧 host 没有离开帖子 room");
 
   // 旧实例一个字节没动。
-  assert.equal(w.store.get(BASE + "#wezard-16")!.name, "wezard-16");
-  assert.equal(w.store.get(POST_B + "#wezard-18")!.name, "wezard-18");
+  assert.equal(w.store.get(BASE + "#corps-16")!.name, "corps-16");
+  assert.equal(w.store.get(POST_B + "#corps-18")!.name, "corps-18");
 
   // ── ④ 幂等 ─────────────────────────────────────────────────────────
   const again = runRebind(w);
@@ -137,14 +137,14 @@ const runRebind = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof 
 // ── ② 目录已有类: 复用 (不建新类), 每个 topic room 只是领一个新实例 ───────────
 {
   const w = world("reuse");
-  const before = w.classes.byName("wezard")!;
+  const before = w.classes.byName("corps")!;
   w.classes.create({ id: "chat:wrOtherX", name: "repo", role: "steward", workspace: w.newWs, nextOrdinal: 2 });
   w.store.upsert("chat:wrOtherX", { identity: "chat:wrOtherX", kind: "steward", ordinal: 1, name: "repo-1", workspace: w.newWs });
   const r = runRebind(w, { name: undefined });
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.createdClass, false);
   assert.equal(r.className, "repo", "按 <bot, role, workspace> 复用已有类");
-  assert.equal(w.classes.byName("wezard")!.id, before.id, "旧类不动");
+  assert.equal(w.classes.byName("corps")!.id, before.id, "旧类不动");
   assert.equal(w.store.get(r.rooms[0]!.seat)!.name, "repo-2");
   assert.equal(w.store.get(r.rooms[2]!.seat)!.name, "repo-4");
 }
@@ -152,7 +152,7 @@ const runRebind = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof 
 // ── ③ 拒绝: 同名的类在别的目录 / 不是频道 / 目录不存在 ─────────────────────
 {
   const w = world("refuse");
-  const bad = runRebind(w, { name: "wezard" });
+  const bad = runRebind(w, { name: "corps" });
   assert.equal(bad.ok, false);
   assert.match(bad.reason ?? "", /工作区/);
   const notChannel = runRebind(w, { topicId: "CiUnknown" });
@@ -161,13 +161,13 @@ const runRebind = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof 
   const noDir = runRebind(w, { workspace: join(w.dir, "missing") });
   assert.equal(noDir.ok, false);
   assert.match(noDir.reason ?? "", /目录不行/);
-  assert.equal(w.cfg.wrc.channel.steward?.[TOPIC], "wezard", "拒绝时频道表不动");
+  assert.equal(w.cfg.wrc.channel.steward?.[TOPIC], "corps", "拒绝时频道表不动");
 }
 
 // ── ④ 帖子级旧绑定: 换绑时清掉 (同频道只留频道表一条) ────────────────────
 {
   const w = world("clear");
-  w.cfg.chatPolicy = { ...(w.cfg.chatPolicy ?? {}), [POST_A]: { ...(w.cfg.chatPolicy?.[POST_A] ?? {}), steward: "wezard" } } as typeof w.cfg.chatPolicy;
+  w.cfg.chatPolicy = { ...(w.cfg.chatPolicy ?? {}), [POST_A]: { ...(w.cfg.chatPolicy?.[POST_A] ?? {}), steward: "corps" } } as typeof w.cfg.chatPolicy;
   const r = runRebind(w);
   assert.equal(r.ok, true, r.reason);
   assert.equal(w.cfg.chatPolicy?.[POST_A]?.steward, undefined, "帖子级旧绑定被清掉");

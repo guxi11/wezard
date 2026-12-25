@@ -52,7 +52,7 @@ const reply = (room: string): MsgRow => ({
 }
 
 // ⑤ 入站决定挂不挂占位气泡的判据: 帖子 / 频道源一律不挂 (挂了没人收口, 企微留一条不会消失的
-//    「…」——2026-12-05 人报的 🧙 tpmt-100: … 气泡); 群 / 微信照旧挂。
+//    「…」——2026-12-05 人报的 <emoji> tpmt-100: … 气泡); 群 / 微信照旧挂。
 {
   assert.equal(topicOutboundSource(TOPIC, deps), true, "topic room 的占位气泡开不得");
   assert.equal(topicOutboundSource(POST_ROOM, deps), true, "存量帖子 room 的占位气泡开不得");

@@ -18,13 +18,13 @@ const A = W(uid(1)), B = W(uid(2)), H1 = H("U1");
 const now = Date.now();
 const G = room("chat:wrG", [A, H1, B], now - 5000);
 // q1 是「老行」: 人话信封删之前落账的人话行 text 末尾还带着信封 —— 读侧 (rowText) 剥掉, 老行不改写。
-const q1 = say(G, { author: H1, kind: "say", text: "跑个测试\n<system-reminder wezard=\"envelope\" kind=\"human\" from=\"U1\">\n</system-reminder>", origin: "inbound" }, { now: now - 3500 });
+const q1 = say(G, { author: H1, kind: "say", text: "跑个测试\n<system-reminder corps=\"envelope\" kind=\"human\" from=\"U1\">\n</system-reminder>", origin: "inbound" }, { now: now - 3500 });
 
 const turn: TurnDetailRecord = {
   kind: "turn", id: "t1", createdAt: now - 3000, updatedAt: now - 1000, closed: true,
   target: "chat:wrG#guide", sessionId: "s1", channel: "chat:wrG",
   // room 注入: 头一行【room】(id), 下面一行一条账本行 (reminder 被压进同一行)。
-  userQuery: `【群G】(chat:wrG)\n[${q1.id}] 张三: 跑个测试 <system-reminder agentteam="envelope" kind="human" from="U1"> </system-reminder>`,
+  userQuery: `【群G】(chat:wrG)\n[${q1.id}] 张三: 跑个测试 <system-reminder corps="envelope" kind="human" from="U1"> </system-reminder>`,
   items: [
     { t: "tool_use", toolUseId: "u1", toolName: "Bash", toolInput: { command: "ls" }, ts: now - 2500 },
     { t: "tool_result", toolUseId: "u1", body: "a\nb", ts: now - 2400 },
@@ -42,7 +42,7 @@ const far = say(G, { author: A, kind: "say", text: "一小时前说过的一句"
 // 账本时代的一轮, 只有 CLI 终句、没写进账本: 没说出去 —— 终句进过程框, 没有气泡。
 const quiet: TurnDetailRecord = {
   kind: "turn", id: "t2", createdAt: now - 900, updatedAt: now - 800, closed: true,
-  target: "chat:wrG#guide", sessionId: "s1", channel: "chat:wrG", userQuery: "[agentteam] 你这一轮被唤醒处理的 x 还没交代",
+  target: "chat:wrG#guide", sessionId: "s1", channel: "chat:wrG", userQuery: "[corps] 你这一轮被唤醒处理的 x 还没交代",
   items: [{ t: "text", body: "自言自语", ts: now - 850, final: true }],
 } as TurnDetailRecord;
 const store = { get: (id: string) => (id === "t1" ? turn : id === "t2" ? quiet : undefined), list: () => [turn, quiet] } as unknown as DetailStore;
@@ -94,7 +94,7 @@ const run = async (): Promise<void> => {
   assert.equal(quietOut.id, "t2:out");
   assert.match(quietOut.html, /note aside/, "没写进账本的 CLI 终句只进过程框");
   assert.ok(!/class="say"/.test(quietOut.html) && !quietOut.said, "没说出去就没有气泡");
-  assert.equal(late.stream[4].text, "[agentteam] 你这一轮被唤醒处理的 x 还没交代", "不是 room 注入的入消息照常画");
+  assert.equal(late.stream[4].text, "[corps] 你这一轮被唤醒处理的 x 还没交代", "不是 room 注入的入消息照常画");
   assert.equal(late.stream[0].kind, "ledger", "没有对应轮次的行仍独立成行");
   assert.equal(late.stream[0].row.id, far.id);
 

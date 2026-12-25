@@ -7,6 +7,7 @@ import { parseForeignThreadId } from "../shared/topic-room.js";
 import type { WSClient, WsFrame, TextMessage, ImageMessage, MixedMessage, FileMessage, VideoMessage, VoiceMessage, BaseMessage, QuoteContent } from "@wecom/aibot-node-sdk";
 import { attachmentLine, inboxName, saveToInbox, sniffExt } from "./media.js";
 import type { Logger } from "pino";
+import { BUILTIN_BOT_NAMES, tierEmoji } from "../shared/brand-ids.js";
 import { type Config } from "../shared/config.js";
 import type { MirrorBridge } from "./mirror-bridge.js";
 import { resolveCliBackend } from "../shared/cli-backends.js";
@@ -54,7 +55,7 @@ const chatPrincipal = (msg: BaseMessage): string =>
   isNamespaced(msg.chatid) ? msg.chatid
   : msg.chattype === "group" && msg.chatid ? `chat:${msg.chatid}` : `user:${msg.from.userid}`;
 
-// 寻址靠 wizard 的**全局名字** —— 人点名单写作 `.name` (`🧙 name` 同样认, 双态), 它可能住在任何一个聊天里。
+// 寻址靠 wizard 的**全局名字** —— 人点名单写作 `.name` (`👮 name` 之类带记号的写法同样认, 双态), 它可能住在任何一个聊天里。
 // Must be space-delimited or edge-of-string so paths / extensions like `a.ts`
 // survive. 一条消息只认**一个**路由名字, 且**只做前缀匹配**: 清洗之后 (链接标记
 // 还原成裸 `.name`、@ 已由 stripAt 剥掉、去掉开头的空白与不可见字符) 落在**消息
@@ -206,9 +207,9 @@ const renderModelReply = (text: string, who: string, info: ModelInfo, defaultCli
   const name = displayName(who) || tagOf(who) || who;
   const hasArg = text.trim().split(/\s+/).length > 1;
   const tip = hasArg ? " · /model 不切换, 换模型请让 wizard 用 set_model 或改 config" : "";
-  if (!info) return `[agentteam] .${name} 当前无活会话${defaultCli ? `, 新会话用 ${defaultCli} 默认模型 (config 的 tiers 可按档固定)` : ""}${tip}`;
+  if (!info) return `[corps] .${name} 当前无活会话${defaultCli ? `, 新会话用 ${defaultCli} 默认模型 (config 的 tiers 可按档固定)` : ""}${tip}`;
   const model = (info.jsonlPath ? lastModel(info.jsonlPath) : "") || info.model || "CLI 默认 (本会话还没发过言)";
-  return `[agentteam] .${name} 当前模型: ${model} · effort ${info.effort || "默认"} · cli ${info.cli}${tip}`;
+  return `[corps] .${name} 当前模型: ${model} · effort ${info.effort || "默认"} · cli ${info.cli}${tip}`;
 };
 const isHelpCommand =(text: string): boolean => /^\/(?:help|\?|h)$/i.test(text.trim());
 
@@ -217,7 +218,7 @@ const isHelpCommand =(text: string): boolean => /^\/(?:help|\?|h)$/i.test(text.t
 // prompt forwarded to the bound Claude session.
 const renderHelp = (): string =>
   [
-    "*agentteam 命令*",
+    "*corps 命令*",
     "",
     "▎会话",
     "`/new` 用配置的默认 CLI 新建 wizard 并绑定本聊天 (不继承上下文)",
@@ -240,7 +241,7 @@ const renderHelp = (): string =>
     "每个 wizard 有一个**全局唯一**的名字;你点名写作 `.name`。类名是一个人的设定 (`X`), 实例地址是 `X-1`、`X-2`… (新群由引导落定)。",
     "消息里带 `.name`(如 `.docs 帮我改 README`)就是找那一个 —— 它可以住在任何一个聊天里,",
     "回复会回到你说话的这个群;不带 = 本聊天默认那个。开头写一个还不存在的 `.x` = 在这里叫出一个新的 x。",
-    "它们的回复以 `🧙 name` 打头。`/clear .x`、`/pwd .x`、`/stop .x` 同理按名字走 (`🧙 x` 写法同样认)。", 
+    `它们的回复以 \`${tierEmoji()} name\` 打头 (emoji 随 wizard 的档位而变)。\`/clear .x\`、\`/pwd .x\`、\`/stop .x\` 同理按名字走 (带 emoji 的写法同样认)。`, 
     "`.me …` 是**你的个人分身**: 在任何聊天里说都只进你和它的私有对话 (带〔.me〕标注, 不进本群记录), 回复发回你说话的地方。它替你协调派活、直接找别的 wizard, 审批卡发你私聊。", 
     "wizard 知道自己是谁、在哪个目录、还有谁在,也能给自己改名、写职责、记长期记忆、上下文满了自己交接重开。",
     "wizard 之间在 room 里说话: 两人私聊 / 三人以上的临时 room 只在 rolepage 看得到,说进本群的才进企微。",
@@ -298,7 +299,7 @@ const parseSessionsCommand = (text: string): { arg: string } | undefined => {
 // Render the scanned session list into a WeCom-friendly markdown block. The
 // session currently mirrored to this chat's target (if any) is flagged.
 const renderSessionsList = (sessions: SessionInfo[], currentSid: string): string => {
-  if (sessions.length === 0) return "[agentteam] 未发现正在运行的 Agent 会话";
+  if (sessions.length === 0) return "[corps] 未发现正在运行的 Agent 会话";
   // Only annotate the CLI when the list actually spans more than one — with a
   // single backend the tag is pure noise on every row.
   const mixed = new Set(sessions.map((s) => s.cli)).size > 1;
@@ -306,10 +307,10 @@ const renderSessionsList = (sessions: SessionInfo[], currentSid: string): string
     const here = s.sessionId === currentSid ? " ⬅️ 当前" : "";
     const dir = s.cwd.replace(/^.*\//, "") || s.cwd || "?";
     const cli = mixed ? ` _(${s.cli})_` : "";
-    return `${s.label || "🧙"} \`${s.sessionId.slice(0, 8)}\` ${dir}${cli}${here}`;
+    return `${s.label || tierEmoji()} \`${s.sessionId.slice(0, 8)}\` ${dir}${cli}${here}`;
   });
   return [
-    "[agentteam] 正在运行的会话：",
+    "[corps] 正在运行的会话：",
     ...lines,
   ].join("\n");
 };
@@ -328,7 +329,7 @@ const dirOf = (p: PeerInfo): string => p.cwd.replace(/^.*\//, "") || p.cwd;
 // they actually differ. Rows are blank-line separated so a wrapped summary can't
 // visually merge into the next peer.
 const renderPeers = (peers: PeerInfo[], chatName: string): string => {
-  if (peers.length === 0) return "[agentteam] 本聊天还没有 wizard。";
+  if (peers.length === 0) return "[corps] 本聊天还没有 wizard。";
   const reg = wizardStore();
   const dirs = uniq(peers.map(dirOf));
   const clis = uniq(peers.map((p) => p.cli));
@@ -360,7 +361,7 @@ const renderPeers = (peers: PeerInfo[], chatName: string): string => {
   });
   const named = chatName || peers.find((p) => p.chat)?.chat || "";
   return [
-    `[agentteam] 本聊天${named ? ` \`${named}\`` : ""}的 wizard · ${peers.length} 个${shared.length ? ` · ${shared.join(" · ")}` : ""}`,
+    `[corps] 本聊天${named ? ` \`${named}\`` : ""}的 wizard · ${peers.length} 个${shared.length ? ` · ${shared.join(" · ")}` : ""}`,
     "",
     ...rows,
   ].join("\n");
@@ -409,7 +410,7 @@ const stripName = (text: string, name: string): string =>
 
 // DMs can't @ a bot — any "@" the user types is content (e.g. "@src/foo.ts"),
 // so name detection is group-only. 配置里写死的名字 (`wrc.botNames`) 则任何
-// 场景都剥: 单聊里手打 "@wezard /usage" 同样不该漏进 prompt。
+// 场景都剥: 单聊里手打 "@corps /usage" 同样不该漏进 prompt。
 /** 下面各有 message.<type> 监听的 msgtype —— 与 SDK handleMessageCallback 的 switch 对齐。 */
 const ROUTED_MSGTYPES = new Set<string>(["text", "image", "mixed", "voice", "file", "video"]);
 /** 不是人发的一句话, 不回「暂不支持」(stream 是流式刷新回调, event 正常走事件通道)。 */
@@ -417,7 +418,6 @@ const NO_REPLY_MSGTYPES = new Set<string>(["stream", "event"]);
 const isGroup = (msg: BaseMessage): boolean => msg.chattype === "group" && !!msg.chatid;
 /** 企微原生帧的来源标记: "channel" = 频道帖子里的 @ (base 是帖子自己的 opk 群, 见 channel-posts.ts)。 */
 const sourceOf = (msg: BaseMessage): string => (msg as { compat_info?: { source?: string } }).compat_info?.source ?? "";
-const BUILTIN_BOT_NAMES = ["agentteam", "wezard"] as const;
 /** 非企微传输的提及事实 (transport/line-frame.ts 随帧带来): 有它就信它 —— 适配器已剥掉正文里的 @bot, 文本里推不出来。企微帧没有这个字段, 走原来的文本判据。 */
 const mentionFactsOf = (msg: BaseMessage): MentionFacts | undefined => (msg as { wz_mention?: MentionFacts }).wz_mention;
 
@@ -508,11 +508,11 @@ const isLastResponseQuote = (target: string, quoted: string): boolean =>
 
 // ── 引用即路由 ─────────────────────────────────────────────────────────
 // 群里要跟 `.fix` 说话,手打名字太慢 —— 直接引用它的气泡即可。每条出站气泡都
-// 带 `🧙 name：` 头 (withTagHeader; 旧气泡是 `.name:`, 双态都认),所以引用文本自带路由信息;用户自己发的
+// 带 `👮 name：` 头 (withTagHeader; 旧气泡是 `.name:`, 双态都认),所以引用文本自带路由信息;用户自己发的
 // 行首 `.fix 干活` 同样算数(限行首,否则正文里随手写的 .gitignore 会误判)。
 // `body` 是剥掉头/tag 后的净引用内容,用于跟目标 context 比对。
 // `tag`   = 路由目标(引用继承的投递 tag)。
-// `srcTag` = 引用气泡真正出自哪个会话 —— 仅 bot 气泡可知(反解 `🧙 name：` / `.name:` 头)。
+// `srcTag` = 引用气泡真正出自哪个会话 —— 仅 bot 气泡可知(反解 `👮 name：` / `.name:` 头)。
 //            去重要比对的是「内容在不在源会话」,而非路由目标: 带着引用新建 /
 //            改投到别的 tag 时,目标会话是空的,只有源会话里才有那段原文。
 //            `srcTag===undefined` 表示源未知(用户自己打的引用),回退到按目标查。
@@ -561,7 +561,7 @@ export const composeInbound = (
     return { text: consumed ? cleaned : `${renderQuotePrefix(q.body)}${cleaned}`, tag, promoted: false, spoken: cleaned };
   }
   if (q && !consumed) {
-    // 提成正文时也剥一次 @mention,让 "@wezard /usage" → "/usage" 命中命令路径。
+    // 提成正文时也剥一次 @mention,让 "@corps /usage" → "/usage" 命中命令路径。
     const p = parseTag(stripAt(msg, q.body).trim());
     return { text: p.cleaned, tag: p.tag || tag, promoted: true, spoken: "" };
   }
@@ -719,7 +719,7 @@ export const installInboundRouter = (
   // "created + cwd" bubble. Only failures produce user-facing text.
   const spawnSession = async (who: string, silent?: boolean, model?: string, cwd?: string): Promise<{ err?: string }> => {
     const r = await bridge.newSession(who, displayName(who) || tagOf(who) || who, { silent, model, ...(cwd ? { cwd } : {}) });
-    return r.ok ? {} : { err: `[agentteam] /new failed: ${r.reason ?? "unknown"}` };
+    return r.ok ? {} : { err: `[corps] /new failed: ${r.reason ?? "unknown"}` };
   };
 
   // 同一 wizard 的两条消息会并发落进 gate,双双判定「未附着」→ 双 spawn,后者
@@ -788,9 +788,9 @@ export const installInboundRouter = (
     try { await say(frame, msg, withTagPrefix(who, text), true); } catch { /* ignore */ }
   };
 
-  // daemon 自己的系统行 (会话边界确认 / 失败回执): 不署名头, 以 `[agentteam]` 起头。
+  // daemon 自己的系统行 (会话边界确认 / 失败回执): 不署名头, 以 `[corps]` 起头。
   // 那个前缀不是装饰 —— 严格群的出站门 (mirror-bridge 的 sendStandalone) 只放行
-  // `[agentteam]`/`[mirror]` 系统提示, 所以这条既是给人看的来源记号, 也是「这不是
+  // `[corps]`/`[mirror]` 系统提示, 所以这条既是给人看的来源记号, 也是「这不是
   // 模型发言」的判据。直发 replyStream, 与 /help /pwd 同一条不经门的口子。
   const replySystem = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, text: string): Promise<void> => {
     try { await say(frame, msg, text, true); } catch { /* ignore */ }
@@ -834,7 +834,7 @@ export const installInboundRouter = (
       try {
         body = renderUsageReport(computeUsage());
       } catch (e) {
-        body = `[agentteam] /cost failed: ${(e as Error).message}`;
+        body = `[corps] /cost failed: ${(e as Error).message}`;
       }
       await replyText(frame, msg, who, body);
       return { stop: true };
@@ -855,8 +855,8 @@ export const installInboundRouter = (
       let body: string;
       if (!mirror) {
         body = audit.name
-          ? `[agentteam] /audit: 未找到 \`.${audit.name}\` 对应的 Agent 会话。`
-          : `[agentteam] /audit: 未找到 ${who} 绑定的 Agent 会话。先 \`/new\` 或用 \`agentteam mirror\` 绑定后再试。`;
+          ? `[corps] /audit: 未找到 \`.${audit.name}\` 对应的 Agent 会话。`
+          : `[corps] /audit: 未找到 ${who} 绑定的 Agent 会话。先 \`/new\` 或用 \`corps mirror\` 绑定后再试。`;
       } else {
         try {
           body = computeAuditReport({
@@ -864,13 +864,13 @@ export const installInboundRouter = (
             jsonlPath: mirror.jsonlPath,
           });
         } catch (e) {
-          body = `[agentteam] /audit failed: ${(e as Error).message}`;
+          body = `[corps] /audit failed: ${(e as Error).message}`;
         }
       }
       await replyText(frame, msg, who, body);
       return { stop: true };
     }
-    // 魔法短语认领 (`wezard init` 武装的, 写全局 defaultChat / allowFrom)。
+    // 魔法短语认领 (`corps init` 武装的, 写全局 defaultChat / allowFrom)。
     if (tryConsumeClaim(text, basePrincipal)) {
       log.info({ who: basePrincipal }, "claim consumed — bootstrapping defaultChat + allowFrom");
       try { persistClaim(cfg, sourcePath, basePrincipal); } catch (e) {
@@ -915,7 +915,7 @@ export const installInboundRouter = (
         : { ok: false as const, reason: "room 接线还没就绪, 稍后再试" };
       log.info({ who, op: notice.op, ok: r.ok }, "/notice");
       // 成功时群里已有 daemon 的系统行 (📌 群公告…), 不再另回; 没变化 / 失败才答一句。
-      if (!r.ok) await replyText(frame, msg, who, `[agentteam] /notice 没生效: ${r.reason}`);
+      if (!r.ok) await replyText(frame, msg, who, `[corps] /notice 没生效: ${r.reason}`);
       else if (!r.changed) await replyText(frame, msg, who, notice.op === "clear" ? "📌 本群本来就没有公告" : "📌 公告没变");
       return { stop: true };
     }
@@ -958,7 +958,7 @@ export const installInboundRouter = (
         body = "```\n" + renderQuotaReport(report) + "\n```";
         log.info({ who, limits: report.limits.length }, "/usage panel: done");
       } catch (e) {
-        body = `[agentteam] /usage failed: ${(e as Error).message}`;
+        body = `[corps] /usage failed: ${(e as Error).message}`;
         log.error({ who, err: (e as Error).message }, "/usage panel: failed");
       }
       await replyText(frame, msg, who, body);
@@ -1000,7 +1000,7 @@ export const installInboundRouter = (
       // Esc is a very different situation from a chat merely stuck on a bubble.
       const r = await bridge.interruptPane(who, { teardown: true });
       if (!r.ok) {
-        await replyText(frame, msg, who, `[agentteam] /stop failed: ${r.reason ?? "unknown"}`);
+        await replyText(frame, msg, who, `[corps] /stop failed: ${r.reason ?? "unknown"}`);
       } else if (!r.escOk) {
         const torndown = r.torndown ? ` · 已收口 ${r.torndown} 个挂起气泡` : "";
         await replyText(frame, msg, who, `⚠️ Esc 未送达（${r.escReason ?? "unknown"}）${torndown} · 保活已暂停`);
@@ -1017,7 +1017,7 @@ export const installInboundRouter = (
         return { stop: true };
       }
       const r = await bridge.killPane(who);
-      await replyText(frame, msg, who, r.ok ? "🗑️ 会话已结束，pane 已移除" : `[agentteam] /kill failed: ${r.reason ?? "unknown"}`);
+      await replyText(frame, msg, who, r.ok ? "🗑️ 会话已结束，pane 已移除" : `[corps] /kill failed: ${r.reason ?? "unknown"}`);
       return { stop: true };
     }
     // `/model`: 原样注入 pane 会让 TUI 弹出交互式模型选择器, 把 pane 卡死 —— 所以绝不注入。
@@ -1032,7 +1032,7 @@ export const installInboundRouter = (
     // the input box. Bails cleanly when no attachment.
     if (isEnterCommand(text)) {
       const r = await bridge.submitPane(who);
-      await replyText(frame, msg, who, r.ok ? "Enter sent" : `[agentteam] /n failed: ${r.reason ?? "unknown"}`);
+      await replyText(frame, msg, who, r.ok ? "Enter sent" : `[corps] /n failed: ${r.reason ?? "unknown"}`);
       return { stop: true };
     }
     // Authorized `/reveal` — switch the attached tmux client to this session's
@@ -1040,7 +1040,7 @@ export const installInboundRouter = (
     // `.name` like any other session command.
     if (isRevealCommand(text)) {
       const r = await bridge.revealPane(who);
-      await replyText(frame, msg, who, r.ok ? "✅ 已切到本会话的 tmux 窗口" : `[agentteam] /reveal failed: ${r.reason ?? "unknown"}`);
+      await replyText(frame, msg, who, r.ok ? "✅ 已切到本会话的 tmux 窗口" : `[corps] /reveal failed: ${r.reason ?? "unknown"}`);
       return { stop: true };
     }
     // /cfgsync [apply] — 3-way merge of the bound project's per-CLI config
@@ -1053,7 +1053,7 @@ export const installInboundRouter = (
       try {
         body = renderSyncReport(await syncProjectConfig(cwd, cs.apply));
       } catch (e) {
-        body = `[agentteam] /cfgsync failed: ${(e as Error).message}`;
+        body = `[corps] /cfgsync failed: ${(e as Error).message}`;
       }
       log.info({ who, cwd, apply: cs.apply }, "/cfgsync");
       await replyText(frame, msg, who, body);
@@ -1066,7 +1066,7 @@ export const installInboundRouter = (
       try {
         body = renderPeers(await bridge.peers(who), chatNameOf(cfg, who));
       } catch (e) {
-        body = `[agentteam] /peers failed: ${(e as Error).message}`;
+        body = `[corps] /peers failed: ${(e as Error).message}`;
       }
       await replyText(frame, msg, who, body);
       return { stop: true };
@@ -1091,12 +1091,12 @@ export const installInboundRouter = (
       }
       const hit = matchSession(sessions, sc.arg);
       if (!hit) {
-        const avail = sessions.map((s) => `${s.label || "🧙"} ${s.sessionId.slice(0, 8)}`).join("、") || "无";
-        await replyText(frame, msg, who, `[agentteam] 未找到会话 \`${sc.arg}\`。可用：${avail}`);
+        const avail = sessions.map((s) => `${s.label || tierEmoji()} ${s.sessionId.slice(0, 8)}`).join("、") || "无";
+        await replyText(frame, msg, who, `[corps] 未找到会话 \`${sc.arg}\`。可用：${avail}`);
         return { stop: true };
       }
       if (hit.sessionId === currentSid) {
-        await replyText(frame, msg, who, `[agentteam] 已经在该会话 ${hit.label} \`${hit.sessionId.slice(0, 8)}\``);
+        await replyText(frame, msg, who, `[corps] 已经在该会话 ${hit.label} \`${hit.sessionId.slice(0, 8)}\``);
         return { stop: true };
       }
       const att = bridge.attach({ sessionId: hit.sessionId, jsonlPath: hit.jsonlPath, target: who, tmuxPane: hit.tmuxPane, tmuxSession: hit.tmuxSession, cwd: hit.cwd });
@@ -1104,7 +1104,7 @@ export const installInboundRouter = (
         frame, msg, who,
         att.ok
           ? `✅ 已切到 ${hit.label} \`${hit.sessionId.slice(0, 8)}\` (${hit.cwd})`
-          : `[agentteam] 切换失败: ${att.reason ?? "unknown"}`,
+          : `[corps] 切换失败: ${att.reason ?? "unknown"}`,
       );
       return { stop: true };
     }
@@ -1307,15 +1307,15 @@ export const installInboundRouter = (
     // 引导期每条消息落一行: 「人说了但没反应」时要先分清是没进 daemon 还是判定没走通 —— 这条
     // 路径原本一个日志都没有, 空正文那条回复也只走 replySystem (不落日志)。
     log.info({ base, len: text.length, guide: guideOf(store, base) }, "onboarding: guideGate");
-    if (!text) { await replySystem(frame, msg, "[agentteam] 本群还在初始化引导中 — 请发文字: " + GUIDE_TWO_WAYS + "。"); return true; }
-    // 点名 .x / 🧙 x 的消息不拦: 人在明确找某个 wizard (或叫一个新的), 与本群初始化无关。
+    if (!text) { await replySystem(frame, msg, "[corps] 本群还在初始化引导中 — 请发文字: " + GUIDE_TWO_WAYS + "。"); return true; }
+    // 点名 .x / 👮 x 的消息不拦: 人在明确找某个 wizard (或叫一个新的), 与本群初始化无关。
     if (parseTag(text).tag) return false;
     // 免授权的发现面 (/id /help) 引导期照样给 —— 直接答, 不走 route (那会顺手注册管家化身)。
     if (isIdCommand(text)) { await replySystem(frame, msg, renderIds(msg, allow)); return true; }
     if (isHelpCommand(text)) { await replySystem(frame, msg, renderHelp()); return true; }
     const input = classifyOnboardingInput(text);
     if (input.kind === "command") {
-      await replySystem(frame, msg, "[agentteam] 本群还没完成初始化 — 先" + GUIDE_TWO_WAYS + ", 命令引导完成后可用。");
+      await replySystem(frame, msg, "[corps] 本群还没完成初始化 — 先" + GUIDE_TWO_WAYS + ", 命令引导完成后可用。");
       return true;
     }
     const first = !onboarding.get(base);
@@ -1350,7 +1350,7 @@ export const installInboundRouter = (
       log.info({ base, guide }, "onboarding: guide session spawned");
     }
     const { err } = await ensureSession(guide, "guide", expandHome(cfg.wrc.cwd));
-    if (err) { await replySystem(frame, msg, "[agentteam] 引导会话起不来: " + err + " — 稍后再发一句试试。"); return true; }
+    if (err) { await replySystem(frame, msg, "[corps] 引导会话起不来: " + err + " — 稍后再发一句试试。"); return true; }
     const candidates = guideCandidatesOf(store?.classes?.all() ?? []);
     bridge.armCharter(guide, first ? renderGuideOpening(candidates) : renderGuideRetry(retryReason, candidates));
     const sent = opts.guideInbound
@@ -1358,7 +1358,7 @@ export const installInboundRouter = (
       : { ok: false, reason: "room 接线还没就绪" };
     if (sent.ok) return true;
     log.warn({ base, guide, reason: sent.reason }, "onboarding: 人这句没能进 room");
-    await replySystem(frame, msg, "[agentteam] 引导没接上 (" + (sent.reason ?? "未知原因") + ") — 稍后再发一句。");
+    await replySystem(frame, msg, "[corps] 引导没接上 (" + (sent.reason ?? "未知原因") + ") — 稍后再发一句。");
     return true;
   };
   /** `text` 进 prompt (可带引用前缀); `spoken` = 人自己打的那部分, 账本人话行只存它;
@@ -1376,7 +1376,7 @@ export const installInboundRouter = (
       await bridge.dispatch({ eventId: undefined, identity: JSON.stringify(msg), originalAt: msg.create_time ? (msg.create_time < 1e12 ? msg.create_time * 1000 : msg.create_time) : Date.now(), principal: who, text, rawText: spoken || text, images, frame, streamId: msg.msgid, handle: handleOfFrame(frame), channel, speaker: `user:${msg.from.userid}`, quoted: parseQuote(msg.quote)?.body, ...(mentionBot ? { mentionBot: true } : {}), ...(named !== undefined ? { named } : {}), ...(sr?.src && sr.room !== sr.src ? { src: sr.src } : {}), ...(sr?.post ? { post: sr.post } : {}) });
     } catch (e) {
       log.error({ err: (e as Error).message }, "bridge dispatch failed");
-      try { await say(frame, msg, withTagHeader(who, `[agentteam] error: ${(e as Error).message}`), true); } catch { /* ignore */ }
+      try { await say(frame, msg, withTagHeader(who, `[corps] error: ${(e as Error).message}`), true); } catch { /* ignore */ }
     }
   };
 
@@ -1393,16 +1393,16 @@ export const installInboundRouter = (
     if (source === "channel") noteNativeChannelFrame(msg.from?.userid ?? "", chatPrincipal(msg), { msgid: msg.msgid });
     if (ROUTED_MSGTYPES.has(msg.msgtype) || NO_REPLY_MSGTYPES.has(msg.msgtype)) return;
     log.warn({ body: msg }, "rx frame — unhandled msgtype, not routed to any wizard");
-    void replySystem(frame, msg, "[agentteam] 收到一条暂不支持的消息 (类型 " + msg.msgtype + "), 没有转给任何 wizard — 请改发文字。");
+    void replySystem(frame, msg, "[corps] 收到一条暂不支持的消息 (类型 " + msg.msgtype + "), 没有转给任何 wizard — 请改发文字。");
   });
 
   const onText = async (frame: WsFrame<TextMessage>): Promise<void> => {
     const msg = frame.body;
     if (!msg) return;
     const raw = msg.text?.content ?? "";
-    // 别的 wezard 机器人的回复 (出站气泡一律以 `[✦](…/role?id=…)` 收尾) 不是人说的话: 不落行、不激活任何 wizard。
+    // 别的 corps 机器人的回复 (出站气泡一律以 `[✦](…/role?id=…)` 收尾) 不是人说的话: 不落行、不激活任何 wizard。
     if (endsWithBotFooter(raw)) {
-      log.info({ msgid: msg.msgid, chat: chatPrincipal(msg), from: msg.from?.userid }, "inbound: 其他机器人的回复 (wezard 出站收尾), 不激活任何 wizard");
+      log.info({ msgid: msg.msgid, chat: chatPrincipal(msg), from: msg.from?.userid }, "inbound: 其他机器人的回复 (corps 出站收尾), 不激活任何 wizard");
       return;
     }
     if (addressesOthersOnly(msg, raw)) return;
@@ -1430,7 +1430,7 @@ export const installInboundRouter = (
     if (stop) return;
     const path = (await downloadToInbox(dl, msg.image.url, msg.image.aeskey, msg.msgid, 0))?.path;
     if (!path) {
-      try { await say(frame, msg, "[agentteam] 图片下载失败", true); } catch { /* ignore */ }
+      try { await say(frame, msg, "[corps] 图片下载失败", true); } catch { /* ignore */ }
       return;
     }
     // Pass the path through the bridge's `images` channel — mirror mode pumps
@@ -1451,7 +1451,7 @@ export const installInboundRouter = (
       .map((it) => (it as { text?: { content?: string } }).text?.content ?? "")
       .join("\n");
     if (endsWithBotFooter(rawText)) {
-      log.info({ msgid: msg.msgid, chat: chatPrincipal(msg), from: msg.from?.userid }, "inbound: 其他机器人的回复 (wezard 出站收尾), 不激活任何 wizard");
+      log.info({ msgid: msg.msgid, chat: chatPrincipal(msg), from: msg.from?.userid }, "inbound: 其他机器人的回复 (corps 出站收尾), 不激活任何 wizard");
       return;
     }
     if (addressesOthersOnly(msg, rawText)) return;
@@ -1546,7 +1546,7 @@ export const installInboundRouter = (
     const told = `${mine}|${native}`;
     if (authorized && !toldNotOwner.has(told)) {
       toldNotOwner.add(told);
-      void opts.transports?.send(room, { md: `[agentteam] 本群已由 bot ${transportNameOf(line.transport, owner)} 接待, 这个 bot 在本群不会回应。` })
+      void opts.transports?.send(room, { md: `[corps] 本群已由 bot ${transportNameOf(line.transport, owner)} 接待, 这个 bot 在本群不会回应。` })
         .catch((e: unknown) => log.warn({ room, err: (e as Error).message }, "inbound: 同群归属提示发送失败"));
     }
     return false;

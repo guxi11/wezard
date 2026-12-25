@@ -12,13 +12,13 @@ const f: WorldFacts = {
     w("chat:named", "x", "/a/ignored"),
     w("chat:g1", "Iris", "/home/u/proj"),          // 默认会话: 用它的名字
     w("chat:g1#s2", "Henry", "/home/u/other"),
-    w("chat:g2#s1", "Frank", "/home/u/wezard/"),   // 只有 slot: 退到工作区 basename
+    w("chat:g2#s1", "Frank", "/home/u/corps/"),   // 只有 slot: 退到工作区 basename
   ],
 };
 const g = withChatNameFallback(f).chatNames;
 assert.equal(g["chat:named"], "已有名", "已有名字不动");
 assert.equal(g["chat:g1"], "Iris", "默认 wizard 名");
-assert.equal(g["chat:g2"], "wezard", "工作区 basename");
+assert.equal(g["chat:g2"], "corps", "工作区 basename");
 
 assert.equal(spanKey({ sessionId: "", start: 1234 }), "start:1234", "空 sid 段用起始时刻");
 assert.equal(spanKey({ sessionId: "s1", start: 1 }), "s1");

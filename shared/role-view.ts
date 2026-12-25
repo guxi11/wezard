@@ -10,7 +10,7 @@
 // 名录 (makeDirectory / roleInfo / roleStats)。
 //
 // role id: wizard 就是它的 target key; 人是 human:<userid>; 定时任务是 task:<id>。
-import { SYSTEM_AUTHOR } from "./brand-ids.js";
+import { SYSTEM_AUTHOR, tierEmoji } from "./brand-ids.js";
 import { baseOfKey, labelFor, rawTagHeader, stripSigil, tagOfKey } from "./session-label.js";
 import { EXT_AUTHOR_PREFIX, extLabel } from "./external.js";
 import { isGhostTurn, isMark, isPost, isTurn, staleAt, summarizeTag, type TagSummary } from "./chat-view.js";
@@ -29,7 +29,7 @@ export const humanOf = (principal: string): string => "human:" + principal.repla
 //   入  发话方 → 该 wizard     userQuery
 //   出  该 wizard → 发话方     本轮的回复 (文本 + 工具细节)
 // 发话方: 同伴 (from.kind=peer) / 定时任务 (task) / 人 (speaker; 认不出是谁就归
-// 系统 wezard —— 不另立一个「未知」role)。消息落在哪个会话由 channel 决定。
+// 系统 corps —— 不另立一个「未知」role)。消息落在哪个会话由 channel 决定。
 export interface Msg {
   /** `<turnId>:in` / `<turnId>:out`。 */
   id: string;
@@ -73,7 +73,7 @@ export const senderOf = (r: TurnDetailRecord): string => {
 
 /** 一个公开频道里听话的那一方: 与人的单聊是那个人; 群里是这条链的链头 (守护进程写 turn
  *  时顺着派活链记下的, 见 Asker) —— 只在他正是在这个群里开的口时才算; 认不出就是
- *  系统 wezard, 不拿群里别的开口的人去猜: 一个 wizard 可能同时在答好几个人。 */
+ *  系统 corps, 不拿群里别的开口的人去猜: 一个 wizard 可能同时在答好几个人。 */
 export const audienceOf = (channel: string, asker: Asker | undefined): string =>
   channel.startsWith("user:") ? humanOf(channel) : asker?.chat === channel ? humanOf(asker.who) : SYSTEM;
 
@@ -122,7 +122,7 @@ export const injectTurnsOf = (r: TurnDetailRecord): TurnDetailRecord[] =>
     ...(x.from ? { from: x.from } : {}), ...(x.speaker ? { speaker: x.speaker } : {}),
   }));
 
-/** 实发的正文: 群里那条消息头上的「🧙 name：」署名剥掉 —— rolepage 的消息行已经写着是谁说的。 */
+/** 实发的正文: 群里那条消息头上的「<emoji> name：」署名剥掉 —— rolepage 的消息行已经写着是谁说的。 */
 export const postBody = (p: PostDetailRecord): string => rawTagHeader(p.body)?.body ?? p.body;
 
 /** 顶层会话里的轮次: 去空壳、去子 agent (它内联在父轮里)。 */
@@ -167,7 +167,7 @@ export const messageOfPost = (p: PostDetailRecord): Msg => ({
 });
 
 /** 全部消息 (轮次折叠出来的 + notify 贴进来的), 按时间合并。
- *  实例之间不做任何改写: 同身份的两个实例 (wezard-1 / wezard-15) 的 from/to 各是各的 ——
+ *  实例之间不做任何改写: 同身份的两个实例 (corps-1 / corps-15) 的 from/to 各是各的 ——
  *  人 2026-11-22 拍板, 同类实例是独立节点、独立会话页, 不混杂。 */
 export const allMessages = (records: readonly DetailRecord[], now: number): Msg[] => {
   const echoes = injectEchoesOf(records);
@@ -219,10 +219,10 @@ export const makeDirectory = (records: readonly DetailRecord[], facts: WorldFact
     return id.startsWith("human:") ? facts.humanNames?.[id] || id.slice(6) : id;
   };
   const labelOf = (id: string): string =>
-    id.startsWith("task:") ? "⏰" : id.startsWith(EXT_AUTHOR_PREFIX) ? "🌐" : id === SYSTEM ? "🧙" : wizards.has(id) ? labelFor(nameOf(id)) : "👤";
+    id.startsWith("task:") ? "⏰" : id.startsWith(EXT_AUTHOR_PREFIX) ? "🌐" : id === SYSTEM ? tierEmoji() : wizards.has(id) ? labelFor(nameOf(id)) : "👤";
   // 地址 = 一个实例的 target, 按 target 或名字解析到它自己。同身份的多个实例各是各的页
   // (人 2026-11-22 拍板): 不选代表、不改写 —— 之前「同身份收敛到一个规范 target」会让
-  // 点 wezard-15 落到 wezard-1 的页面上。
+  // 点 corps-15 落到 corps-1 的页面上。
   const byName = new Map([...wizards].map((t) => [fold(nameOf(t)), t] as const));
   const resolve = (ref: string): string | undefined => {
     const r = (ref ?? "").trim();

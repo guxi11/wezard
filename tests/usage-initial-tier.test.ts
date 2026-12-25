@@ -11,7 +11,7 @@ import { summarizeTag } from "../shared/chat-view.js";
 import { roleStats } from "../shared/role-view.js";
 import { modelLabel } from "../shared/pricing.js";
 
-const root = mkdtempSync(join(tmpdir(), "wezard-initial-tier-"));
+const root = mkdtempSync(join(tmpdir(), "corps-initial-tier-"));
 const target = "user:test#tier";
 const now = Date.now();
 try {

@@ -168,7 +168,7 @@ export const clickOf = (payload: unknown, now: number = Date.now(), account?: st
   if (p.type !== "block_actions") return { kind: "ignore", reason: `payload type ${String(p.type)}` };
   const actions = Array.isArray(p.actions) ? p.actions.map(rec) : [];
   const hit = actions.map((a) => ({ a, id: parseBlockId(a.block_id) })).find((x) => x.id);
-  if (!hit?.id) return { kind: "ignore", reason: "not an agentteam card" };
+  if (!hit?.id) return { kind: "ignore", reason: "not an corps card" };
   const { a, id } = hit as { a: Rec; id: NonNullable<typeof hit.id> };
   if (id.role === "q") return { kind: "ignore", reason: "interim selection" };
   const key = id.role === "menu" ? str(rec(a.selected_option).value) : str(a.value);

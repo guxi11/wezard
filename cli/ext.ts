@@ -1,5 +1,5 @@
-// 外部 agent (CoC) 的 CLI: wezard ext <enroll|ask|wait|inbox|ack|cancel|status|rotate>。
-// 走 daemon 控制面 unix socket (shared/daemon-client), 身份 = x-wezard-ext + 口令头。
+// 外部 agent (CoC) 的 CLI: corps ext <enroll|ask|wait|inbox|ack|cancel|status|rotate>。
+// 走 daemon 控制面 unix socket (shared/daemon-client), 身份 = x-corps-ext + 口令头。
 // 输出: 每次一行 JSON 到 stdout (给 agent 读); 非 0 退出 = 鉴权 / 额度 / 连不上, 原因写 stderr。
 // 连不上 socket 时退避重试至多 15 秒 (覆盖 daemon reload 的空窗), wait 中途断开同样重试。
 import { readFileSync } from "node:fs";
@@ -8,6 +8,7 @@ import { clientSocketPath } from "../shared/daemon-addr.js";
 import { daemonRequest } from "../shared/daemon-client.js";
 import { DAEMON_TOKEN_HEADER, readDaemonToken } from "../shared/daemon-token.js";
 import { envOf, homeRef } from "../shared/home.js";
+import { header } from "../shared/brand-ids.js";
 import {
   extRegistryFileOf, externalTokenOf, mergePrincipals, parseExtRegistry, EXT_WAIT_MAX,
   type ExtPrincipal,
@@ -23,7 +24,7 @@ const cfg: Config | undefined = ((): Config | undefined => {
   try { return loadConfig().config; } catch { return undefined; }
 })();
 const SOCK = clientSocketPath(cfg);
-const STATE_DIR = cfg?.daemon.stateDir ?? (envOf("WEZARD_STATE_DIR")?.trim() || homeRef("state"));
+const STATE_DIR = cfg?.daemon.stateDir ?? (envOf("CORPS_STATE_DIR")?.trim() || homeRef("state"));
 
 function die(reason: string, code = 1): never {
   process.stderr.write(reason.endsWith("\n") ? reason : reason + "\n");
@@ -63,8 +64,8 @@ const registry = (): ExtPrincipal[] => {
 const merged = (): ExtPrincipal[] => mergePrincipals(cfg?.external.principals ?? [], registry());
 const enabledNow = (): ExtPrincipal[] => merged().filter((x) => x.enabled);
 
-/** 名字来源: --as / $WEZARD_EXT_NAME 是「明确指定」(可自动发登记卡), 其余是从名单推的。 */
-const explicitNameOf = (p: Parsed): string => flagStr(p, "as") || envOf("WEZARD_EXT_NAME")?.trim() || "";
+/** 名字来源: --as / $CORPS_EXT_NAME 是「明确指定」(可自动发登记卡), 其余是从名单推的。 */
+const explicitNameOf = (p: Parsed): string => flagStr(p, "as") || envOf("CORPS_EXT_NAME")?.trim() || "";
 
 /** --as → env → 生效名单里唯一启用的调用方。 */
 const resolveName = (p: Parsed): string => {
@@ -89,7 +90,7 @@ const ensureRegistered = async (name: string): Promise<void> => {
   const r = await enrollOnce(name);
   if (!(r.status >= 200 && r.status < 300)) { report(r); return; }
   if (tokenOpt(name)) return;
-  die("已登记, 但口令文件还没出现 (再试一次; 仍没有就用 agentteam ext rotate " + name + ")", 1);
+  die("已登记, 但口令文件还没出现 (再试一次; 仍没有就用 corps ext rotate " + name + ")", 1);
 };
 
 interface Resp { status: number; json: unknown; text: string }
@@ -132,7 +133,7 @@ const main = async (): Promise<void> => {
   const [cmd, tail] = splitCommand(process.argv.slice(2));
   if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
     process.stdout.write([
-      "agentteam ext <子命令>",
+      "corps ext <子命令>",
       "  enroll [--as <名字>]                                           登记 (幂等): 首次落接待 wizard ext-<名字> + 口令, 不需要人点",
       "  ask [--re <id>] [--wait <秒<=60>] [--thread <t>] <正文 | ->   发一条请求, 有 re = 接着那条续问 (还没登记会自动登记)",
       "  wait <req> [--timeout <秒<=60>]                               等它离开 open",
@@ -141,7 +142,7 @@ const main = async (): Promise<void> => {
       "  cancel <req>                                                  撤回还没交代的请求",
       "  rotate <名字>                                                 重写口令 (旧口令立即失效)",
       "  status                                                        每个调用方的启用态 / 今日用量 / 未结 / 接待 wizard (要 daemon 口令)",
-      "  --as <名字> / $WEZARD_EXT_NAME                              指定调用方 (缺省 = 唯一启用的那个)",
+      "  --as <名字> / $CORPS_EXT_NAME                              指定调用方 (缺省 = 唯一启用的那个)",
       "",
     ].join("\n"));
     return;
@@ -176,7 +177,7 @@ const main = async (): Promise<void> => {
   }
   const name = resolveName(p);
   await ensureRegistered(name);
-  const headers = { "x-wezard-ext": name, "x-wezard-ext-token": tokenOpt(name) };
+  const headers = { [header("ext")]: name, [header("ext-token")]: tokenOpt(name) };
 
   if (cmd === "ask") {
     let text = p.rest.join(" ");
@@ -233,7 +234,7 @@ const main = async (): Promise<void> => {
     return;
   }
 
-  die("未知子命令: " + cmd + " (agentteam ext help)", 2);
+  die("未知子命令: " + cmd + " (corps ext help)", 2);
 };
 
 main().catch((e: unknown) => {

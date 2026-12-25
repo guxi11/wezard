@@ -30,17 +30,17 @@ export const NEVER_RULE_ALLOW = new Set(["AskUserQuestion", "ExitPlanMode", "Ent
 import { canonServer, isOurMcpTool } from "./brand-ids.js";
 import { replBashCallCount, replBashCommands, replToolNames } from "./repl-script.js";
 
-// agentteam (旧名 wezard) 自家 MCP server 的内置豁免。wizard 经 mcp agentteam 发的都是对守护进程的回环
+// corps (旧名 agentteam / wezard) 自家 MCP server 的内置豁免。wizard 经 mcp corps 发的都是对守护进程的回环
 // 指令 (chat_ask / room_read / spawn_wizard …), 没有执行面 —— 每条都发审批卡是纯噪
-// 声 (实战: 「审核 mcp_wezard.delegate 未在白名单」)。默认 allowRules 会被用户一写
+// 声 (实战: 「审核 mcp_corps.delegate 未在白名单」)。默认 allowRules 会被用户一写
 // 整份覆盖, 光靠默认项会丢, 所以豁免内置在判定层短路, 不依赖任何规则。
-// 两种命名形态 × 两个 server 名都认 (旧 pane 在 respawn 前仍是 wezard): Claude 式 mcp__agentteam__tool /
-// mcp__wezard__tool 与 CodeBuddy 式 mcp_agentteam.tool / mcp_wezard.tool;
-// 但只豁免这两个 server —— mcp__agentteam2__x / mcp_wezard_extra.y 不沾光 (见 shared/brand-ids.ts)。
+// 两种命名形态 × 三代 server 名都认 (旧 pane 在 respawn 前仍是旧名): Claude 式 mcp__corps__tool /
+// mcp__agentteam__tool / mcp__wezard__tool 与 CodeBuddy 式 mcp_<server>.tool;
+// 但只豁免这几个 server —— mcp__corps2__x / mcp_wezard_extra.y 不沾光 (见 shared/brand-ids.ts)。
 // 层级与 allowRules 同层: deny / ask / 危险名单 / 自改配置守卫都排在它之上 (见
-// approval.ts 的判定顺序), 用户显式写的 deny/ask 对 wezard 工具照常优先。
-export const WEZARD_MCP_BUILTIN = "builtin:mcp__agentteam";
-export const isWezardMcpTool = isOurMcpTool;
+// approval.ts 的判定顺序), 用户显式写的 deny/ask 对 corps 工具照常优先。
+export const CORPS_MCP_BUILTIN = "builtin:mcp__corps";
+export const isCorpsMcpTool = isOurMcpTool;
 
 const replCodeOf = (toolInput: unknown): unknown =>
   toolInput && typeof toolInput === "object"
@@ -83,8 +83,8 @@ const replVerdict = (parsed: ParsedRule[], bashSpecs: Array<string | undefined>,
   for (const name of names) {
     if (name === "Bash") continue; // 由命令字面量逐段判
     if (NEVER_RULE_ALLOW.has(name)) return { allowed: false, reason: { kind: "never_allow", tool: name } };
-    // wezard 自家 MCP 的内层调用走内置豁免, 不依赖规则 (同 evaluateAllow 顶层的直连短路)
-    const hit = isWezardMcpTool(name) ? WEZARD_MCP_BUILTIN : replNameHit(parsed, name);
+    // corps 自家 MCP 的内层调用走内置豁免, 不依赖规则 (同 evaluateAllow 顶层的直连短路)
+    const hit = isCorpsMcpTool(name) ? CORPS_MCP_BUILTIN : replNameHit(parsed, name);
     if (!hit) return { allowed: false, reason: { kind: "tool_not_listed", tool: name } };
     hits.push(hit);
   }
@@ -327,12 +327,12 @@ export const evaluateAllow = (
   if (NEVER_RULE_ALLOW.has(toolName)) {
     return { allowed: false, reason: { kind: "never_allow", tool: toolName } };
   }
-  // wezard 自家 MCP 工具内置放行 —— 在 no_rules 之前: 零规则配置下也生效 (这正是
+  // corps 自家 MCP 工具内置放行 —— 在 no_rules 之前: 零规则配置下也生效 (这正是
   // 内置短路的意义: 用户重写 allowRules 不会把它丢掉)
-  if (isWezardMcpTool(toolName)) {
-    return { allowed: true, hits: [WEZARD_MCP_BUILTIN] };
+  if (isCorpsMcpTool(toolName)) {
+    return { allowed: true, hits: [CORPS_MCP_BUILTIN] };
   }
-  // 空规则 (用户没在用白名单模式) 时 REPL 仍要判一层: 内层全为 wezard 豁免调用
+  // 空规则 (用户没在用白名单模式) 时 REPL 仍要判一层: 内层全为 corps 豁免调用
   // 则放行 —— 内置短路不依赖默认规则存在; 其余内层照旧报 no_rules (不提示)。
   if (rules.length === 0) {
     if (toolName === "REPL") {
@@ -373,7 +373,7 @@ export const evaluateAllow = (
     // code 解不出 → 落到下面的名字判定 (REPL 未列 → tool_not_listed, 同现状)
   }
 
-  // 规则与工具名的 server 段各自归一后再比 (旧规则 mcp__wezard__x 匹配新 pane 的 mcp__agentteam__x, 反之亦然)。
+  // 规则与工具名的 server 段各自归一后再比 (旧规则 mcp__wezard__x 匹配新 pane 的 mcp__corps__x, 反之亦然)。
   const tn = canonServer(toolName);
   for (const r of parsed) {
     if (r.spec !== undefined) continue; // 非 Bash 工具不支持 specifier
@@ -529,8 +529,8 @@ export const alwaysAllowRulesFor = (
     }
     for (const name of names) {
       if (name === "Bash" || NEVER_RULE_ALLOW.has(name)) continue;
-      // wezard 内层已内置豁免, 不为它生成规则 (存了也是永不命中的死规则)
-      if (isWezardMcpTool(name)) continue;
+      // corps 内层已内置豁免, 不为它生成规则 (存了也是永不命中的死规则)
+      if (isCorpsMcpTool(name)) continue;
       // 规则侧形态: MCP 内层写作 server.tool, 生成 Claude 式 mcp__server__tool
       const cands = replRuleNames(name);
       const canonical = cands[cands.length - 1] ?? name;

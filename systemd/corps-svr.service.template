@@ -1,5 +1,5 @@
 [Unit]
-Description=agentteam svr (detail relay for chat/tool detail links)
+Description=corps svr (detail relay for chat/tool detail links)
 After=network-online.target
 Wants=network-online.target
 

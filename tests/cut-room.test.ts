@@ -28,7 +28,7 @@ const ROOT = mkdtempSync(join(tmpdir(), "cut-room-"));
 const cfg = ConfigSchema.parse({
   bot: { botId: "aibTEST", secret: "s" },
   daemon: { stateDir: join(ROOT, "state") },
-  wrc: { allowFrom: ["user:tester"], botNames: ["wezard"], channel: { history: { enabled: false } } },
+  wrc: { allowFrom: ["user:tester"], botNames: ["corps"], channel: { history: { enabled: false } } },
   defaultChat: "user:home",
 });
 
@@ -81,20 +81,20 @@ const mkRegistry = (client: FakeWecomClient) => {
   const reg = mkRegistry(client);
 
   // 群: 文本原样发出, 记「最后一条」(入站 quote 去重读它)
-  const g = await reg.send("chat:wrG", { md: "[agentteam] hello" });
+  const g = await reg.send("chat:wrG", { md: "[corps] hello" });
   assert.equal(g.ok, true);
-  assert.deepEqual(client.sent.map((s) => [s.chat, s.body.markdown?.content]), [["wrG", "[agentteam] hello"]]);
-  assert.equal(getLastResponse("chat:wrG"), "[agentteam] hello", "群出站记账");
+  assert.deepEqual(client.sent.map((s) => [s.chat, s.body.markdown?.content]), [["wrG", "[corps] hello"]]);
+  assert.equal(getLastResponse("chat:wrG"), "[corps] hello", "群出站记账");
 
   // 空消息 gate: 全空白 / 只有裸头 → 不下发, 出站方拿到 ok:true + 原因 (不当失败); 不覆盖「最后一条」
   client.sent.length = 0;
-  for (const md of ["", "   \n ", "🧙 gsw：", "🧙 gsw： "]) {
+  for (const md of ["", "   \n ", "🧙 gsw：", "🧙 gsw： ", "👮 gsw：", "🧑‍✈️ gsw： "]) {
     const r = await reg.send("chat:wrG", { md });
     assert.equal(r.ok, true, JSON.stringify(md));
     assert.match(r.reason ?? "", /dropped by chat-gate/, JSON.stringify(md));
   }
   assert.equal(client.sent.length, 0, "空消息一条都没发出去");
-  assert.equal(getLastResponse("chat:wrG"), "[agentteam] hello");
+  assert.equal(getLastResponse("chat:wrG"), "[corps] hello");
 
   // 文本空但带文件: 中间件只丢文本、文件随行放过 (tracker 的 gate 只管 markdown, 媒体另走) —— 直接看裁决。
   // (契约缺口: 企微适配器 sendChat 对 md="" 会发出一条空 markdown, splitMarkdown("") === [""]; 适配器不在本节点写集, 见交付说明)
@@ -108,7 +108,7 @@ const mkRegistry = (client: FakeWecomClient) => {
   // 帖子: 评论根帖 (reply 命令), 不记「最后一条」
   client.replies.length = 0;
   const before = getLastResponse("chat:T1");
-  const t = await reg.send("topic:T1/P1", { md: "[agentteam] 评论" });
+  const t = await reg.send("topic:T1/P1", { md: "[corps] 评论" });
   assert.equal(t.ok, true);
   assert.equal(client.replies[0]?.cmd, "aibot_topic_send_reply");
   assert.equal(client.replies[0]?.body.post_id, "P1");
@@ -116,19 +116,19 @@ const mkRegistry = (client: FakeWecomClient) => {
 
   // 断线: 中间件最多等 waitMs, 等不到就让适配器如实失败 (retryable)
   client.isConnected = false;
-  const d = await reg.send("chat:wrG", { md: "[agentteam] x" });
+  const d = await reg.send("chat:wrG", { md: "[corps] x" });
   assert.equal(d.ok, false);
   assert.equal(d.retryable, true);
   client.isConnected = true;
 
   // 没有传输的房 (微信 chat:wx_… 还没有适配器): of() 兜底到企微但 addrOf = undefined → noTransport, 调用方 (index) 据此退回旧路
   assert.equal(reg.of("chat:wx_o9")?.addrOf("chat:wx_o9"), undefined);
-  const w = await reg.send("chat:wx_o9", { md: "[agentteam] x" });
+  const w = await reg.send("chat:wx_o9", { md: "[corps] x" });
   assert.equal(w.ok, false);
   assert.match(w.reason ?? "", /no transport/);
 
   // footer 幂等: 已带尾部 / 无头的正文再过一遍不变 (中间件与调用方各补一道也不会叠)
-  assert.equal(withMessageFooter("[agentteam] 系统行", { principal: "chat:wrG" }), "[agentteam] 系统行");
+  assert.equal(withMessageFooter("[corps] 系统行", { principal: "chat:wrG" }), "[corps] 系统行");
 }
 
 // ── 3. 入站 ─────────────────────────────────────────────────────────────
@@ -199,7 +199,7 @@ const mkRegistry = (client: FakeWecomClient) => {
   await settle();
   assert.equal(dispatched.at(-1)!.channel, "chat:wrTarget", "bind 优先");
 
-  // 下游策略仍在 daemon 侧: 别的 wezard 机器人的出站收尾 → 丢弃, 不落行
+  // 下游策略仍在 daemon 侧: 别的 corps 机器人的出站收尾 → 丢弃, 不落行
   const n = dispatched.length;
   client.emit("message", frame("wrG", "m4", "转述\n[✦](https://other.test/role?id=abc&role=x)"));
   await settle();

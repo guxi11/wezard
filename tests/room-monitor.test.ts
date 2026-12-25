@@ -55,7 +55,7 @@ const withMonitor = () => {
 // ③ @ 了机器人的人话直达 host (即使有 monitor), 照旧开 host 槽位 duty
 {
   const s = withMonitor();
-  const row = say(s, { author: H1, kind: "say", text: "@wezard 看下", mention: "bot" });
+  const row = say(s, { author: H1, kind: "say", text: "@corps 看下", mention: "bot" });
   assert.deepEqual(row.wake, [A.id], "直达 host");
   assert.equal(row.monitor, undefined);
   const ds = openDuties(s);
@@ -158,12 +158,12 @@ const withMonitor = () => {
 
 // ⑪ 渲染: activate 判决行走系统形态 (不以 monitor 名义), 其他 trigger 照旧
 {
-  const names = { nameOf: (w: Who) => w.kind === "wizard" ? "." + w.id : w.kind === "human" ? w.id : "wezard", roomLabel: (r: string) => r };
+  const names = { nameOf: (w: Who) => w.kind === "wizard" ? "." + w.id : w.kind === "human" ? w.id : "corps", roomLabel: (r: string) => r };
   const s = withMonitor();
   const human = say(s, { author: H1, kind: "say", text: "谁来接" });
   const v = say(s, { author: M, kind: "trigger", sys: "activate", re: [human.id], to: [B], text: "" });
   const line = renderMsgLine(v, names);
-  assert.match(line, /\[wezard\] monitor 判决: 交给 \.w/);
+  assert.match(line, /\[corps\] monitor 判决: 交给 \.w/);
   assert.ok(line.includes("(re " + human.id + ")"), "带 re 原话 id");
   assert.ok(!line.includes("." + M.id), "不以 monitor 名义出现");
   assert.equal(mirrors(v), false, "activate 判决行不进企微");
@@ -176,9 +176,9 @@ const withMonitor = () => {
 
   const wakeRow: MsgRow = {
     op: "msg", at: 1, room: s.id, id: "chat:wrG#99", seq: 99, author: DAEMON, ord: 0, speak: "daemon",
-    kind: "trigger", text: "[agentteam] 到点了", wake: [], origin: "daemon", sys: "after-wake",
+    kind: "trigger", text: "[corps] 到点了", wake: [], origin: "daemon", sys: "after-wake",
   };
-  assert.equal(renderMsgLine(wakeRow, names), "[chat:wrG#99] wezard: [agentteam] 到点了", "其他 trigger 原样");
+  assert.equal(renderMsgLine(wakeRow, names), "[chat:wrG#99] corps: [corps] 到点了", "其他 trigger 原样");
 }
 
 // ⑫ re 原话查不到时 asker 回落行作者 (旧账乱序保护); msg / slot / kind 不变

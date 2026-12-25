@@ -1,4 +1,4 @@
-// Outbound message handler for /message endpoint (used by `wezard send` & MCP).
+// Outbound message handler for /message endpoint (used by `corps send` & MCP).
 import type { WSClient } from "@wecom/aibot-node-sdk";
 import type { Logger } from "pino";
 import type { Handler } from "./http.js";
@@ -35,7 +35,7 @@ interface MsgReq {
 
 /** 「这一句话怎么进群」的唯一出口 (v3 §7 出站接缝): 给定会话 target (可带 #tag) 与
  *  正文, 加上气泡头交给人。现在走企微 markdown 直发; 将来「群聊严格治理」切显式工具
- *  出站 (chat_say / chat_reply) 时, 只改这一处 —— 所有进群路径 (wezard send / MCP 推送 /
+ *  出站 (chat_say / chat_reply) 时, 只改这一处 —— 所有进群路径 (corps send / MCP 推送 /
  *  定时任务预告 / 学徒入群) 都必须经过这里, 不许各自直呼 client.sendMessage。 */
 export const deliverToChat = async (
   client: WSClient,
@@ -118,7 +118,7 @@ const bytesOf = (s: string): number => Buffer.byteLength(s, "utf8");
 const SEQ_SLACK = 8;
 
 /** 超长正文按页拆: 页页以作者头开头 (带 `i/n` 页码)、以 footer 收尾。
- *  footer 在适配器分块**之前**加的话只有最后一块有尾、只有第一块有头 —— 同群里别的 wezard 机器人认「以 footer 收尾」丢掉机器人气泡
+ *  footer 在适配器分块**之前**加的话只有最后一块有尾、只有第一块有头 —— 同群里别的 corps 机器人认「以 footer 收尾」丢掉机器人气泡
  *  (`endsWithBotFooter`), 中间几页会被当成人话唤醒它的 wizard。所以拆页必须在这里 (知道头与尾), 适配器的分块对已经放得下的页是空操作。
  *  `footer` = 对一段「头 + 正文」补尾 (群: withMessageFooter 的 policy; 帖子: 以 room 为 principal)。 */
 export const paginate = (md: string, maxBytes: number, footer: (raw: string) => string): string[] => {
@@ -214,7 +214,7 @@ export const mayCoverPlaceholder = (plan: OutboundPlan): boolean =>
 /** 这个源 (room id / 人话行的发生源) 的答复是否只能落进频道评论区 (帖子 / 频道 room)。
  *  这些源上的占位气泡**开不得**: 覆盖是唯一收口路径 (见 mayCoverPlaceholder), 它被禁掉之后
  *  那条 `…` 流气泡就永远没人 finish —— 企微里留一个不会消失的「…」(2026-12-05 人报: 频道里
- *  残留一条 `🧙 tpmt-100: …`)。入站决定挂不挂占位气泡时按它判。 */
+ *  残留一条 `👮 tpmt-100: …`)。入站决定挂不挂占位气泡时按它判。 */
 export const topicOutboundSource = (source: string, d: Pick<OutboundDeps, "isTopic" | "postRefOf" | "topicRefOf">): boolean =>
   !!(d.topicRefOf?.(source) ?? parseTopicRoomId(source)) || !!d.postRefOf(source) || d.isTopic(source);
 

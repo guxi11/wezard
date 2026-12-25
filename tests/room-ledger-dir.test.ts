@@ -10,7 +10,7 @@ import { loadConfig } from "../shared/config.js";
 import { roomsDirOf } from "../shared/room.js";
 
 // ① 推导本身: <stateDir>/rooms, ~ 展开按进程 HOME。
-assert.equal(roomsDirOf("~/.wezard/state"), join(homedir(), ".wezard", "state", "rooms"));
+assert.equal(roomsDirOf("~/.corps/state"), join(homedir(), ".corps", "state", "rooms"));
 assert.equal(roomsDirOf("/tmp/x/state"), "/tmp/x/state/rooms", "绝对路径原样接, 不再展开");
 
 // ② 端到端钉: 迁移缺省写入目录 == daemon 读取目录 (两边都是 roomsDirOf(loadConfig().daemon.stateDir))。
@@ -31,10 +31,10 @@ assert.ok(migrateSrc.includes("roomsDirOf("), "迁移用 roomsDirOf");
 assert.ok(!migrateSrc.includes('join(home, "rooms")'), "迁移不许从 home 拼 <home>/rooms");
 const observeSrc = src("../scripts/room-cutover/observe.mjs");
 assert.ok(observeSrc.includes("roomsDirOf"), "observe 缺省目录走 roomsDirOf");
-assert.ok(!observeSrc.includes('join(homedir(), ".wezard", "rooms")'), "observe 不许硬编码 ~/.wezard/rooms");
+assert.ok(!observeSrc.includes('join(homedir(), ".corps", "rooms")'), "observe 不许硬编码 ~/.corps/rooms");
 
 // ④ 切换说明里不再留旧路径。
 const cutoverSrc = src("../docs/room/cutover.md");
-assert.ok(!cutoverSrc.includes("~/.wezard/rooms"), "cutover.md 不许再写 ~/.wezard/rooms (统一为 ~/.wezard/state/rooms)");
+assert.ok(!cutoverSrc.includes("~/.corps/rooms"), "cutover.md 不许再写 ~/.corps/rooms (统一为 ~/.corps/state/rooms)");
 
 console.log("room-ledger-dir: 账本目录单一推导, 迁移==daemon==observe, rc=0");

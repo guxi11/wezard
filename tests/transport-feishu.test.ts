@@ -71,7 +71,7 @@ ok("md: 按字节分块 / 围栏代码块不劈开 / post.md 内容结构");
 
 // ── 2c. 卡片渲染: 对照表里的每种卡 ───────────────────────────────────
 const approval: Card = {
-  id: "req1", from: { label: "🧙 .TessQuincy0", tone: "alert" }, title: "放行 Bash?",
+  id: "req1", from: { label: "👮 .TessQuincy0", tone: "alert" }, title: "放行 Bash?",
   quote: { text: "rm -rf `pwd`/```x```", url: "https://x/detail?id=1" },
   facts: [{ label: "危险", value: "rm -rf" }, { label: "审核", value: "模型认为有风险" }],
   menu: { label: "更多", items: [{ key: "expand|req1", label: "📄 展开完整命令" }] },
@@ -83,9 +83,9 @@ const approval: Card = {
   ],
 };
 const resolved: Card = { ...approval, menu: undefined, buttons: [{ key: "noop:req1", label: "✅ 已允许", inert: true }] };
-const windowDone: Card = { ...approval, from: { label: "🧙 .t" }, menu: undefined, buttons: [{ key: "cancel_window:chat:wr1", label: "⏱ 取消自动通过" }] };
+const windowDone: Card = { ...approval, from: { label: "👮 .t" }, menu: undefined, buttons: [{ key: "cancel_window:chat:wr1", label: "⏱ 取消自动通过" }] };
 const askq: Card = {
-  id: "q1", from: { label: "🧙 .t" }, title: "🤔 选哪个?", body: "**题面** 多行\n- a\n- b",
+  id: "q1", from: { label: "👮 .t" }, title: "🤔 选哪个?", body: "**题面** 多行\n- a\n- b",
   choice: {
     name: "q", multi: false, submit: { key: "askq_submit:q1", label: "提交" },
     options: [
@@ -101,7 +101,7 @@ const plan: Card = {
   id: "plan1", title: "📋 计划审批", subtitle: "请审阅", body: "# 计划\n1. a\n2. b",
   buttons: [{ key: "plan|edit", label: "✏️ 继续改" }, { key: "plan|ok", label: "✅ 同意", tone: "danger" }],
 };
-const confirm: Card = { id: "c1", from: { label: "🧙 .t" }, title: "config_set 放权", quote: { text: "approval.mode: auto" }, buttons: [{ key: "c1|no", label: "❌ 不改" }, { key: "c1|yes", label: "✅ 确认写入", tone: "primary" }] };
+const confirm: Card = { id: "c1", from: { label: "👮 .t" }, title: "config_set 放权", quote: { text: "approval.mode: auto" }, buttons: [{ key: "c1|no", label: "❌ 不改" }, { key: "c1|yes", label: "✅ 确认写入", tone: "primary" }] };
 const askUser: Card = { id: "ASK1", title: "要继续吗", subtitle: "详细说明", buttons: [{ key: "ASK|ASK1|a", label: "是", tone: "primary" }, { key: "ASK|ASK1|b", label: "否", tone: "default" }] };
 const toolDetail: Card = { id: "td1", title: "本轮工具调用", subtitle: "5 次", buttons: [{ key: "TOOL_DETAIL|t1", label: "查看详情", tone: "primary" }] };
 const hookReview: Card = { id: "hk1", from: { label: "Codex" }, title: "hook 信任审查", choice: { name: "action", multi: false, submit: { key: "codex-hook-review:hk1:submit", label: "请选择" }, options: [{ id: "review", label: "查看" }, { id: "trust", label: "信任" }, { id: "skip", label: "跳过" }] } };
@@ -131,7 +131,7 @@ for (const c of allCards) {
 {
   const r = renderLarkCard(approval) as J;
   assert.equal(r.header.template, "red", "alert → 红头");
-  assert.equal(r.header.subtitle.content, "🧙 .TessQuincy0", "身份位进副标题");
+  assert.equal(r.header.subtitle.content, "👮 .TessQuincy0", "身份位进副标题");
   const els = flatten(r);
   const md = els.filter((e) => e.tag === "markdown").map((e) => e.content as string).join("\n");
   assert.ok(md.includes("**危险**: rm -rf") && md.includes("**审核**"), "facts");
@@ -201,7 +201,7 @@ const line = (over: Parameters<typeof messageEventFixture>[0] = {}, ctx = { botO
 }
 {
   const l = line({ message: { content: JSON.stringify({ text: "@_user_1 @_user_2 看下这个 @_all" }), mentions: [
-    { key: "@_user_1", id: { open_id: BOT_OPEN_ID }, name: "wezard" }, { key: "@_user_2", id: { open_id: "ou_bob" }, name: "Bob" },
+    { key: "@_user_1", id: { open_id: BOT_OPEN_ID }, name: "corps" }, { key: "@_user_2", id: { open_id: "ou_bob" }, name: "Bob" },
   ] } })!;
   assert.equal(l.text, "@Bob 看下这个 @所有人");
   assert.equal(l.mentionsBot, true);
@@ -209,7 +209,7 @@ const line = (over: Parameters<typeof messageEventFixture>[0] = {}, ctx = { botO
   const other = line({ message: { content: JSON.stringify({ text: "@_user_1 hi" }), mentions: [{ key: "@_user_1", id: { open_id: "ou_bob" }, name: "Bob" }] } })!;
   assert.equal(other.mentionsBot, false, "只 @ 了别人");
   assert.equal(line({ message: { content: JSON.stringify({ text: "x" }), mentions: [] } })!.mentionsBot, false);
-  const byName = humanLineOf(asMessageEvent(messageEventFixture({ message: { content: JSON.stringify({ text: "@_user_1 hi" }) } })), { botName: "wezard" })!;
+  const byName = humanLineOf(asMessageEvent(messageEventFixture({ message: { content: JSON.stringify({ text: "@_user_1 hi" }) } })), { botName: "corps" })!;
   assert.equal(byName.mentionsBot, true, "没取到 bot open_id 时退回 botName");
   ok("入站: mentions → mentionsBot / mentionsOthers, 占位替换");
 }
@@ -239,7 +239,7 @@ const line = (over: Parameters<typeof messageEventFixture>[0] = {}, ctx = { botO
   ok("入站: 话题 / 引用回复 (root_id / parent_id / thread_id)");
 }
 {
-  const post = line({ message: { message_type: "post", mentions: [{ key: "@_user_1", id: { open_id: BOT_OPEN_ID }, name: "wezard" }], content: JSON.stringify({
+  const post = line({ message: { message_type: "post", mentions: [{ key: "@_user_1", id: { open_id: BOT_OPEN_ID }, name: "corps" }], content: JSON.stringify({
     title: "标题",
     content: [
       [{ tag: "at", user_id: "@_user_1" }, { tag: "text", text: " 第一行 ", style: ["bold"] }, { tag: "a", text: "链接", href: "https://x.y" }],
@@ -285,7 +285,7 @@ const line = (over: Parameters<typeof messageEventFixture>[0] = {}, ctx = { botO
   assert.deepEqual(a.handle, { transport: "feishu", data: { cardId: "req1", messageId: "om_574d639e4a44e4dd646eaf628e200000", chatId: "oc_1" } });
   assert.deepEqual(JSON.parse(JSON.stringify(a.handle)), a.handle);
   assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: JSON.stringify(v) })), 7)!.key, "req1|allow", "value 是字符串化的 JSON 也认");
-  assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: { key: "value" } })), 7), undefined, "不是 wezard 的卡");
+  assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: { key: "value" } })), 7), undefined, "不是 corps 的卡");
   assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: undefined })), 7), undefined);
   assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: v, createTime: "1700000000123" })), 7)!.at, 1700000000123, "毫秒时间戳原样");
   assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: v, createTime: "" })), 7)!.at, 7, "取不到用 now");
@@ -478,7 +478,7 @@ const parse = (s: { content: string }): J => JSON.parse(s.content);
   await flaky.t.start(flaky.sink);
   assert.equal(flaky.t.status().up, true, "只是网络抖动: 带着 botName 兜底启动");
   assert.equal((flaky.t.status().detail as J).botOpenId, undefined);
-  const { fake, t, sink } = mk({ cfg: { ...CFG, botName: "wezard" } });
+  const { fake, t, sink } = mk({ cfg: { ...CFG, botName: "corps" } });
   await t.start(sink);
   const d = await t.download({ kind: "image", ref: "om_1/img_v2_1", data: { type: "image" }, name: "a b/c.png" });
   assert.ok(d.ok && d.path.startsWith("/tmp/fx-inbox/om_1_") && !d.path.includes("a b"), "落到 inboxDir, 文件名被清洗");

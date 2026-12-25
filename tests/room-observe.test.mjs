@@ -73,8 +73,8 @@ writeFileSync(logPath, [
     const { mkdirSync } = await import("node:fs");
     mkdirSync(rooms, { recursive: true });
     // open + join + 一条已关的 ask + 一条未关的 ask → 未结 1。
-    const open = { op: "open", at: 1, room, kind: "wecom-group", by: { kind: "daemon", id: "wezard" } };
-    const joinOp = { op: "join", at: 1, room, who: { kind: "wizard", id: "w111111111111" }, ord: 1, via: "founder", by: { kind: "daemon", id: "wezard" } };
+    const open = { op: "open", at: 1, room, kind: "wecom-group", by: { kind: "daemon", id: "corps" } };
+    const joinOp = { op: "join", at: 1, room, who: { kind: "wizard", id: "w111111111111" }, ord: 1, via: "founder", by: { kind: "daemon", id: "corps" } };
     const ask = { op: "msg", at: 2, room, id: "aaaa1111.1", seq: 1, author: { kind: "human", id: "T" }, ord: 0, speak: "human", kind: "ask", text: "活", to: [{ kind: "wizard", id: "w111111111111" }], wake: ["w111111111111"], origin: "inbound" };
     const reply = { op: "msg", at: 3, room, id: "aaaa1111.2", seq: 2, author: { kind: "wizard", id: "w111111111111" }, ord: 1, speak: "member", kind: "reply", text: "done", re: ["aaaa1111.1"], status: "done", closes: ["aaaa1111.1@wizard:w111111111111"], wake: [], origin: "tool" };
     const ask2 = { op: "msg", at: 4, room, id: "aaaa1111.3", seq: 3, author: { kind: "human", id: "T" }, ord: 0, speak: "human", kind: "ask", text: "还有一件", to: [{ kind: "wizard", id: "w111111111111" }], wake: ["w111111111111"], origin: "inbound" };

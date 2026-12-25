@@ -1,4 +1,4 @@
-// Transport registry (agentteam 阶段 2 · P2-contract): daemon 里所有传输的唯一出口 / 入口。
+// Transport registry (corps 阶段 2 · P2-contract): daemon 里所有传输的唯一出口 / 入口。
 // 本节点只落接口 + 最小可测的实现, **没有任何调用方接线**: 今天的出站 (outbound.ts / index.ts notifyChat / last-response 补丁) 仍走企微 client。
 //
 //  - `of(room)`: 先问非企微的传输 (owns 依序), 都不认才落到企微 —— 企微适配器的 owns 可以宽松, 兜底语义由这里保证;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install a resident wezard service. Auto-detects macOS (launchd) vs Linux (systemd --user).
+# Install a resident corps service. Auto-detects macOS (launchd) vs Linux (systemd --user).
 #   install.sh [daemon|svr]   (default: daemon)
 set -euo pipefail
 
@@ -7,35 +7,22 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 NODE="$(command -v node)"
 HOME_DIR="$HOME"
 
-# 状态目录 (规则同 shared/home.ts): $AGENTTEAM_HOME → $WEZARD_HOME → ~/.agentteam。
-# 先迁移再装: 只有 ~/.wezard 是真目录、~/.agentteam 不存在时 mv 过去并留 ~/.wezard 软链; 其余不动, 绝不删数据。
-if [[ -n "${AGENTTEAM_HOME:-${WEZARD_HOME:-}}" ]]; then
-  AT_HOME="${AGENTTEAM_HOME:-$WEZARD_HOME}"; AT_HOME="${AT_HOME/#\~/$HOME_DIR}"
-else
-  AT_HOME="$HOME_DIR/.agentteam"
-  if [[ -d "$HOME_DIR/.wezard" && ! -L "$HOME_DIR/.wezard" && ! -e "$AT_HOME" && ! -L "$AT_HOME" ]]; then
-    if mv "$HOME_DIR/.wezard" "$AT_HOME" 2>/dev/null; then
-      if ln -s "$AT_HOME" "$HOME_DIR/.wezard" 2>/dev/null; then
-        echo "[install] state dir migrated: ~/.wezard → ~/.agentteam (~/.wezard kept as a symlink)"
-      else
-        mv "$AT_HOME" "$HOME_DIR/.wezard" 2>/dev/null
-        echo "[install] WARNING: could not symlink ~/.wezard — rolled back, keeping ~/.wezard" >&2
-      fi
-    else
-      echo "[install] WARNING: could not move ~/.wezard to ~/.agentteam — keeping ~/.wezard" >&2
-    fi
-  fi
-  # 迁移没成时 (或没有任何状态目录) 仍指向实际在用的那份; 全新机器落在 ~/.agentteam。
-  [[ -e "$AT_HOME" || ! -d "$HOME_DIR/.wezard" ]] || AT_HOME="$HOME_DIR/.wezard"
-fi
+# 状态目录 + 首次迁移: 与 shared/home.ts 同语义, 单一来源 scripts/home-lib.sh (cli/corps.sh 也用它)。
+# shellcheck source=home-lib.sh
+source "$REPO/scripts/home-lib.sh"
+corps_migrate_home
+AT_HOME="$(corps_resolve_home)"
 
-# 模板文件名与 Label / unit 同名 (com.agentteam.* / agentteam*.service); OLD_* 是升级前装过的旧名, 只用来先停用 / 清掉。
+# 模板文件名与 Label / unit 同名 (com.corps.* / corps*.service); OLD_* 是改名前装过的旧名 (agentteam 代 + wezard 代),
+# 只用来先停用 / 清掉 —— 不碰 <unit>.d/ drop-in 目录 (那是人手配的, 见下方提示)。
 COMPONENT="${1:-daemon}"
 case "$COMPONENT" in
-  daemon) LABEL="com.agentteam.daemon"; UNIT="agentteam.service";     ENTRY="dist/daemon/index.js"
-          OLD_LABEL="com.wezard.daemon"; OLD_UNIT="wezard.service";     TPL_PLIST="com.agentteam.daemon.plist.template"; TPL_UNIT="agentteam.service.template" ;;
-  svr)    LABEL="com.agentteam.svr";    UNIT="agentteam-svr.service"; ENTRY="dist/svr/index.js"
-          OLD_LABEL="com.wezard.svr";    OLD_UNIT="wezard-svr.service"; TPL_PLIST="com.agentteam.svr.plist.template";    TPL_UNIT="agentteam-svr.service.template" ;;
+  daemon) LABEL="com.corps.daemon"; UNIT="corps.service";     ENTRY="dist/daemon/index.js"
+          OLD_LABELS=(com.agentteam.daemon com.wezard.daemon); OLD_UNITS=(agentteam.service wezard.service)
+          TPL_PLIST="com.corps.daemon.plist.template"; TPL_UNIT="corps.service.template" ;;
+  svr)    LABEL="com.corps.svr";    UNIT="corps-svr.service"; ENTRY="dist/svr/index.js"
+          OLD_LABELS=(com.agentteam.svr com.wezard.svr);       OLD_UNITS=(agentteam-svr.service wezard-svr.service)
+          TPL_PLIST="com.corps.svr.plist.template";    TPL_UNIT="corps-svr.service.template" ;;
   *) echo "usage: install.sh [daemon|svr]"; exit 2 ;;
 esac
 
@@ -85,13 +72,15 @@ case "$OS" in
     PLIST_DST="$LA_DIR/${LABEL}.plist"
     mkdir -p "$LA_DIR"
     DOMAIN="gui/$(id -u)"
-    # 旧名 (com.wezard.*) 的 job 还在: 先停用并删掉它的 plist, 免得新旧两份抢同一个控制 socket。
-    OLD_PLIST="$LA_DIR/${OLD_LABEL}.plist"
-    if [[ -f "$OLD_PLIST" ]]; then
-      launchctl bootout "$DOMAIN/$OLD_LABEL" 2>/dev/null || launchctl unload "$OLD_PLIST" 2>/dev/null || true
-      rm -f "$OLD_PLIST"
-      echo "[install] removed legacy launchd job $OLD_LABEL"
-    fi
+    # 旧名 (com.agentteam.* / com.wezard.*) 的 job 还在: 先停用并删掉它的 plist, 免得新旧两份抢同一个控制 socket。
+    for OLD_LABEL in "${OLD_LABELS[@]}"; do
+      OLD_PLIST="$LA_DIR/${OLD_LABEL}.plist"
+      if [[ -f "$OLD_PLIST" ]]; then
+        launchctl bootout "$DOMAIN/$OLD_LABEL" 2>/dev/null || launchctl unload "$OLD_PLIST" 2>/dev/null || true
+        rm -f "$OLD_PLIST"
+        echo "[install] removed legacy launchd job $OLD_LABEL"
+      fi
+    done
     sed \
       -e "s|__NODE__|$NODE|g" \
       -e "s|__REPO__|$REPO|g" \
@@ -126,14 +115,20 @@ case "$OS" in
     UNIT_DIR="$HOME_DIR/.config/systemd/user"
     mkdir -p "$UNIT_DIR"
     UNIT_DST="$UNIT_DIR/$UNIT"
-    # 旧名 (wezard*.service) 的 unit 还在: 停用并删掉, 免得新旧两份抢同一个控制 socket。
+    # 旧名 (agentteam*.service / wezard*.service) 的 unit 还在: 停用并删掉, 免得新旧两份抢同一个控制 socket。
     # (调用方通常已 graceful_stop; KillMode=process, 这里只停 node 进程, 不碰 tmux 里的 pane。)
-    OLD_UNIT_DST="$UNIT_DIR/$OLD_UNIT"
-    if [[ -f "$OLD_UNIT_DST" ]]; then
-      systemctl --user disable --now "$OLD_UNIT" 2>/dev/null || true
-      rm -f "$OLD_UNIT_DST"
-      echo "[install] removed legacy systemd unit $OLD_UNIT"
-    fi
+    # 旧 unit 的 drop-in 目录 (<unit>.d/, 管理员手配的) 原样留着、不删: 只提示, 要把里面的设置挪到新 unit 的 drop-in。
+    for OLD_UNIT in "${OLD_UNITS[@]}"; do
+      OLD_UNIT_DST="$UNIT_DIR/$OLD_UNIT"
+      if [[ -f "$OLD_UNIT_DST" ]]; then
+        systemctl --user disable --now "$OLD_UNIT" 2>/dev/null || true
+        rm -f "$OLD_UNIT_DST"
+        echo "[install] removed legacy systemd unit $OLD_UNIT"
+      fi
+      if [[ -d "$UNIT_DIR/$OLD_UNIT.d" ]]; then
+        echo "[install] NOTE: drop-in dir $UNIT_DIR/$OLD_UNIT.d left untouched — move any settings you need into $UNIT_DIR/$UNIT.d/"
+      fi
+    done
     sed \
       -e "s|__NODE__|$NODE|g" \
       -e "s|__REPO__|$REPO|g" \
@@ -159,16 +154,16 @@ case "$OS" in
     echo "unsupported OS: $OS"; exit 1 ;;
 esac
 
-# 健康检查: daemon 的控制面是 unix socket, 交给 wezard.sh status 去解析路径并探测
+# 健康检查: daemon 的控制面是 unix socket, 交给 corps.sh status 去解析路径并探测
 # (路径规则只在它那一处)。不致命: 首次安装还没配 bot 凭证时 daemon 起不来是预期的。
 if [[ "$COMPONENT" == "daemon" ]]; then
   up=0
   for _ in $(seq 1 30); do
-    bash "$REPO/cli/wezard.sh" status >/dev/null 2>&1 && { up=1; break; }
+    bash "$REPO/cli/corps.sh" status >/dev/null 2>&1 && { up=1; break; }
     sleep 1
   done
   if (( up )); then echo "[install] daemon answering on its control socket"
-  else echo "[install] WARNING: daemon not answering on its control socket yet — 'agentteam status' / 'agentteam logs'" >&2; fi
+  else echo "[install] WARNING: daemon not answering on its control socket yet — 'corps status' / 'corps logs'" >&2; fi
 fi
 
 echo "[install] $COMPONENT done. Logs at $AT_HOME/"

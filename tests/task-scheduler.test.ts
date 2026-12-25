@@ -82,7 +82,7 @@ failures.scheduler.stop();
 
 // Real isolated gate subprocess, released by a file barrier rather than elapsed
 // time. B must inject before A's gate is released; stop blocks A's late injection.
-const dir = mkdtempSync(join(tmpdir(), "wezard-task-scheduler-"));
+const dir = mkdtempSync(join(tmpdir(), "corps-task-scheduler-"));
 const marker = join(dir, "release"), entered = join(dir, "entered"), gate = join(dir, "slow.task.mjs");
 writeFileSync(gate, `import {existsSync,writeFileSync} from 'node:fs';\nexport default {gate:async()=>{writeFileSync(${JSON.stringify(entered)},'yes');while(!existsSync(${JSON.stringify(marker)}))await new Promise(r=>setTimeout(r,10));return true;}};`);
 const injected: string[] = [];

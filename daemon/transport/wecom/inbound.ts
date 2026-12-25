@@ -2,7 +2,7 @@
 // 今天这些字段由 daemon/inbound.ts 的各 message.<type> 监听各读各的 (chatPrincipal / stripAt / atBot / quoteToText / create_time 秒毫秒),
 // 这里收成一处, 下游不再见企微帧。inbound.ts 本节点不改。
 //
-// 不做的 (留给下游, 因为它们是策略不是归一): 「别的 wezard 机器人的回复」(endsWithBotFooter) 的丢弃、`.name` 路由、allowFrom 门。
+// 不做的 (留给下游, 因为它们是策略不是归一): 「别的 corps 机器人的回复」(endsWithBotFooter) 的丢弃、`.name` 路由、allowFrom 门。
 // 文件 / 视频 / 图片这里只给 MediaRef (不下载); 下载走 Transport.download。
 import type { HumanLine, MediaRef, ReplyHandle } from "../../../shared/transport.js";
 import { clone, msOf, type Frame } from "./frame.js";

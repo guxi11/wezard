@@ -68,7 +68,7 @@ const APPLY_WORD: Record<Apply, string> = { hot: "热生效", reload: "需 reloa
 const GATE_WORD: Record<Gate, string> = { free: "wizard 可直接改", card: "改动要人在卡片上确认", hidden: "不可读写" };
 const flags = (r: Resolved): string => `${writeGate(r) === "card" ? "✋" : ""}${r.apply === "reload" ? "↻" : ""}`;
 
-const LEGEND = "✋ = 改动要人在卡片上点确认 · ↻ = 改完要 reload (`./cli/wezard.sh reload`) 才生效 · * = 当前值不同于默认";
+const LEGEND = "✋ = 改动要人在卡片上点确认 · ↻ = 改完要 reload (`./cli/corps.sh reload`) 才生效 · * = 当前值不同于默认";
 
 // ── config_get ──────────────────────────────────────────────────────────
 // 节 / 记录只报项数: 它们的子项各有各的值、默认与标记, 往下一层看。节上的 ✋ 只在整节都要
@@ -142,7 +142,7 @@ export const configGet = (
   }
   const head = p.length
     ? `${p.join(".")} · ${r.desc}${r.gate === "card" ? "  ✋" : ""}`
-    : `agentteam 配置 (${sourcePath}) —— config_get({path}) 逐层展开; config_set({path, value, dryRun:true}) 先看 diff 再改`;
+    : `corps 配置 (${sourcePath}) —— config_get({path}) 逐层展开; config_set({path, value, dryRun:true}) 先看 diff 再改`;
   const kids = childKeys(r.core)
     .map((k) => resolve(ConfigSchema, [...p, k])!)
     .filter((c) => visible(c, secrets))

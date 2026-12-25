@@ -13,7 +13,7 @@
 //       --mask <css>[::keep=<正则>] (可重复; 把匹配 css 的元素整个 blur —— 关系图里的群 / 人节点; 带 ::keep= 时文本匹配该正则的留着不糊, 如 'g[data-node]::keep=^\W*[A-Z][a-z]+[A-Z][a-z]+' 只留随机英文名的 wizard)
 //       --forbid <正则> (可重复; 遮罩之后若截图元素里仍有可见文本匹配就报错退出、不出图 —— 隐私闸, 与 --redact 配对用)
 //       --base <http://host:port> (默认本机守护进程回环; 想看 svr 就传它)  --out <png 路径>
-// 输出: 末行打印 png 的绝对路径 (默认 ~/.wezard/shots/)。送图给人: send_file 发进群。
+// 输出: 末行打印 png 的绝对路径 (默认 ~/.corps/shots/)。送图给人: send_file 发进群。
 //
 // 票据 (rolepage 的 `?id=`) 现取: 从守护进程自己的 details.jsonl 里取最新一条 turn 的 id —— 任一有效票据都能看任一 role
 // (见 shared/chat-http.ts), 所以不硬编码、不进仓库、不进日志 (输出里的 URL 一律把 id 抹成 <ticket>)。
@@ -53,18 +53,19 @@ const loadChromium = async () => {
   return undefined;
 };
 
-// 状态目录: 规则同 shared/home.ts ($AGENTTEAM_HOME → $WEZARD_HOME → ~/.agentteam, 没迁的老机器回落 ~/.wezard)。
+// 状态目录: 规则同 shared/home.ts ($CORPS_HOME → $AGENTTEAM_HOME → $WEZARD_HOME → ~/.corps, 没迁的老机器依次回落 ~/.agentteam / ~/.wezard)。
+const envOf = (name) => ["CORPS_", "AGENTTEAM_", "WEZARD_"].map((p) => process.env[p + name]).find(Boolean);
 const AT_HOME = (() => {
-  const e = process.env.AGENTTEAM_HOME || process.env.WEZARD_HOME;
+  const e = envOf("HOME");
   if (e) return resolve(e.replace(/^~(?=\/|$)/, homedir()));
-  const fresh = join(homedir(), ".agentteam");
-  return existsSync(fresh) || !existsSync(join(homedir(), ".wezard")) ? fresh : join(homedir(), ".wezard");
+  const [fresh, ...legacy] = [".corps", ".agentteam", ".wezard"].map((d) => join(homedir(), d));
+  return existsSync(fresh) ? fresh : (legacy.find((d) => existsSync(d)) ?? fresh);
 })();
 
 // ── 守护进程地址 + 票据 ────────────────────────────────────────────────────────────────
 const readConfig = () => {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  const path = [process.env.AGENTTEAM_CONFIG || process.env.WEZARD_CONFIG, join(AT_HOME, "config.jsonc"), join(AT_HOME, "config.json")].filter(Boolean).map(expand).find(existsSync);
+  const path = [envOf("CONFIG"), join(AT_HOME, "config.jsonc"), join(AT_HOME, "config.json")].filter(Boolean).map(expand).find(existsSync);
   const cfg = path ? parseJsonc(readFileSync(path, "utf8")) ?? {} : {};
   const d = cfg.daemon ?? {};
   const stateDir = expand(d.stateDir ?? join(AT_HOME, "state"));
@@ -182,7 +183,9 @@ const visibleHits = ({ sel, pats }) => {
 let browser;
 try {
   // 无桌面机器缺的系统库: shot-setup.sh 解在这, 存在就挂上 (没有 sudo 也能跑)。
-  const libs = join(HOME, ".cache", "wezard-shot-libs", "root", "usr", "lib", "x86_64-linux-gnu");
+  // 缓存目录名走过三代: 现行 corps-shot-libs, 改名前解过的机器上是 wezard-shot-libs (不必重下 ~4MB)。
+  const libsOf = (brand) => join(HOME, ".cache", `${brand}-shot-libs`, "root", "usr", "lib", "x86_64-linux-gnu");
+  const libs = ["corps", "agentteam", "wezard"].map(libsOf).find(existsSync) ?? libsOf("corps");
   browser = await chromium.launch({
     headless: true,
     ...(existsSync(libs) ? { env: { ...process.env, LD_LIBRARY_PATH: [libs, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") } } : {}),

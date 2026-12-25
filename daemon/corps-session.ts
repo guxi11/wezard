@@ -1,7 +1,7 @@
 // 注入门控的确定性信号源 —— 能从 AI 会话自己写的 json 里读到的, 就不去读 tmux pane。
 //
 //   1. 活跃会话注册表 `<homeDir>/sessions/<pid>.json`: 交互式 CC 进程一起来就写,
-//      带 `tmux: "wezard:@56.%56"` (→ 它住在哪个 pane)、`sessionId`、`status`
+//      带 `tmux: "corps:@56.%56"` (→ 它住在哪个 pane)、`sessionId`、`status`
 //      (idle / busy / shell) 与 `statusUpdatedAt`。于是「pane 里的会话建好并进入了
 //      吗」「回车后它开始干活了吗」都是读一个小 json 的事。
 //   2. transcript jsonl: 提交落盘后会出现一条 `type:"user"` 行; 会话正忙时回车只是

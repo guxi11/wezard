@@ -23,29 +23,29 @@ for (const event of ["PreToolUse", "PermissionRequest"] as const) {
 }
 assert.equal((codexHookOutput("PreToolUse", { decision: "ask" }) as any).hookSpecificOutput.permissionDecision, "deny");
 assert.deepEqual(codexHookOutput("PreToolUse", { decision: "allow", updated_input: { command: "echo rewritten" } }), {
-  hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "agentteam: approval bridge unavailable", updatedInput: { command: "echo rewritten" } },
+  hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "corps: approval bridge unavailable", updatedInput: { command: "echo rewritten" } },
 });
 assert.equal(codexHookOutput("PermissionRequest", { decision: "ask" }).hookSpecificOutput, undefined);
 assert.equal((codexHookOutput("PermissionRequest", { decision: "allow", updated_input: { command: "other" } }) as any).hookSpecificOutput.updatedInput, undefined);
 const patch = codexApprovalRequest({ tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n*** Update File: .env\n@@\n-x\n+y\n*** End Patch" } }) as any;
 assert.deepEqual(patch.tool_input.file_paths, [".env"]);
-for (const tool_name of ["mcp__agentteam__dispatch", "mcp__wezard__dispatch"]) {
+for (const tool_name of ["mcp__corps__dispatch", "mcp__corps__dispatch"]) {
   assert.ok(codexSelfCallBypass({ tool_name }));
 }
 assert.equal(codexSelfCallBypass({ tool_name: "mcp__other__dispatch" }), undefined);
-assert.equal(codexSelfCallBypass({ tool_name: "mcp__wezard__set_model", tool_input: { nested: { scope: "default" } } }), undefined);
-assert.ok(codexSelfCallBypass({ tool_name: "mcp__wezard__set_model", tool_input: { scope: "session" } }));
-for (const command of ["wezard status; rm -rf x", "wezard status\nrm -rf x", "wezard status $(id)"]) {
+assert.equal(codexSelfCallBypass({ tool_name: "mcp__corps__set_model", tool_input: { nested: { scope: "default" } } }), undefined);
+assert.ok(codexSelfCallBypass({ tool_name: "mcp__corps__set_model", tool_input: { scope: "session" } }));
+for (const command of ["corps status; rm -rf x", "corps status\nrm -rf x", "corps status $(id)"]) {
   assert.equal(codexSelfCallBypass({ tool_name: "Bash", tool_input: { command } }), undefined);
 }
 assert.ok(codexSelfCallBypass({ tool_name: "Bash", tool_input: { command: "/opt/bin/wezard.sh status" } }));
-assert.ok(codexSelfCallBypass({ tool_name: "Bash", tool_input: { command: "agentteam status" } }));
-// server 名精确匹配, 不按子串: 别人的 server 名里恰好含 agentteam / wezard 不沾光
-for (const tool_name of ["mcp__fooagentteam__rm", "mcp__agentteamx__rm", "mcp__wezard2__rm", "mcp__plugin_wezard_wezard__config_set", "mcp__x__wezard__rm"]) {
+assert.ok(codexSelfCallBypass({ tool_name: "Bash", tool_input: { command: "corps status" } }));
+// server 名精确匹配, 不按子串: 别人的 server 名里恰好含 corps / agentteam / wezard 字样不沾光
+for (const tool_name of ["mcp__foocorps__rm", "mcp__corpsx__rm", "mcp__corps2__rm", "mcp__plugin_corps_corps__config_set", "mcp__x__corps__rm"]) {
   assert.equal(codexSelfCallBypass({ tool_name, tool_input: {} }), undefined, tool_name);
 }
-assert.equal(codexSelfCallBypass({ tool_name: "mcp__fooagentteam__set_model", tool_input: { scope: "session" } }), undefined);
-assert.ok(codexSelfCallBypass({ tool_name: "Skill", tool_input: { skill: "agentteam:audit" } }));
+assert.equal(codexSelfCallBypass({ tool_name: "mcp__foocorps__set_model", tool_input: { scope: "session" } }), undefined);
+assert.ok(codexSelfCallBypass({ tool_name: "Skill", tool_input: { skill: "corps:audit" } }));
 
 const log = pino({ level: "silent" });
 const cfg = ConfigSchema.parse({ bot: { botId: "test", secret: "test" }, defaultChat: "user:tester", approval: {
@@ -74,8 +74,8 @@ const client = new Client();
 installApprovalEventListener(client as unknown as WSClient, log, cfg);
 const handler = makeApproveHandler({ cfg, log, client: client as unknown as WSClient, getMirrorTarget: () => "user:tester#codex-test" });
 const server = createServer((req, res) => { void handler(req, res, new URL(req.url ?? "/", "http://localhost"), {} as never); });
-const root = mkdtempSync(join(tmpdir(), "wezard-codex-approval-"));
-// 控制面是 unix socket; hook 经 env WEZARD_DAEMON_SOCK 找到它 (启动行里就是这么带的)。
+const root = mkdtempSync(join(tmpdir(), "corps-codex-approval-"));
+// 控制面是 unix socket; hook 经 env CORPS_DAEMON_SOCK 找到它 (启动行里就是这么带的)。
 const sock = join(root, "d.sock");
 const missingSock = join(root, "missing.sock");
 await new Promise<void>((resolve) => server.listen(sock, resolve));
@@ -84,7 +84,7 @@ writeFileSync(config, JSON.stringify({ bot: { botId: "test", secret: "test" }, d
 const input = { session_id: "codex-session", hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "printf hello", description: "test sandbox permission" } };
 // 跑源码 (tsx) 而不是 dist: 不依赖有没有 build 过。
 const runHook = (payload: unknown, socketPath = sock, extraEnv: Record<string, string> = {}): Promise<any> => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, ["--import", "tsx", "cli/codex-hook.ts"], { env: { ...process.env, WEZARD_MANAGED: "1", WEZARD_CONFIG: config, WEZARD_DAEMON_SOCK: socketPath, ...extraEnv }, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, ["--import", "tsx", "cli/codex-hook.ts"], { env: { ...process.env, CORPS_MANAGED: "1", CORPS_CONFIG: config, CORPS_DAEMON_SOCK: socketPath, ...extraEnv }, stdio: ["pipe", "pipe", "pipe"] });
   let out = "", err = "";
   child.stdout.on("data", (b) => { out += b; }); child.stderr.on("data", (b) => { err += b; });
   child.on("error", reject); child.on("exit", (code) => { try { assert.equal(code, 0, err); resolve(JSON.parse(out)); } catch (e) { reject(e); } });
@@ -92,9 +92,9 @@ const runHook = (payload: unknown, socketPath = sock, extraEnv: Record<string, s
 });
 try {
   for (const hook_event_name of ["PreToolUse", "PermissionRequest"]) {
-    const self = await runHook({ ...input, hook_event_name, tool_name: "mcp__wezard__dispatch", tool_input: { name: "cli-enter-delay" } }, missingSock);
+    const self = await runHook({ ...input, hook_event_name, tool_name: "mcp__corps__dispatch", tool_input: { name: "cli-enter-delay" } }, missingSock);
     if (hook_event_name === "PreToolUse") assert.deepEqual(self, {});
-    else assert.equal(self.hookSpecificOutput.decision.behavior, "allow", "wezard self-calls bypass native approval");
+    else assert.equal(self.hookSpecificOutput.decision.behavior, "allow", "corps self-calls bypass native approval");
     assert.equal(client.sent.length, 0, "unavailable bridge sends no cards");
   }
   const allow = await runHook(input);
@@ -120,7 +120,7 @@ try {
   // PreToolUse 必须 deny (不是 {}), PermissionRequest 保持 ask (交回 codex 原生框)。
   const longBudget = join(root, "config-long.jsonc");
   writeFileSync(longBudget, JSON.stringify({ bot: { botId: "test", secret: "test" }, daemon: { socket: sock }, approval: { hookTimeoutSec: 75 } }));
-  const outageEnv = { WEZARD_CONFIG: longBudget, WEZARD_CODEX_OUTAGE_MS: "1500" };
+  const outageEnv = { CORPS_CONFIG: longBudget, CORPS_CODEX_OUTAGE_MS: "1500" };
   const outagePre = await runHook({ ...input, hook_event_name: "PreToolUse", tool_input: { command: "rm -rf /tmp/x" } }, missingSock, outageEnv);
   assert.equal(outagePre.hookSpecificOutput?.permissionDecision, "deny", "outage 用完后 PreToolUse 仍 deny, 不失败开放");
   assert.match(outagePre.hookSpecificOutput.permissionDecisionReason, /bridge unavailable \(.*missing\.sock\)/);

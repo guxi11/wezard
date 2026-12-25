@@ -1,6 +1,6 @@
 // 访问 daemon 控制面的 TS 客户端: node:http 经 unix socket。
 // socket 本身就是「本机、本 uid」的凭据, 所以这里不再有 loopback URL 校验;
-// 口令 (x-wezard-token) 由调用方按需放进 headers。
+// 口令 (x-corps-token) 由调用方按需放进 headers。
 import { Agent, request } from "node:http";
 import { socketFromEnv } from "./daemon-addr.js";
 
@@ -9,7 +9,7 @@ export interface DaemonRequestOpts {
   headers?: Record<string, string>;
   /** socket 空闲超时 (收不到任何字节多久算超时)。缺省 = 不设: 慢路由 (delegate / roster) 可以慢但必须成功。 */
   timeoutMs?: number;
-  /** 缺省 = `socketFromEnv()` (env WEZARD_DAEMON_SOCK → stateDir 缺省路径)。 */
+  /** 缺省 = `socketFromEnv()` (env CORPS_DAEMON_SOCK → stateDir 缺省路径)。 */
   socketPath?: string;
 }
 
@@ -45,7 +45,7 @@ export const daemonRequest = (method: string, path: string, opts: DaemonRequestO
         path,
         agent: noIdleTimeoutAgent,
         headers: {
-          host: "wezard",
+          host: "corps",
           ...(payload ? { "content-type": "application/json", "content-length": String(payload.length) } : {}),
           ...opts.headers,
         },

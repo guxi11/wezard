@@ -2,15 +2,15 @@
 # 一次性装好 scripts/shot.mjs 要用的 headless 浏览器, 全程不用 sudo、不动系统配置:
 #   1. npx playwright install chromium-headless-shell  → ~/.cache/ms-playwright (~290MB)
 #   2. 浏览器缺的系统共享库 (无桌面机器常缺 libatk / libgbm …): `apt-get download` 取 .deb, dpkg -x 解到
-#      ~/.cache/wezard-shot-libs/root (~4MB), shot.mjs 启动浏览器时自动把它挂进 LD_LIBRARY_PATH。
+#      ~/.cache/corps-shot-libs/root (~4MB), shot.mjs 启动浏览器时自动把它挂进 LD_LIBRARY_PATH。
 #   3. 中文 + emoji 字体 (无桌面机器没有, 截出来全是方块): wqy-microhei (~5MB) + Noto Color Emoji (~10MB)
-#      解到 ~/.local/share/fonts/wezard-shot (用户字体目录, fontconfig 默认就扫)。
+#      解到 ~/.local/share/fonts/corps-shot (用户字体目录, fontconfig 默认就扫)。
 # 重跑幂等。注意: 仓库若在 NODE_ENV=production 的机器上, 先 `npm install --include=dev` (playwright 是 devDependency)。
 set -eu
 cd "$(dirname "$0")/.."
 npx playwright install chromium-headless-shell
 BIN=$(ls "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell | tail -1)
-LIBS="$HOME/.cache/wezard-shot-libs"
+LIBS="$HOME/.cache/corps-shot-libs"
 export LD_LIBRARY_PATH="$LIBS/root/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
 for _ in 1 2 3; do
   MISSING=$(ldd "$BIN" | awk '/not found/ {print $1}')
@@ -23,7 +23,7 @@ for _ in 1 2 3; do
 done
 STILL=$(ldd "$BIN" | awk '/not found/ {print $1}')
 [ -z "$STILL" ] || { echo "仍缺共享库: $STILL (需要 sudo apt install 对应包)" >&2; exit 1; }
-FONTS="$HOME/.local/share/fonts/wezard-shot"
+FONTS="$HOME/.local/share/fonts/corps-shot"
 if [ ! -f "$FONTS/wqy-microhei.ttc" ] || ! ls "$FONTS"/*Emoji*.ttf >/dev/null 2>&1; then
   mkdir -p "$LIBS/debs" "$FONTS" "$LIBS/fontroot"
   (cd "$LIBS/debs" && apt-get download fonts-wqy-microhei fonts-noto-color-emoji >/dev/null 2>&1 || true)

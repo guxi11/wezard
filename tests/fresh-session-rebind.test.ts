@@ -53,7 +53,7 @@ const HOUR = 3_600_000;
     const byTarget = new Map(fakes.map((f) => [f.target, { target: f.target, sessionId: `sid-${f.target}`, tmuxPane: f.pane }]));
     const reapOverflow = property("reapOverflow: async (max, skip)", "submitPane: async (target)", {
       paneSnapshot: async () => ({
-        rows: fakes.map((f) => [f.pane, "", "wezard", "1"]),
+        rows: fakes.map((f) => [f.pane, "", "corps", "1"]),
         watchedBy: new Map(fakes.map((f) => [f.pane, false])),
       }),
       putDownPane: async (pane: string) => { killed.push(pane); return undefined; },
@@ -62,7 +62,7 @@ const HOUR = 3_600_000;
       liveSessionPids: () => new Set<number>(),
       deps: { store: { all: () => ({}), get: () => undefined } },
       psSnap: async () => ({ kids: new Map(), etimes: new Map() }),
-      cfg: { wrc: { tmuxPrefix: "wezard" } },
+      cfg: { wrc: { tmuxPrefix: "corps" } },
       spawningPanes: new Set<string>(),
       paneOf: (t: string) => fakes.find((f) => f.target === t)?.pane ?? "",
       ORPHAN_GRACE_MS: 10 * 60_000,
