@@ -1,6 +1,6 @@
-// `wezard sync` — write wezard's hooks / MCP / env into target settings.json files
+// `corps sync` — write corps's hooks / MCP / env into target settings.json files
 // (e.g. ~/.claude/settings.json so claude-internal wrappers pick them up).
-// Idempotent + reversible via per-target lock manifest in ~/.wezard/sync.lock.json.
+// Idempotent + reversible via per-target lock manifest in ~/.corps/sync.lock.json.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve as pathResolve } from "node:path";
@@ -10,7 +10,8 @@ import { loadConfig } from "../shared/config.js";
 import { daemonSocketPath } from "../shared/daemon-addr.js";
 import { expandHome } from "../shared/paths.js";
 import { codexHookCommand } from "../shared/codex-hooks.js";
-import { homeRef } from "../shared/home.js";
+import { envNames, homeRef } from "../shared/home.js";
+import { BRANDS } from "../shared/brand-ids.js";
 import { syncCodexHooks } from "./codex-sync.js";
 
 // ── Plugin root resolution ────────────────────────────────────────────
@@ -19,8 +20,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = pathResolve(here, "..", "..");
 
 const LOCK_FILE = expandHome(homeRef("sync.lock.json"));
-const MARKER = "wezard";
-const isOurs = (v: unknown): boolean => v === MARKER;
+// 老版本 sync 写下的条目带 `_managedBy: "wezard"` (更晚的改名没有再写过): 清理按各代品牌名认。
+const isOurs = (v: unknown): boolean => typeof v === "string" && BRANDS.includes(v);
 
 interface Lock {
   targets: Record<string, { wroteHooks: boolean; wroteMcp: boolean; wroteEnv: string[] }>;
@@ -53,7 +54,7 @@ const writeJson = (p: string, obj: unknown): void => {
 // 审批 hook 已经改成**按会话注入** (spawn 时 `--settings` / `--plugin-dir`,
 // 见 shared/session-hooks.ts): 全机注册会让人自己开的 CLI 会话也每次工具调用
 // 多起一个脚本进程, 即使它只是 passthrough。sync 从今只负责 MCP, 顺手把老版本
-// 写下的 hook / env 清掉 —— `sync --remove` 之后机器上不留 wezard 的 hook 痕迹。
+// 写下的 hook / env 清掉 —— `sync --remove` 之后机器上不留 corps 的 hook 痕迹。
 interface HookEntry {
   matcher?: string;
   hooks: Array<{ type: string; command: string; timeout?: number; _managedBy?: string }>;
@@ -76,7 +77,7 @@ const stripHooks = (settings: Record<string, unknown>): void => {
 const stripMcp = (settings: Record<string, unknown>): void => {
   const m = settings.mcpServers as Record<string, unknown> | undefined;
   if (!m) return;
-  for (const k of ["wezard"]) {
+  for (const k of BRANDS) {
     const cur = m[k] as Record<string, unknown> | undefined;
     if (isOurs(cur?._managedBy)) delete m[k];
   }
@@ -85,21 +86,16 @@ const stripMcp = (settings: Record<string, unknown>): void => {
 };
 
 // ── Env upsert ────────────────────────────────────────────────────────
-// 只删不写: 这些变量现在由 spawn 的启动行带给 wezard 自己的 pane (daemon 地址、
-// state 目录、hook 预算); 留在全机 settings 里等于给每个人的会话都塞 wezard 的 env。
-// WEZARD_HOOK_FALLBACK 是更早版本的遗留键, 一并清掉。
-const ENV_STRIP_KEYS = [
-  "WEZARD_DAEMON_BASE",
-  "WEZARD_DAEMON_URL",
-  "WEZARD_STATE_DIR",
-  "WEZARD_HOOK_TIMEOUT",
-  "WEZARD_HOOK_FALLBACK",
-];
+// 只删不写: 这些变量现在由 spawn 的启动行带给 corps 自己的 pane (daemon 地址、
+// state 目录、hook 预算); 留在全机 settings 里等于给每个人的会话都塞 corps 的 env。
+// HOOK_FALLBACK 是更早版本的遗留键, 一并清掉; 各代前缀 (CORPS_ / AGENTTEAM_ / WEZARD_) 都清。
+const ENV_STRIP_KEYS = ["DAEMON_BASE", "DAEMON_URL", "STATE_DIR", "HOOK_TIMEOUT", "HOOK_FALLBACK"]
+  .flatMap((n) => envNames(`CORPS_${n}`));
 const stripEnv = (settings: Record<string, unknown>): void => {
   const env = settings.env as Record<string, unknown> | undefined;
   if (!env) return;
   for (const k of ENV_STRIP_KEYS) delete env[k];
-  // 只剩空壳也删掉: 目标是「不留任何 wezard 的痕迹」, "env": {} 也算。
+  // 只剩空壳也删掉: 目标是「不留任何 corps 的痕迹」, "env": {} 也算。
   if (Object.keys(env).length === 0) delete settings.env;
 };
 
@@ -119,7 +115,7 @@ const requireJq = (): void => {
   })();
   // eslint-disable-next-line no-console
   console.error(
-    `\n[agentteam-sync] ERROR: 'jq' is required by the PreToolUse hook but not found on PATH.\n` +
+    `\n[corps-sync] ERROR: 'jq' is required by the PreToolUse hook but not found on PATH.\n` +
     `  Approval cards will NOT be delivered until it is installed.\n` +
     `  Install it, then re-run sync:\n    ${install}\n`,
   );
@@ -180,7 +176,7 @@ const main = async (): Promise<void> => {
   for (const t of targets) {
     const action = remove ? "remove" : "upsert";
     // eslint-disable-next-line no-console
-    console.log(`[agentteam-sync] ${action} ${t.kind} → ${t.settingsPath}`);
+    console.log(`[corps-sync] ${action} ${t.kind} → ${t.settingsPath}`);
     if (dryRun) continue;
     if (t.kind === "codex") {
       await syncCodexHooks(expandHome(t.settingsPath), "codex", process.cwd(),
@@ -191,7 +187,7 @@ const main = async (): Promise<void> => {
   }
   if (!dryRun) writeLock(lock);
   // eslint-disable-next-line no-console
-  console.log(remove ? "[agentteam-sync] removed." : "[agentteam-sync] synced.");
+  console.log(remove ? "[corps-sync] removed." : "[corps-sync] synced.");
 };
 
 await main();

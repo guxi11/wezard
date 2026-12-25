@@ -41,7 +41,7 @@ export const toolReplies = (value: unknown, depth = 0): Facts[] => {
 type Syntax = { type: string; [key: string]: any };
 const UNKNOWN = Symbol("not static");
 
-/** 静态成员链: `mcp.agentteam.chat_ask` (旧 pane: `mcp.wezard.…`) / `mcp["agentteam"].chat_ask` / `tools.mcp__agentteam__x`。
+/** 静态成员链: `mcp.corps.chat_ask` (旧 pane: `mcp.agentteam.…` / `mcp.wezard.…`) / `mcp["corps"].chat_ask` / `tools.mcp__corps__x`。
  *  调用结果、下标变量这些算不出名字的段一律返回 undefined —— 认不出就不猜。 */
 const memberPath = (n: Syntax | undefined): string | undefined => {
   if (!n) return undefined;
@@ -77,8 +77,8 @@ const literal = (n: Syntax | undefined, bindings: Map<string, unknown>): unknown
 };
 
 /** 记进 transcript 的工具调用有好几种拼写, 归一成一种 (`accept` / HINT_TOOL 只认它):
- *  Claude code-mode 的 `tools.mcp__wezard__x` / `tools.exec_command`, CodeBuddy 的
- *  `mcp_wezard.x` 与 `mcp.wezard.x` (沙箱把命名空间和工具拆成两段)。 */
+ *  Claude code-mode 的 `tools.mcp__corps__x` / `tools.exec_command`, CodeBuddy 的
+ *  `mcp_corps.x` 与 `mcp.corps.x` (沙箱把命名空间和工具拆成两段)。 */
 const toolNameOf = (path: string): string | undefined => {
   // tools.* 是 code-mode 的容器: 剩下那一段本身就是工具名 (新旧 server 名都归一成新名)。
   if (path.startsWith("tools.")) { const rest = path.slice("tools.".length); return canonicalToolName(rest) ?? rest; }
@@ -92,7 +92,7 @@ export const callsInExec = (source: string, accept: (name: string) => boolean = 
     // allowReturnOutsideFunction: REPL 的 code 是函数体, 顶层 return 是常态 —— 不放开整个解析直接失败。
     const ast = parse(source, { ecmaVersion: "latest", sourceType: "module", allowAwaitOutsideFunction: true, allowReturnOutsideFunction: true }) as Syntax;
     const bindings = new Map<string, unknown>();
-    // 名字 → 它绑的成员链 (`const ns = mcp.wezard` / `const {chat_ask: tp} = mcp.wezard`)：
+    // 名字 → 它绑的成员链 (`const ns = mcp.corps` / `const {chat_ask: tp} = mcp.corps`)：
     // 只是换个写法, 不改变调用的身份, 和入参事实分开记。
     const aliases = new Map<string, string>();
     const calls: HintCall[] = [];
@@ -125,7 +125,7 @@ export const callsInExec = (source: string, accept: (name: string) => boolean = 
               bindings.set(d.id.name, v !== null && typeof v === "object" ? UNKNOWN : v);
             }
           } else if (d.id.type === "ObjectPattern" && binding !== undefined) {
-            // const { chat_ask: tp } = mcp.wezard —— 同一个工具换个名字。
+            // const { chat_ask: tp } = mcp.corps —— 同一个工具换个名字。
             for (const p of d.id.properties) {
               if (p.type !== "Property" || p.computed || p.kind !== "init" || p.value.type !== "Identifier") continue;
               aliases.set(p.value.name, expand(binding + "." + String(p.key.name ?? p.key.value)));
@@ -134,8 +134,8 @@ export const callsInExec = (source: string, accept: (name: string) => boolean = 
         }
       }
       if (n.type === "CallExpression") {
-        // 被调用者先还原成静态成员链, 再归一成一种拼写: `mcp.wezard.chat_ask(…)` 这种两段
-        // 命名空间、`const tp = mcp.wezard.chat_ask; tp(…)` 这种先存名字再调, 都落在这一处。
+        // 被调用者先还原成静态成员链, 再归一成一种拼写: `mcp.corps.chat_ask(…)` 这种两段
+        // 命名空间、`const tp = mcp.corps.chat_ask; tp(…)` 这种先存名字再调, 都落在这一处。
         const path = memberPath(n.callee);
         const name = path === undefined ? undefined : toolNameOf(expand(path));
         const input = n.arguments.length === 0 ? {} : literal(n.arguments[0], bindings);

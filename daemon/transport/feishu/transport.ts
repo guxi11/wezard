@@ -1,4 +1,4 @@
-// 飞书 Transport 适配器 (agentteam 阶段 2 · P2-feishu)。设计见 docs/evolve/agentteam-transport.md; 契约见 shared/transport.ts。
+// 飞书 Transport 适配器 (corps 阶段 2 · P2-feishu)。设计见 docs/evolve/agentteam-transport.md; 契约见 shared/transport.ts。
 // 逻辑全是纯函数 + 可注入的 FeishuClient (client.ts), 真 SDK 只在 sdk.ts —— 所以测试不联网。
 //
 // caps 取值 (逐项对应官方文档的核实结论, 见 CHANGELOG / 交付说明):
@@ -37,7 +37,7 @@ export interface FeishuOpts {
   account?: string;
   /** 注入假 client (测试); 缺省 = 用 @larksuiteoapi/node-sdk 的真 client。 */
   client?: FeishuClient;
-  /** 入站附件落盘目录; 缺省 = <tmpdir>/wezard-feishu-inbox (integrate 接线时换成 daemon 的 inboxDir)。 */
+  /** 入站附件落盘目录; 缺省 = <tmpdir>/corps-feishu-inbox (integrate 接线时换成 daemon 的 inboxDir)。 */
   inboxDir?: string;
   now?: () => number;
 }
@@ -45,7 +45,7 @@ export interface FeishuOpts {
 export const FEISHU_CAPS: TransportCaps = {
   markdown: "lark",
   maxTextBytes: 12_000,
-  placeholder: { windowMs: 30 * 60_000 },
+  placeholder: { windowMs: 30 * 60_000, hold: true },
   cards: "native",
   cardUpdateWindowMs: 14 * 24 * 3_600_000,
   threads: true,
@@ -127,7 +127,7 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
   const client = opts.client ?? createLarkClient(cfg, log);
   const api = client.api;
   const caps = FEISHU_CAPS;
-  const inboxDir = opts.inboxDir ?? join(tmpdir(), "wezard-feishu-inbox");
+  const inboxDir = opts.inboxDir ?? join(tmpdir(), "corps-feishu-inbox");
 
   let sink: InboundSink | undefined;
   let conn: { close(): void } | undefined;
@@ -237,9 +237,12 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
     return [first, ...rest];
   };
   /** 把一块 md 整卡 PATCH 到句柄上的占位消息 (update / cover 共用); 没开过占位 / 接口拒绝 = false。 */
-  const patchPlaceholder = async (h: ReplyHandle, md: string): Promise<boolean> => {
+  const patchPlaceholder = async (h: ReplyHandle, md: string, what: "update" | "cover"): Promise<boolean> => {
     const id = dataOf(h).placeholder;
-    return !!id && (await api.patch(id, markdownCardJson(md))).ok;
+    if (!id) { log.warn({ what }, "feishu placeholder: 句柄里没有占位消息 id, 没法 patch"); return false; }
+    const r = await api.patch(id, markdownCardJson(md));
+    if (!r.ok) log.warn({ what, messageId: id, reason: r.reason }, `feishu placeholder ${what} 被拒`);
+    return r.ok;
   };
 
   const placeholder: Placeholder = {
@@ -249,21 +252,24 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
       if (!addr) return undefined;
       // 回复入站那条 (话题里自动落进话题, 群 / 单聊里是带引用的回复); 首帧 = 调用方给的文本 (brief 的链接头), 没给才是「处理中」
       const r = await post(destOf(addr, d.messageId), "interactive", markdownCardJson(md ? chunksOf(md)[0] : "⏳ 处理中…"));
+      if (!r.ok) log.warn({ reason: r.reason }, "feishu placeholder open 被拒");
       return r.ok ? { transport: "feishu", ...acct, data: { ...d, placeholder: r.messageId } } : undefined;
     },
     // 非终态刷新 (进度行): 整卡 PATCH 同一条占位消息, 单块即止 (进度行不分页); 没占位 / 被拒 = false
-    update: (h, md) => patchPlaceholder(h, chunksOf(md)[0]),
+    update: (h, md) => patchPlaceholder(h, chunksOf(md)[0], "update"),
     cover: async (h, md) => {
       const d = dataOf(h);
       const addr = addrOfHandle(d);
       const [first, ...rest] = chunksOf(md);
-      if (!(await patchPlaceholder(h, first))) return false;
+      if (!(await patchPlaceholder(h, first, "cover"))) return false;
       // 超长答复: 第一块盖在占位卡上, 余下的照常往后发
       return !rest.length || !addr ? true : (await send(addr, { md: rest.join("\n") })).ok;
     },
     close: async (h) => {
       const d = dataOf(h);
-      if (d.placeholder) await api.remove(d.placeholder);
+      if (!d.placeholder) return;
+      const r = await api.remove(d.placeholder);
+      if (!r.ok) log.warn({ messageId: d.placeholder, reason: r.reason }, "feishu placeholder close (撤回) 被拒");
     },
   };
 

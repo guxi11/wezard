@@ -7,6 +7,7 @@
 // 判据必须来自「看懂了的操作」(人 2026-10-28): 认不出 / 解析不完整 / 动态拼接
 // 的一律不立 danger, 交回普通审批; 每次命中的理由要具体到命令与目标, 卡片可见。
 // 纯函数, 只做匹配; 所有副作用留在 approval.ts。
+import { BRAND_ALT } from "../shared/brand-ids.js";
 import { KEEP_CARD_DELETE_REMOTE, KEEP_CARD_FORCE_PUSH, type Config } from "../shared/config.js";
 import { COMMAND_KEYS, replBashCommands, replFallbackCommands } from "../shared/repl-script.js";
 import { posix } from "node:path";
@@ -627,12 +628,12 @@ const deepEntries = (v: unknown): [string, unknown][] =>
     ? Object.entries(v as Record<string, unknown>).flatMap(([k, x]) => [[k, x] as [string, unknown], ...deepEntries(x)])
     : [];
 
-/** wezard 自家工具里改全机设置的「写」: set_model scope:"default"。hook 的自家工具白名单把它
+/** corps 自家工具里改全机设置的「写」: set_model scope:"default"。hook 的自家工具白名单把它
  *  放回审批; 这里让它**必发卡** —— 不吃 danger 的两个开关、⏱窗口和会话缓存。只有 skipAll /
  *  bypass (人主动选的全关) 压得过它。config_set 不在这里: 它按路径分级, 放权项由守护进程自己
  *  推确认卡 (/config/set), 那张卡连 skipAll 都压不过; 再在 hook 拦一道就成了一次改动两张卡。 */
 export const selfConfigWriteOf = (toolName: string, toolInput: unknown): DangerHit | undefined => {
-  const tool = /^mcp__(?:wezard|agentteam)__(set_model)$/.exec(toolName)?.[1];
+  const tool = new RegExp(`^mcp__(?:${BRAND_ALT})__(set_model)$`).exec(toolName)?.[1];
   const kv = tool ? deepEntries(toolInput) : [];
   if (tool === "set_model" && kv.some(([k, v]) => k === "scope" && v === "default")) return { rule: "改全局默认模型 (set_model scope:default)" };
   return undefined;

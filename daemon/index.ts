@@ -75,6 +75,7 @@ import { bindCandidates, planBind, planUnbind } from "./room-bind.js";
 import { stewardRoute as resolveSteward } from "./steward.js";
 import { repairStewardInstances, unspawnedStewards } from "./steward-repair.js";
 import { createRoomWatchdog, parsePaneIds, watchedPaneOf } from "./room-watchdog.js";
+import { createBubbleTable, gcBubbles, isHandleBubble, type Bubble } from "./bubble-table.js";
 import { recordStatRows } from "./stats-log.js";
 import { owesSplitOf, readMem, sampledCandidatesOf, sampleOf } from "./stats-sampler.js";
 import { statEventsOfOps } from "../shared/stats-events.js";
@@ -101,7 +102,7 @@ import { addressed, footerTarget, responseFormatPolicy, roomBubble, withBubbleFo
 import { procSnapshot as procSnapshotRaw, scanClaudeSessions as scanClaudeSessionsRaw } from "./session-scan.js";
 import { createLegacyPaneReaper, parsePanePids } from "./legacy-panes.js";
 import { appendReclaimed, createZombiePaneReaper, PANE_FORMAT, parsePaneRows, procStartedAtMs, type BindingRef } from "./zombie-panes.js";
-import { SYSTEM_AUTHOR } from "../shared/brand-ids.js";
+import { SIGIL_SRC, SYSTEM_AUTHOR, headerFrom, systemHeadRe } from "../shared/brand-ids.js";
 import { removeLegacyMcpFiles } from "../shared/session-mcp.js";
 import {
   startScheduler,
@@ -210,13 +211,13 @@ const procSnapshot: typeof procSnapshotRaw = bg.wrap("proc-snapshot", procSnapsh
 // vanishes. Mirror anything fatal to stderr too so launchd's stderr.log captures it.
 const fatalExit = (msg: string, extra?: Record<string, unknown>): never => {
   // eslint-disable-next-line no-console
-  console.error(`[agentteam-daemon] FATAL: ${msg}`, extra ?? "");
+  console.error(`[corps-daemon] FATAL: ${msg}`, extra ?? "");
   process.exit(1);
 };
 
 const main = async (): Promise<void> => {
-  // 最早处、读配置之前: ~/.wezard → ~/.agentteam 原子迁移 (留软链; 失败不动数据, 只打一行)。
-  { const m = migrateHome(); if (m.status !== "noop") console.warn("[agentteam] state dir migration:", JSON.stringify(m)); }
+  // 最早处、读配置之前: ~/.agentteam | ~/.wezard → ~/.corps 原子迁移 (留软链; 失败不动数据, 只打一行)。
+  { const m = migrateHome(); if (m.status !== "noop") console.warn("[corps] state dir migration:", JSON.stringify(m)); }
   const { config: cfg, sourcePath } = loadConfig();
   // 契约 §7: 旧 chatPolicy 出站门键已废 —— 忽略不拒启动, 但 boot 时 warn 一次。
   // (键名拆开写, 免得代码里再留下这几个词的存量引用。)
@@ -224,15 +225,15 @@ const main = async (): Promise<void> => {
     const staleKeys = ["top" + "Only", "spe" + "ech"];
     const stale = Object.entries(cfg.chatPolicy ?? {}).flatMap(([base, p]) =>
       staleKeys.filter((k) => k in (p as object)).map((k) => base + "." + k));
-    if (stale.length) console.warn("[agentteam] 配置里还有已废弃的 chatPolicy 旧键 (room 模型已移除, 忽略): " + stale.join(", "));
+    if (stale.length) console.warn("[corps] 配置里还有已废弃的 chatPolicy 旧键 (room 模型已移除, 忽略): " + stale.join(", "));
   }
   // 频道改造 (docs/evolve/channel-topic-rooms.md): rooms.binding.decideTimeoutMin 已随首触接待删除 —— 同样忽略不拒启动, warn 一次。
   if ("decideTimeoutMin" in ((cfg.rooms?.binding ?? {}) as object))
-    console.warn("[agentteam] 配置里还有已废弃的 rooms.binding.decideTimeoutMin (频道帖子每帖一个 room, 没有首触判定, 忽略)");
+    console.warn("[corps] 配置里还有已废弃的 rooms.binding.decideTimeoutMin (频道帖子每帖一个 room, 没有首触判定, 忽略)");
   const log = makeLogger({
     logFile: cfg.daemon.logFile,
     logLevel: cfg.daemon.logLevel,
-    name: "agentteam-daemon",
+    name: "corps-daemon",
     rotate: { maxBytes: cfg.daemon.logMaxMb * 1048576, keep: cfg.daemon.logKeep },
   });
   log.info({ sourcePath, pid: process.pid }, "daemon start");
@@ -281,7 +282,7 @@ const main = async (): Promise<void> => {
   if (removedMcp.length) log.info({ files: removedMcp }, "legacy per-session MCP configs removed");
 
   // Restore auto-approve windows persisted across daemon restarts —
-  // otherwise a `wezard reload` silently drops the user's "10min" choice.
+  // otherwise a `corps reload` silently drops the user's "10min" choice.
   initAutoWindowPersistence(cfg.daemon.stateDir);
   // rolepage 的频道 / 帖子 kind 与归属读时算 (channel-posts), 不落账本; host = 频道绑的身份 (wrc.channel.steward → 类)。
   // 各 room 现任 host 的身份 (账本里 ord 最小的 wizard → 它的类); roomStore 在后面才建, 建好后接线。
@@ -365,7 +366,7 @@ const main = async (): Promise<void> => {
   const preTrackerSend = ws.client.sendMessage.bind(ws.client);
   const responseTracker = installResponseTracker(ws.client, log.child({ mod: "chat-gate" }), (c) => wx.owns(c),
     (context) => responseFormatPolicy(cfg, context, (target) => chatUrlFor(cfg.daemon, target)));
-  // ── Transport registry (agentteam 阶段 2): 企微 + 微信 (常驻) + 飞书 / Slack (cfg.transports 里配了才注册) ──
+  // ── Transport registry (corps 阶段 2): 企微 + 微信 (常驻) + 飞书 / Slack (cfg.transports 里配了才注册) ──
   const registry = createTransportRegistry();
   // 适配器要的账本事实 (帖子落哪个 room): room 块建好之后回填, 之前一律「都不存在」(新口径) —— 与 channelRoomFor 的启动竞态同口径。
   let topicFactsReady: Required<TopicRoomFacts> | undefined;
@@ -406,6 +407,14 @@ const main = async (): Promise<void> => {
   const typingOn = (h?: ReplyHandle): void => {
     if (h && !isWecomHandle(h)) void openSilentPlaceholder(registry.byId(h.transport, h.account), h);
   };
+  /** 这条人话的占位该由 daemon 持句柄收口吗 (传输声明了 caps.placeholder.hold 且不是静默型)? 是 → 返回该传输的窗口 ms (卡的 expires = now + 它); 否 = undefined。
+   *  飞书「处理中」卡走这条 (bubble-table.ts 的句柄项); 企微走 frame 表, 微信走 typingOn, Slack 没声明 hold 仍不开。 */
+  const heldWindowOf = (h?: ReplyHandle): number | undefined => {
+    if (!h || isWecomHandle(h)) return undefined;
+    const t = registry.byId(h.transport, h.account);
+    const ph = t?.caps.placeholder;
+    return t?.placeholder && ph?.hold && !ph.silent ? ph.windowMs : undefined;
+  };
   registry.use(chatOutboundMiddleware({
     policy: (chatid) => responseFormatPolicy(cfg, { chatid }, (target) => chatUrlFor(cfg.daemon, target)),
     up: () => ws.client.isConnected,
@@ -413,7 +422,7 @@ const main = async (): Promise<void> => {
     maxBytes: () => cfg.wrc.mirror.chunkBytes,
   }));
   const mirrorStore = loadMirrorStore(cfg.wrc.mirror.attachmentsFile);
-  // 定时任务表 —— 每条任务是 ~/.wezard/tasks/<id>.task.mjs 一份可注入代码的配置
+  // 定时任务表 —— 每条任务是 ~/.corps/tasks/<id>.task.mjs 一份可注入代码的配置
   // (见 shared/task-file.ts)。目录是热加载的: wizard 改完文件不用 reload 守护进程。
   const tasks = await openTaskRegistry(
     log.child({ mod: "tasks" }),
@@ -424,6 +433,8 @@ const main = async (): Promise<void> => {
   let roomHub: RoomHub | undefined;
   let roomStateOf: ((id: string) => RoomState | undefined) | undefined;
   let rememberBubble: ((msgid: string, frame: unknown, expires: number) => void) | undefined;
+  /** 落行后给人话挂一张持句柄的占位卡 (room 块里回填; 见 heldWindowOf)。 */
+  let hangBubble: ((a: { msgid: string; room: string; row: string; handle: ReplyHandle; principal: string; expires: number }) => void) | undefined;
   let ensureRoom: ((room: string, routed: string) => string) | undefined;
   /** mirror 轮终回调 (bridge 创建早于 room 块, 这里先挂口)。 */
   let roomTurnEnd: (target: string) => void = () => undefined;
@@ -464,6 +475,7 @@ const main = async (): Promise<void> => {
     },
     nameOf: (t) => settleName(wizardStore(), chatNameOf(cfg, t), t),
     voiceOf: (t) => wizardStore()?.get(t)?.voiceOf,
+    tierOf: (t) => wizardStore()?.get(t)?.tier,
   });
   // 人话也过交接的闸 (见 handoff.ts): 交接期间说的话进新会话, 不被旧会话带走、也不在
   // 重开的空档里 resume 回旧 sid。
@@ -519,17 +531,21 @@ const main = async (): Promise<void> => {
     // 占位气泡: frame 记表 (reload 后也能收口), 先挂 loading; 第一条 re 它的 reply 覆盖 (§3a)。
     // 帖子 / 频道 room 不挂: 它们的答复只能落评论区 (send_reply), 覆盖路径被禁 —— 挂了就永远
     // 没人收口, 企微里留一条不消失的「…」(2026-12-05 人报)。
-    const placeholder = !topicSourceHook(a.src ?? a.channel ?? room) && isWecomHandle(a.handle);
-    if (placeholder) {
+    const wecomBubble = !topicSourceHook(a.src ?? a.channel ?? room) && isWecomHandle(a.handle);
+    // 飞书这类「卡」: 句柄由 bubble-table 持, 落行成功后才开 (没落进账本的话没人答, 不该挂一张永远转圈的卡)
+    const heldMs = wecomBubble ? undefined : heldWindowOf(a.handle);
+    const cardExpires = heldMs ? Date.now() + heldMs : expires;
+    const placeholder = wecomBubble || heldMs !== undefined;
+    if (wecomBubble) {
       rememberBubble?.(streamId, a.frame, expires);
       if (a.frame && streamId) void ws.client.replyStream(a.frame, streamId, withTagHeader(a.principal, "…"), false).catch(() => undefined);
-    } else typingOn(a.handle);
+    } else if (heldMs === undefined) typingOn(a.handle);
     // 引用了哪一行 → re: 人话关账只关被引用的那条 (对不上就不带 re, 关它在本 room 名下全部的账, 见 humanCloses)。
     // 帖子 room 的 quote 是整帖正文 (含全部历史评论), 不是被回复的那一条 —— quotedRowIds 对它直接返回 []。
     const st = roomStateOf?.(room);
     const re = st && a.quoted ? quotedRowIds(st, a.quoted, author) : [];
     const v = roomHub?.append(room, { author, kind: "say", text, origin: "inbound", ext: streamId,
-      ...(placeholder ? { bubble: { stream: streamId, expires } } : {}), ...(re.length ? { re } : {}),
+      ...(placeholder ? { bubble: { stream: streamId, expires: cardExpires } } : {}), ...(re.length ? { re } : {}),
       ...(a.images?.length ? { files: a.images.map((p) => ({ path: p, kind: kindOf(p), name: basename(p) })) } : {}),
       ...(to?.length ? { to } : {}), ...(a.mentionBot ? { mention: "bot" as const } : {}),
       ...(a.src ? { src: a.src } : {}), ...(a.post ? { post: a.post } : {}) });
@@ -537,12 +553,13 @@ const main = async (): Promise<void> => {
       // 被拒不回退旧路径 (wiring C): 按 verdict 原因回一行系统提示 —— 人话不能丢, 也不能绕过账本。
       const reason = v ? v.reason : "room 接线还没就绪 (启动竞态), 稍后再发一句";
       log.warn({ mod: "room", room, reason }, "room: 人话落行被拒");
-      const refusal = withTagHeader(a.principal, "[agentteam] 这句没能进账本: " + reason);
+      const refusal = withTagHeader(a.principal, "[corps] 这句没能进账本: " + reason);
       // 提示回到人话的来源 room: 落账的 room 可能是没有传输的 (me-room 等), 那就退到发话的聊天 (a.channel)。
       if (!isWecomHandle(a.handle)) void registry.send(registry.of(room) ? room : (a.channel && registry.of(a.channel) ? a.channel : room), { md: refusal }).catch(() => undefined);
       else if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, refusal, true).catch(() => undefined);
       return;
     }
+    if (heldMs !== undefined && a.handle && !v.duplicate) hangBubble?.({ msgid: streamId, room, row: v.row.id, handle: a.handle, principal: a.principal, expires: cardExpires });
     if (fromChannel) noteNativeRow({ room, author: author.id, text: baseText, msgid: streamId });
     // 冷目标 (会话还没起): pump 贴不进没有绑定的 pane, 先起一个; pump 30s 重 kick 会接上。
     postNameTrigger?.(room);
@@ -644,17 +661,17 @@ const main = async (): Promise<void> => {
   http.register("POST /message", makeMessageHandler(ws.client, log.child({ mod: "outbound" }), registry));
   http.register("POST /card", makeCardHandler(ws.client, log.child({ mod: "outbound" })));
   http.register("POST /ask", makeAskHandler(cardPort, log.child({ mod: "ask" }), cfg));
-  // 写敏感状态的路由只认出示口令的 —— wezard 的 MCP server 与 CLI 读得到 0600 的口令文件
+  // 写敏感状态的路由只认出示口令的 —— corps 的 MCP server 与 CLI 读得到 0600 的口令文件
   // (见 shared/daemon-token.ts), 本机别的进程 curl 不进来: 写配置、改 allowFrom 的认领
   // 口令、落一份 daemon 会执行其 gate 的任务文件, 都不该是谁连上 127.0.0.1 就能做的。
   const daemonToken = loadOrCreateSvrToken(DAEMON_TOKEN_FILE);
   const tokenOk = (req: import("node:http").IncomingMessage): boolean => {
-    const got = Buffer.from(String(req.headers[DAEMON_TOKEN_HEADER] ?? ""));
+    const got = Buffer.from(headerFrom((n) => { const v = req.headers[n]; return Array.isArray(v) ? v[0] : v; }, "token") ?? "");
     const want = Buffer.from(daemonToken);
     return got.length === want.length && timingSafeEqual(got, want);
   };
   // 进程内 MCP: 同一个工具面 (mcp/tools.ts) 挂到 loopback 上, 每个请求一个 server+transport,
-  // 身份从 x-wezard-pane / x-wezard-session 进 ALS —— 不读 env, daemon 只有一份 env。
+  // 身份从 x-corps-pane / x-corps-session (旧代头同认) 进 ALS —— 不读 env, daemon 只有一份 env。
   // onToolsListMissing: initialize 后 30s 没见 tools/list → 在它会话的下一次注入挂一行提示
   // (实现挂在下面 notices 就绪之后, 这里只留钩子)。
   let mcpToolGap: ((ident: { sessionId?: string; tmuxPane?: string }) => void) | undefined;
@@ -687,7 +704,7 @@ const main = async (): Promise<void> => {
   {
     const m = bridge;
     http.register("GET /mirror/status", (_req, res) => json(res, 200, m.status()));
-    // Manual auto-spawn trigger — used by `wezard init` to materialize a
+    // Manual auto-spawn trigger — used by `corps init` to materialize a
     // tmux+claude pane immediately after claim, instead of waiting for the
     // first inbound. Body: { target?: "user:xxx" | "chat:xxx" }. Falls back
     // to cfg.defaultChat. Same code path as the inbound auto-spawn so any
@@ -769,7 +786,7 @@ const main = async (): Promise<void> => {
         ? { ok: true, sessionId: hit.sessionId, label: hit.label, target, cwd: hit.cwd, tmuxSession: hit.tmuxSession }
         : { ok: false, reason: att.reason });
     });
-    // Frame-less inject — used by `wezard init` to fire a demo prompt right
+    // Frame-less inject — used by `corps init` to fire a demo prompt right
     // after /mirror/spawn so first-time users see the full PreToolUse → card
     // → mirror loop without needing to type in WeCom.
     http.register("POST /mirror/inject", async (req, res) => {
@@ -931,7 +948,7 @@ const main = async (): Promise<void> => {
     };
     const notifyChat = (base: string, markdown: string): void => { void sendChatText(base, markdown); };
     // 新群引导化身没有工具面 (onboarding.ts guideRefusal)。审批层已全拒, 但审批关掉或
-    // wezard use cli 时 hook 不问 daemon —— 改运行形态 / 另起会话 / 驱动别人的路由在这里再兜
+    // corps use cli 时 hook 不问 daemon —— 改运行形态 / 另起会话 / 驱动别人的路由在这里再兜
     // 一道。撞上即按引导异常收尸: 拒掉这次调用, 杀 pane + drop 记录, 群里不留一个「等指令」
     // 的会话; 引导状态机不动, 人下一句话会重起一个干净的引导化身接着引导。别人冲着引导化身来的
     // (替它 handoff / 给它设工作区) 只拒不收 (reap=false): 越权的不是它。
@@ -942,7 +959,7 @@ const main = async (): Promise<void> => {
       log.warn({ target, action, reap }, "onboarding: guide tool surface refused");
       if (!reap) return true;
       void m.killPane(target).then(() => wizardStore()?.drop(target));
-      notifyChat(baseOfKey(target), "[agentteam] 引导会话越权调用了 " + action + ", 已收掉; 请再发一次上一条, 引导会重新接上。");
+      notifyChat(baseOfKey(target), "[corps] 引导会话越权调用了 " + action + ", 已收掉; 请再发一次上一条, 引导会重新接上。");
       return true;
     };
     /** monitor 的工具面硬限 (wizard.ts monitorRefusal): 审批层已全拒, 审批关掉时在这里兜一道。 */
@@ -1466,29 +1483,29 @@ const main = async (): Promise<void> => {
         log.info({ mod: "lead", target: rec.target, leadOf: rec.leadOf ?? [], boot }, "lead: 领的活都关账了, 摘 lead");
       }
     };
-    /** 占位气泡的 frame 表 (cutmap A-4): 企微 msgid → {frame, expires}。
-     *  人话行 append 时写 (B 节接 inbound), 第一条 re 它的 reply 用它把占位收口 ——
+    /** 占位气泡表 (cutmap A-4; 实现与收口时机见 bubble-table.ts): 企微 msgid → {frame, expires} 与飞书这类 → {handle, room, row, expires} 共用一张。
+     *  人话行 append 时写 (企微 B 节接 inbound, 飞书在落行后), 第一条 re 它的 reply 用它把占位收口 ——
      *  bridge 的 replyBubbles 只认自己 dispatch 过的 event id, room 的人话行不再走
-     *  dispatch, frame 只能由 daemon 自己记。TTL = bubble.expires, 落盘扛 reload。 */
-    interface BubbleFrame { frame: Record<string, unknown>; expires: number }
-    const bubbleFrames = loadJsonMap<BubbleFrame>(join(expandHome(cfg.daemon.stateDir), "bubble-frames.json"), (rows) => {
-      const now = Date.now();
-      return Object.fromEntries(Object.entries(rows).filter(([, v]) => !!v && typeof v === "object" && (v as BubbleFrame).expires > now));
-    }, { strict: true });
-    const rememberBubbleFrame = (msgid: string, frame: unknown, expires: number): void => {
-      if (!msgid?.trim() || !frame) return;
-      try { bubbleFrames.set(msgid, { frame: frame as Record<string, unknown>, expires }); } catch { /* 记录失败不挡消息 */ }
-    };
-    /** 覆盖一条占位气泡: 表里有 frame (未过期) 就直接收口; 再退化试 bridge 的
-     *  finishPlaceholder (legacy 路径注册过的); 都没有 → false, 调用方退回普通发送。 */
-    const coverBubble = async (msgid: string, md: string): Promise<boolean> => {
-      const hit = bubbleFrames.get(msgid);
-      if (hit && hit.expires > Date.now()) {
-        try { await ws.client.replyStream(hit.frame as Parameters<typeof ws.client.replyStream>[0], msgid, md, true); return true; }
-        catch (e) { log.warn({ mod: "room", msgid, err: errText(e) }, "room: 占位气泡覆盖失败, 退回普通发送"); }
-      }
-      return false;
-    };
+     *  dispatch, frame / 句柄只能由 daemon 自己记。TTL = bubble.expires, 落盘扛 reload。 */
+    const bubbleFrames = loadJsonMap<Bubble>(join(expandHome(cfg.daemon.stateDir), "bubble-frames.json"), (rows) => gcBubbles(rows, Date.now()), { strict: true });
+    const bubbleLog = log.child({ mod: "room" });
+    const bubbles = createBubbleTable({
+      store: bubbleFrames,
+      coverFrame: async (frame, msgid, md) => { await ws.client.replyStream(frame as Parameters<typeof ws.client.replyStream>[0], msgid, md, true); },
+      openCard: (h, md) => registry.byId(h.transport, h.account)?.placeholder?.open(h, md) ?? Promise.resolve(undefined),
+      // 与 sendChatText 同口径: 先挂 .name 链接, 页脚 / 分页 / 空消息 gate 由 registry 的出站中间件补
+      coverCard: (room, h, md) => registry.coverPlaceholder(room, h, { md: linkTags(room, md) }),
+      closeCard: async (h) => { await registry.byId(h.transport, h.account)?.placeholder?.close(h); },
+      rowOpen: (room, row) => {
+        try {
+          const s = roomState(room);
+          return s?.byId.has(row) ? [...s.duties.values()].some((d) => d.msg === row && !d.closed) : undefined;
+        } catch { return undefined; }
+      },
+      log: bubbleLog,
+    });
+    const rememberBubbleFrame = bubbles.rememberFrame;
+    const coverBubble = bubbles.cover;
     /** 频道帖里**已经开出去**的残留流 (3.0.11 及以前挂的「…」): 帖子原生 aibot 会话里的流气泡
      *  不会自己消失 —— 真机 2026-12-05: 3.0.11 挂的三个「…」在帖下挂了几十分钟, 人反复报。
      *  开机 (首次 WS 认证) 时把表里认得的频道流逐条 finish 掉再清表。必须走 installChannelTransport
@@ -1497,6 +1514,7 @@ const main = async (): Promise<void> => {
       const raw = rawReplyStream(ws.client);
       if (!raw) return;
       for (const [msgid, hit] of Object.entries(bubbleFrames.all())) {
+        if (isHandleBubble(hit)) continue;
         const from = (hit?.frame as { body?: { compat_info?: { source?: string } } })?.body?.compat_info?.source;
         if (from !== "channel") continue;
         void raw(hit.frame, msgid, " ", true)
@@ -1743,7 +1761,7 @@ const main = async (): Promise<void> => {
         const r = await m.interruptPane(target);
         if (!r.ok) roomLog.warn({ target, reason: r.reason }, "room: Esc 打断失败 (照常投递本条)");
       },
-      onClosed: () => settleLeads(),
+      onClosed: () => { settleLeads(); void bubbles.sweep(); },
       replyHintWindow: () => cfg.rooms?.replyHint?.window ?? 10,
       tailOf: (target, triggers) => humanWakeTail(wakeTailPorts(cfg, m), target, triggers),
       // 感知懒建 (2026-11-24): 人话需要感知而本 room 还没有 perceptron 时, append 先建再判 (见 ensurePerceptron)。
@@ -1779,7 +1797,7 @@ const main = async (): Promise<void> => {
         if (!prev) wizards.upsert(target, {
           identity: target,
           bornAt: Date.now(),
-          description: "外部接待: 处理外部调用方 " + name + " 的请求 (来自本机控制面 socket, 按不可信输入对待); 需要时 delegate 内部 wizard。它的非 agentteam 工具调用逐次发卡给 owner, 不能改配置 / 往绑定 room 发话。",
+          description: "外部接待: 处理外部调用方 " + name + " 的请求 (来自本机控制面 socket, 按不可信输入对待); 需要时 delegate 内部 wizard。它的非 corps 工具调用逐次发卡给 owner, 不能改配置 / 往绑定 room 发话。",
           ...(meWorkspaceOf(sourcePath) ? { workspace: meWorkspaceOf(sourcePath) } : {}),
         });
         return { reception: wizards.claim(target, extReceptionTagOf(name)), target };
@@ -2229,7 +2247,7 @@ const main = async (): Promise<void> => {
       if (!j.changed) return j;
       hub.write(room, [{ op: "notice", at: Date.now(), room, text: next, by }]);
       const v = hub.append(room, { author: DAEMON, kind: "system", origin: "daemon", sys: "notice",
-        text: next ? "[agentteam] 📌 群公告: " + next : "[agentteam] 📌 群公告已清除" });
+        text: next ? "[corps] 📌 群公告: " + next : "[corps] 📌 群公告已清除" });
       if (!v.ok) roomLog.warn({ room, reason: v.reason }, "notice: 系统行被拒 (公告已生效)");
       const hint = roomLabel(room) + " 的群公告" + (next ? "更新了: " + next : "已清除");
       const heard = [...(roomState(room)?.members.values() ?? [])]
@@ -2405,7 +2423,7 @@ const main = async (): Promise<void> => {
       const why = (b.reason ?? "").toString().trim();
       const row = hub.append(roomId, {
         author: DAEMON, kind: "reply", re: [msg], status: "canceled", statusGiven: true, origin: "daemon", sys: "duty-cancel",
-        text: "[agentteam] " + roomNameOf(me) + " 收掉了这条"
+        text: "[corps] " + roomNameOf(me) + " 收掉了这条"
           + (v.ended ? " (处理人 ." + (holderRec?.name || v.holder.id) + " 已结束)" : " (逾期 " + Math.round(v.idleMs / 60_000) + " 分钟)")
           + (why ? ": " + why : ""),
       });
@@ -2761,7 +2779,7 @@ const main = async (): Promise<void> => {
         roomLog.info({ mb: Math.round(bytes / 1048576), rooms: roomStore.ids().length }, "rooms/ 总大小");
         if (bytes > 1_000_000_000) {
           roomLog.warn({ gb: (bytes / 1e9).toFixed(2) }, "rooms/ 超过 1G");
-          if (cfg.defaultChat.trim()) notifyChat(cfg.defaultChat, "[agentteam] room 账本目录已超过 1G (" + (bytes / 1e9).toFixed(2) + "G) — 保留策略见 docs/room/cutover.md「磁盘与保留期」");
+          if (cfg.defaultChat.trim()) notifyChat(cfg.defaultChat, "[corps] room 账本目录已超过 1G (" + (bytes / 1e9).toFixed(2) + "G) — 保留策略见 docs/room/cutover.md「磁盘与保留期」");
         }
       } catch { /* 目录还没有 = 0 字节 */ }
     };
@@ -3110,7 +3128,7 @@ const main = async (): Promise<void> => {
           const v = hub.append(room, {
             author: DAEMON, kind: "trigger", origin: "daemon", sys: "long-turn",
             to: [{ kind: "wizard", id: uid }], re: mine.slice(0, 5),
-            text: "[agentteam] 这一轮已经连续跑了 " + mins + " 分钟, 还握着 " + mine.length + " 条 duty: 回一条 progress (chat_reply status:\"progress\") 让提问方知道进展, 不用停手。",
+            text: "[corps] 这一轮已经连续跑了 " + mins + " 分钟, 还握着 " + mine.length + " 条 duty: 回一条 progress (chat_reply status:\"progress\") 让提问方知道进展, 不用停手。",
           }, { budget: Number.MAX_SAFE_INTEGER });
           if (v.ok) wrote++;
         }
@@ -3165,7 +3183,8 @@ const main = async (): Promise<void> => {
       warn: (f, msg) => log.warn(f, msg),
     });
     // pump 的注入也算「最后一次事件」: 正在投递的 wizard 不进 stale 名单 (paste 端口的 touch 见 hub ports)。
-    const watchdogTimer = setInterval(() => void bg.track("room-watchdog", () => roomWatchdog.scan()), (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
+    // 占位卡到期 / reload 残留的清扫搭这一拍 (不另开定时器); 首拍在 boot 后一个周期, 那时飞书传输已连上, 撤回才送得出去
+    const watchdogTimer = setInterval(() => { void bg.track("room-watchdog", () => roomWatchdog.scan()); void bg.track("bubble-sweep", () => bubbles.sweep()); }, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     watchdogTimer.unref?.();
     // ── 冷 room 归档 (契约 §1a): 搭看门狗节拍, 每 scanMin 分钟至多一轮, 每轮 ≤ perScan 个, 逐个 await ──
     // 判定 (同步、只读内存 + stat) 很便宜; 读 / 压 / 写 gz 都是异步的, 一个 room 一个 room 来, 不堵事件循环。
@@ -3201,7 +3220,7 @@ const main = async (): Promise<void> => {
       void bg.track("room-archive", archiveRun).catch((e) => archiveLog.warn({ err: errText(e) }, "room-archive: 扫描失败 (下轮再试)"));
     }, (cfg.rooms?.watchdog?.intervalSec ?? 60) * 1000);
     archiveTimer.unref?.();
-    // 管理入口 (要 daemon 口令; CLI: wezard rooms archive|restore|list)。archive 缺省 dryRun —— 只列不动。
+    // 管理入口 (要 daemon 口令; CLI: corps rooms archive|restore|list)。archive 缺省 dryRun —— 只列不动。
     http.register("GET /rooms/archive", guarded(async (_req, res) => {
       const rows = [...roomStore.archived().values()].sort((a, b) => b.archivedAt - a.archivedAt);
       json(res, 200, {
@@ -3421,16 +3440,19 @@ const main = async (): Promise<void> => {
       // 占位气泡: 引导的 chat_reply 覆盖它 (coverBubble 认 ext + bubble.expires)。
       // 帖子 / 频道 room 的房间答复只能落评论区, 覆盖被禁 —— 不挂 (见 topicSourceHook)。
       const expires = at + 6 * 60_000;
-      const placeholder = !topicSourceHook(room) && isWecomHandle(a.handle);
-      if (placeholder) {
+      const wecomBubble = !topicSourceHook(room) && isWecomHandle(a.handle);
+      const heldMs = wecomBubble ? undefined : heldWindowOf(a.handle);
+      const cardExpires = heldMs ? at + heldMs : expires;
+      if (wecomBubble) {
         rememberBubbleFrame(a.streamId, a.frame, expires);
         if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, withTagHeader(a.guide, "…"), false).catch(() => undefined);
-      } else typingOn(a.handle);
+      } else if (heldMs === undefined) typingOn(a.handle);
       const v = hub.append(room, {
         author: { kind: "human", id: a.from }, kind: "say", text: a.text, origin: "inbound",
-        ext: a.streamId, ...(placeholder ? { bubble: { stream: a.streamId, expires } } : {}),
+        ext: a.streamId, ...(wecomBubble || heldMs !== undefined ? { bubble: { stream: a.streamId, expires: cardExpires } } : {}),
       });
       if (!v.ok) return { ok: false, reason: v.reason };
+      if (heldMs !== undefined && a.handle && !v.duplicate) hangBubble?.({ msgid: a.streamId, room, row: v.row.id, handle: a.handle, principal: a.guide, expires: cardExpires });
       roomLog.info({ room, guide: a.guide, msgId: v.row.id }, "onboarding: 人话进了引导 room");
       return { ok: true };
     };
@@ -3529,8 +3551,8 @@ const main = async (): Promise<void> => {
       const guide = guideTarget ? roomSelfOf(guideTarget) : undefined;
       if (!guide) return false;
       const channelBase = !!channelOf(cfg, base) && base === channelBaseOf(channelOf(cfg, base));
-      // roomMirror 给 daemon 的行补 "[agentteam] " 前缀, 完成确认自己已经带了一个。
-      const text = renderOnboardingDone(bound).replace(/^\[(?:agentteam|wezard)\]\s*/, "");
+      // roomMirror 给 daemon 的行补 "[corps] " 前缀, 完成确认自己已经带了一个。
+      const text = renderOnboardingDone(bound).replace(new RegExp(`${systemHeadRe().source}\\s*`), "");
       let handed = false;
       // 频道没有 room 可起名: 人给的名字落成频道名 (wrc.channel.name.<T>), 频道框标题与各帖子 room 的兜底前缀都跟着它。
       if (channelBase && roomName) {
@@ -3589,6 +3611,7 @@ const main = async (): Promise<void> => {
     roomHub = hub;
     roomStateOf = roomState;
     rememberBubble = rememberBubbleFrame;
+    hangBubble = (a) => bubbles.hang(a.msgid, a.room, a.row, a.handle, withTagHeader(a.principal, "⏳ 处理中…"), a.expires);
     ensureRoom = ensureBoundRoom;
 
     // 类 / 实例 (人 2026-11-18): 管家身份 → 一条类 + 一串有序号的实例 (名字 <类名>-N)。
@@ -3606,7 +3629,7 @@ const main = async (): Promise<void> => {
       join(dirname(expandHome(cfg.wrc.mirror.wizardsFile)), "class-merges.json"),
     );
     // 推不出 workspace 就是 "" (note + 类 workspace 留空), **不回落兜底目录** —— 那 5 个
-    // 没附着过的管家曾经全被算成 cc-wecom, 跟 wezard 撞 workspace 顶掉合并。
+    // 没附着过的管家曾经全被算成 cc-wecom, 跟 corps 撞 workspace 顶掉合并。
     const classCwdOf = (t: string): string => m.knownCwd(t).runningCwd;
     const gatedPlan = classApply ? undefined : planClasses(wizards.all(), classes.all(), classCwdOf, mergeSpec);
     const cmig: ClassMigration = classApply
@@ -3807,7 +3830,7 @@ const main = async (): Promise<void> => {
         return hit ? [w.target] : [];
       })[0];
       if (!target) return;
-      notices.post([target], "你的 MCP 工具面没被发现 (initialize 后 30s 没有 tools/list): 工具全名是 `mcp__agentteam__<名字>`, 先 ToolSearch 搜它再调 —— 不要用 curl 直接 POST /mcp。");
+      notices.post([target], "你的 MCP 工具面没被发现 (initialize 后 30s 没有 tools/list): 工具全名是 `mcp__corps__<名字>`, 先 ToolSearch 搜它再调 —— 不要用 curl 直接 POST /mcp。");
     };
     /** `who` = 这次变动的当事人 (见 hears): 不给 = 聊天自己的事 (改名), 全群都听。 */
     // 听众只在主角那个聊天里。
@@ -4140,8 +4163,8 @@ const main = async (): Promise<void> => {
           // 宪章是出生快照: 出生时聊天还没名字的会话, 一辈子自报「(未命名)」。
           // 补过名 / 改过名的, 这里把新宪章挂到它下一次注入上。
           const want = w.name || "(未命名)";
-          // 记号单体 🧙 与旧的 man-mage 全序列都能剥 —— 存量 charters/*.md 是旧写法。
-          const had = /名字: \*\*`(?:🧙(?:‍♂️)? )?([^`]*)`\*\*/.exec(text)?.[1] ?? "";
+          // 任一档位 emoji、旧 🧙 与旧的 man-mage 全序列都能剥 —— 存量 charters/*.md 是旧写法。
+          const had = new RegExp("名字: \\*\\*`(?:" + SIGIL_SRC + " )?([^`]*)`\\*\\*").exec(text)?.[1] ?? "";
           if (had && had !== want) {
             log.child({ mod: "wizard" }).info({ target: w.target, was: had, now: want }, "charter re-armed after identity change");
             m.armCharter(w.target);
@@ -4588,7 +4611,7 @@ const main = async (): Promise<void> => {
         const target = roomTargetOf(me, [who], roomArg);
         if (target.error || !target.room) return { status: target.status ?? 400, body: { ok: false, reason: target.error ?? target.reason ?? "" } };
         // lead 的层级规矩随正文带 (宪章是出生快照, 打法只这一件活用得上)。
-        const body2 = lead ? text + "\n\n" + renderReminder({ agentteam: "lead" }, wizards.byUid(who.id)?.lead ? renderLeadPlaybook() : renderLead()) : text;
+        const body2 = lead ? text + "\n\n" + renderReminder({ corps: "lead" }, wizards.byUid(who.id)?.lead ? renderLeadPlaybook() : renderLead()) : text;
         const { for: forOf, note: forNote } = hub.resolveForEx(me.id, (b.for ?? "").toString());
         const draft = { author: me, kind: "task" as const, text: body2, to: [who], origin: "tool" as const,
           ...(forOf ? { for: forOf } : {}),
@@ -4868,7 +4891,7 @@ const main = async (): Promise<void> => {
           else {
             const forOf = hub.resolveFor(me.id, ((b as { for?: unknown }).for ?? "").toString());
             const draft = { author: me, kind: "task" as const,
-              text: task + (b.lead === true ? "\n\n" + renderReminder({ agentteam: "lead" }, renderLeadPlaybook()) : ""),
+              text: task + (b.lead === true ? "\n\n" + renderReminder({ corps: "lead" }, renderLeadPlaybook()) : ""),
               to: [{ kind: "wizard" as const, id: who }], origin: "tool" as const, ...(requestedPlanId ? { planId: requestedPlanId } : {}),
               ...((forOf) ? { for: forOf } : {}) };
             // room? 给了: 先入座再 append (judge 要求 to 是成员); append 被拒如实回 dispatched:false。
@@ -4984,7 +5007,7 @@ const main = async (): Promise<void> => {
           return;
         }
         const v = hub.append(roomId, { author: DAEMON, kind: "reply", re: [turn],
-          text: "[agentteam] " + displayName(self) + " 撤回了这件", status: "canceled", statusGiven: true, origin: "daemon" });
+          text: "[corps] " + displayName(self) + " 撤回了这件", status: "canceled", statusGiven: true, origin: "daemon" });
         const busy = !(await m.idleNow(target));
         const esc = busy ? await m.interruptPane(target) : undefined;
         json(res, 200, {
@@ -5105,7 +5128,7 @@ const main = async (): Promise<void> => {
             // 消项 = 调用方自己写 passed (自己是 asker, 不是 holder —— judge 不给关别人名下的账,
             // 但人可以对任何 duty 写; 这里用 daemon 代写, 与 stop_wizard 撤回同一口径)。
             const v = hub.append(room, { author: DAEMON, kind: "reply", re: [d.msg],
-              text: "[agentteam] " + displayName(self) + " 消掉这项: " + ((b.why ?? "").toString().trim() || "不再等了"),
+              text: "[corps] " + displayName(self) + " 消掉这项: " + ((b.why ?? "").toString().trim() || "不再等了"),
               status: "passed", statusGiven: true, origin: "daemon" });
             if (v.ok) dropped.push(d.msg);
           } else mine.push(label);
@@ -5373,7 +5396,7 @@ const main = async (): Promise<void> => {
         return now.ok ? { ...now, charter: await note } : now;
       };
       const done = (now: Plan & { charter: string }): string =>
-        `已写入${now.apply === "hot" ? ", 已生效" : "; 需 reload (`./cli/wezard.sh reload`) 才生效"}:\n${renderPlan(now)}${now.charter}`;
+        `已写入${now.apply === "hot" ? ", 已生效" : "; 需 reload (`./cli/corps.sh reload`) 才生效"}:\n${renderPlan(now)}${now.charter}`;
 
       if (pl.gate !== "card") {
         const now = await commit();
@@ -5749,6 +5772,6 @@ const main = async (): Promise<void> => {
 
 main().catch((e) => {
   // eslint-disable-next-line no-console
-  console.error("[agentteam-daemon] fatal:", e);
+  console.error("[corps-daemon] fatal:", e);
   process.exit(1);
 });

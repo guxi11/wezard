@@ -48,8 +48,8 @@ const endsWithClosedFence = (content: string): boolean => {
     lines.slice(0, -1).some((line) => /^\s*(`{3,}|~{3,})/.test(line));
 };
 
-/** 别的 wezard 机器人的出站气泡: `withMessageFooter` 一律以 `[✦](…/role?id=…)` 收尾。
- *  入站拿它认「这不是人说的话」—— 只认形状 (域名/路径前缀不问), 别的 wezard 实例也认得出。 */
+/** 别的 corps 机器人的出站气泡: `withMessageFooter` 一律以 `[✦](…/role?id=…)` 收尾。
+ *  入站拿它认「这不是人说的话」—— 只认形状 (域名/路径前缀不问), 别的 corps 实例也认得出。 */
 const BOT_FOOTER = new RegExp(`\\n?\\s*\\[(?:${GLYPH_SRC})\\]\\(\\s*https?:\\/\\/[^\\s)]*\\/role\\?[^\\s)]*\\)\\s*$`, "u");
 export const endsWithBotFooter = (text: string): boolean => BOT_FOOTER.test(text);
 
@@ -91,7 +91,7 @@ export const withMessageFooter = (content: string, policy?: MessageFooterPolicy)
   const seq = header?.header.match(/\b\d+\/\d+\b/)?.[0];
   // 这一层是所有出站气泡 (stream / standalone / frozen final) 的最后一道改写: 上游 chatHead 写的头在这里被剥掉重写,
   // 所以署名样式只能在这里定 —— 名字不挂链接, rolepage 入口归尾部 ✦。署名一律裸
-  // `🧙 name：`: default / 非 default 都一样 (2026-11-16 人口径, 反引号在企微里渲染成代码样式)。
+  // `👮 name：`: default / 非 default 都一样 (2026-11-16 人口径, 反引号在企微里渲染成代码样式)。
   const head = [said(tagHead(sender)), seq].filter(Boolean).join(" ");
   const message = headed(head, payload).trimEnd();
   return `${message}${endsWithClosedFence(payload) ? "\n\n" : " "}${renderFooter(links)}`;

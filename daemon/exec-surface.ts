@@ -5,7 +5,7 @@
 import { parse } from "acorn";
 import { canonicalToolName } from "../shared/brand-ids.js";
 
-/** mcp__agentteam__chat_reply (旧 pane: mcp__wezard__…) → chat_reply (内置工具名原样)。 */
+/** mcp__corps__chat_reply (旧 pane: mcp__agentteam__… / mcp__wezard__…) → chat_reply (内置工具名原样)。 */
 export const shortToolOf = (action: string): string => {
   const i = action.lastIndexOf("__");
   return i >= 0 ? action.slice(i + 2) : action;
@@ -25,7 +25,7 @@ const SHELL_META: ReadonlySet<string> = new Set(["REPL.searchTools", "REPL.descr
 
 type Ast = { type: string; [k: string]: any };
 
-/** 静态成员链 (`mcp.agentteam.chat_reply` / `mcp["agentteam"].x`); 调用结果 / 下标变量认不出 → undefined。 */
+/** 静态成员链 (`mcp.corps.chat_reply` / `mcp["corps"].x`); 调用结果 / 下标变量认不出 → undefined。 */
 const memberPath = (n: Ast | undefined): string | undefined => {
   if (!n) return undefined;
   if (n.type === "Identifier") return n.name as string;

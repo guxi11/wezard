@@ -245,7 +245,7 @@ export interface PostDetailRecord {
   asker?: Asker;
 }
 
-// 宪章 —— wezard 用 --append-system-prompt 压进 wizard 的那份身份 (daemon/wizard.ts renderCharter)。
+// 宪章 —— corps 用 --append-system-prompt 压进 wizard 的那份身份 (daemon/wizard.ts renderCharter)。
 // 它是随进程终身的出生快照, 人原本看不见; rolepage 的「宪章」入口靠这条记录让它可见。
 // 每个 wizard 只留最新一份 (respawn / clone 重新渲染, 新的顶掉旧的), 且不进 TTL / LRU:
 // 一个开了一周的 wizard 的宪章就是它此刻的系统提示, 不该被一天的流水挤掉。量的上限 = wizard 数。

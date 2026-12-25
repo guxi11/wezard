@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Codex's supported hook protocol → wezard's shared approval engine.
+// Codex's supported hook protocol → corps's shared approval engine.
 import { loadConfig } from "../shared/config.js";
 import { clientSocketPath } from "../shared/daemon-addr.js";
 import { daemonRequest } from "../shared/daemon-client.js";
@@ -10,15 +10,15 @@ import { readHookMode } from "../shared/hook-mode.js";
 import { envOf } from "../shared/home.js";
 
 // 每段断连最多等多久 (reload 要恢复几百个镜像, 两三次重试不够); 只给测试缩短用。
-const OUTAGE_MS = Number(envOf("WEZARD_CODEX_OUTAGE_MS")) || 60_000;
+const OUTAGE_MS = Number(envOf("CORPS_CODEX_OUTAGE_MS")) || 60_000;
 
 const requestApproval = async (input: CodexApprovalInput): Promise<ApprovalReply> => {
   const { config: cfg } = loadConfig();
   if (!cfg.approval.enabled) return { decision: "ask", reason: "approval_disabled" };
-  // `wezard use cli`: 审批权在本地 CLI, 回 ask 让 codex 弹它自己的原生框。
+  // `corps use cli`: 审批权在本地 CLI, 回 ask 让 codex 弹它自己的原生框。
   if (readHookMode(cfg.daemon.stateDir) === "cli") return { decision: "ask", reason: "hook_mode_cli" };
   // The control plane is the daemon's unix socket: it cannot leave the machine or reach another
-  // uid, so there is no URL to vet. env WEZARD_DAEMON_SOCK (set by the spawn line) wins over config.
+  // uid, so there is no URL to vet. env CORPS_DAEMON_SOCK (set by the spawn line) wins over config.
   const socketPath = clientSocketPath(cfg);
   const deadline = Date.now() + cfg.approval.hookTimeoutSec * 1000;
   let resumeId: string | undefined;
@@ -67,10 +67,10 @@ const drainStdin = async (): Promise<string> => {
 
 const main = async (): Promise<void> => {
   // 归属闸门: 同 hooks/pre-tool-use.sh —— 这套 handler 是全机注册的 (sync 写进
-  // ~/.codex/hooks.json), 人自己开的 codex 会话也会触发。只有 wezard spawn 的
-  // 进程带 WEZARD_MANAGED=1。没有标记 = 回 {} (不给裁决), 交回 codex 自己的
+  // ~/.codex/hooks.json), 人自己开的 codex 会话也会触发。只有 corps spawn 的
+  // 进程带 CORPS_MANAGED=1。没有标记 = 回 {} (不给裁决), 交回 codex 自己的
   // 权限流程; 回 allow / ask 都会改变别人会话的行为。
-  if (envOf("WEZARD_MANAGED") !== "1") {
+  if (envOf("CORPS_MANAGED") !== "1") {
     try { await drainStdin(); } catch { /* payload gone */ }
     console.log("{}");
     return;
@@ -103,7 +103,7 @@ const main = async (): Promise<void> => {
     const passthrough = !cfg.approval.enabled || readHookMode(cfg.daemon.stateDir) === "cli";
     console.log(JSON.stringify(passthrough ? {} : codexHookOutput(event, reply)));
   } catch (e) {
-    console.log(JSON.stringify(sessionStart ? { systemMessage: `agentteam session registration failed: ${(e as Error).message}` } : codexHookOutput(event, { decision: "ask", reason: (e as Error).message })));
+    console.log(JSON.stringify(sessionStart ? { systemMessage: `corps session registration failed: ${(e as Error).message}` } : codexHookOutput(event, { decision: "ask", reason: (e as Error).message })));
   }
 };
 

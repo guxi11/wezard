@@ -41,9 +41,9 @@ t("Bash 非读命令吃配额, 超额拒", () => {
   assert.equal(rs[3], undefined);
   assert.ok(rs[4]);
 });
-t("Read / wezard MCP 顶层名永远放行", () => {
+t("Read / corps MCP 顶层名永远放行", () => {
   assert.equal(probe("Read", { file_path: "/a" }), undefined);
-  assert.equal(probe("mcp_wezard_delegate", { task: "x" }), undefined);
+  assert.equal(probe("mcp_corps_delegate", { task: "x" }), undefined);
 });
 t("Write / Agent 顶层名直接拒", () => {
   assert.ok(probe("Write", { file_path: "/a", content: "x" }));
@@ -61,16 +61,16 @@ t("REPL 只读 (Read / Grep / cat) 放行不计配额", () => {
   const rs = runN(9, "REPL", repl('return await Read({ file_path: "/a" });'));
   assert.ok(rs.every((r) => r === undefined));
 });
-t("REPL 里的 wezard 编排调用永远放行 —— 配额耗尽后依然 (死锁修复点)", () => {
+t("REPL 里的 corps 编排调用永远放行 —— 配额耗尽后依然 (死锁修复点)", () => {
   const guard = makeStewardGuard();
   const look = { sessionId: "s", turn: "t", toolName: "REPL", toolInput: repl('return "查点状态 " + Date.now();'), budget: 4 } as const;
   for (let i = 0; i < 4; i++) assert.equal(guard(look), undefined);
   assert.ok(guard(look), "第 5 条 look 应被配额拒");
   for (const code of [
-    'return await mcp_wezard.delegate({ task: "加 skill 到 prog 模式" });',
-    'await mcp_wezard.tell_peer({ name: ".a", text: "hi" }); return 1;',
-    'const j = await mcp_wezard.open_job({ title: "x" }); return j;',
-    'return await mcp_wezard.wizard_roster({ query: "x" });',
+    'return await mcp_corps.delegate({ task: "加 skill 到 prog 模式" });',
+    'await mcp_corps.tell_peer({ name: ".a", text: "hi" }); return 1;',
+    'const j = await mcp_corps.open_job({ title: "x" }); return j;',
+    'return await mcp_corps.wizard_roster({ query: "x" });',
   ]) {
     assert.equal(guard({ ...look, toolInput: repl(code) }), undefined, code);
   }
@@ -136,8 +136,8 @@ t("git status/log/branch/remote 与 ls/find/wc/jq/tmux 列 都算只读", () => 
     "jq '.rooms' state.json",
     "tmux list-panes -a -F '#{pane_id}'",
     "tmux display-message -p '#{pane_id}'",
-    "./cli/wezard.sh status",
-    "cli/wezard.sh logs -f",
+    "./cli/corps.sh status",
+    "cli/corps.sh logs -f",
   ]) {
     const rs = runN(9, "Bash", { command });
     assert.ok(rs.every((r) => r === undefined), command + " 应放行且不占配额");

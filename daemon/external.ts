@@ -26,6 +26,7 @@ import { SECRETS_PATH } from "../shared/config.js";
 import { expandHome } from "../shared/paths.js";
 import { adhocRoomId, DAEMON, idList, whoKey, type Draft, type RoomOp, type RoomState, type Verdict, type Who } from "../shared/room.js";
 import type { RoomStore } from "./rooms.js";
+import { headerFrom } from "../shared/brand-ids.js";
 import type { Handler } from "./http.js";
 import { json, readBody } from "./http.js";
 
@@ -53,10 +54,9 @@ type Reply = (status: number, body: unknown) => void;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 
-const headerOf = (req: IncomingMessage, name: string): string => {
-  const v = req.headers[name];
-  return Array.isArray(v) ? v[0] ?? "" : v ?? "";
-};
+/** 按后缀读头 (现行 x-corps-*, 旧代 x-agentteam-* / x-wezard-* 仍认: 已发出去的外部接入脚本不用改)。 */
+const headerOf = (req: IncomingMessage, suffix: string): string =>
+  headerFrom((n) => { const v = req.headers[n]; return Array.isArray(v) ? v[0] : v; }, suffix) ?? "";
 
 const clampSec = (v: unknown, def: number): number => {
   const n = Number(v);
@@ -242,9 +242,9 @@ export const createExternal = (p: ExternalPorts) => {
 
   // ── 鉴权 ──────────────────────────────────────────────────────────────
   const auth = (req: IncomingMessage, a: Aud, reply: Reply): ExtPrincipal | undefined => {
-    const name = headerOf(req, "x-wezard-ext").trim();
+    const name = headerOf(req, "ext").trim();
     a.principal = name || undefined;
-    const v = judgeExtAuth(section(), name, headerOf(req, "x-wezard-ext-token"), name ? readToken(name) : "");
+    const v = judgeExtAuth(section(), name, headerOf(req, "ext-token"), name ? readToken(name) : "");
     if (!v.ok) { reply(403, { ok: false, reason: v.reason }); return undefined; }
     return v.principal;
   };

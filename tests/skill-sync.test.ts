@@ -101,7 +101,7 @@ const walkForTest = (root: string, prefix = ""): string[] =>
     return d.isDirectory() ? walkForTest(join(root, d.name), rel) : [rel];
   });
 
-const tmp = mkdtempSync(join(tmpdir(), "wezard-skill-sync-"));
+const tmp = mkdtempSync(join(tmpdir(), "corps-skill-sync-"));
 const name = bundledSkillNames()[0];
 assert.ok(name, "包内应当有至少一份 skill");
 const bundleFiles = scanSkillDir(join(bundleRoot(), name))?.length ?? 0;
@@ -154,7 +154,7 @@ assert.ok(bundleFiles > 0);
 
 // 收编: 盘上已是同一份 (手拷 / 别的工具装的) 但没有 stamp → 只写 stamp, 不动盘
 {
-  const tmp2 = mkdtempSync(join(tmpdir(), "wezard-skill-adopt-"));
+  const tmp2 = mkdtempSync(join(tmpdir(), "corps-skill-adopt-"));
   const dest = skillDirOf(tmp2, name);
   mkdirSync(dest, { recursive: true });
   for (const rel of walkForTest(join(bundleRoot(), name))) {
@@ -171,8 +171,26 @@ assert.ok(bundleFiles > 0);
 // stamp 损坏 → 当作没有
 {
   mkdirSync(join(tmp, "skills"), { recursive: true });
-  writeFileSync(join(tmp, "skills", ".wezard-skills.json"), "{ not json");
+  writeFileSync(join(tmp, "skills", ".corps-skills.json"), "{ not json");
   assert.deepEqual(readStamps(tmp), {});
+}
+
+// 改名前的 stamp 文件名 (.wezard-skills.json / .agentteam-skills.json) 读侧回落; 写新文件后旧的被清掉 ——
+// 否则升级后已物化的 skill 会被当成「用户自己的」永不更新。
+for (const legacy of [".wezard-skills.json", ".agentteam-skills.json"]) {
+  const t = mkdtempSync(join(tmpdir(), "corps-skill-legacy-"));
+  const name = bundledSkillNames()[0]!;
+  assert.equal(materializeSkill(t, name).mode, "install");
+  const stamps = readStamps(t);
+  rmSync(join(t, "skills", ".corps-skills.json"));
+  writeFileSync(join(t, "skills", legacy), JSON.stringify(stamps));
+  assert.deepEqual(readStamps(t), stamps, `${legacy} 仍被读到`);
+  assert.equal(materializeSkill(t, name).mode, "current", "有旧 stamp = 我们装的, 不是 foreign / adopt");
+  pinSkill(t, name, true); // 任一次写 stamp
+  assert.equal(existsSync(join(t, "skills", ".corps-skills.json")), true, "新 stamp 已写");
+  assert.equal(existsSync(join(t, "skills", legacy)), false, "旧 stamp 已清");
+  assert.equal(readStamps(t)[name]?.pinned, true);
+  rmSync(t, { recursive: true, force: true });
 }
 
 rmSync(tmp, { recursive: true, force: true });

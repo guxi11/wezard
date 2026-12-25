@@ -119,7 +119,7 @@ ok("分块: 行边界 / 字节 / 字符 / 围栏");
 
 // ── 4. Block Kit 渲染: 对照表里的每种卡 ──────────────────────────────
 const approval: Card = {
-  id: "t-approval", from: { label: "🧙 .fix", tone: "alert" }, title: "🔐 Bash 请求放行", quote: { text: "rm -rf /tmp/x ```evil```", url: "https://view.example/detail?id=1" },
+  id: "t-approval", from: { label: "👮 .fix", tone: "alert" }, title: "🔐 Bash 请求放行", quote: { text: "rm -rf /tmp/x ```evil```", url: "https://view.example/detail?id=1" },
   facts: [{ label: "危险", value: "删除文件" }, { label: "审核", value: "未通过" }],
   menu: { label: "更多", items: [{ key: "expand|t-approval", label: "📄 展开完整命令" }] },
   links: [{ label: "🔍 完整命令", url: "https://view.example/detail?id=1&x=<y>" }],
@@ -162,7 +162,7 @@ const approval: Card = {
 { // askq 单选: 6 项 → radio_buttons; 哨兵项 exclusive; 长文案 → 上面列完整选项
   const longLabel = "这是一个非常长的选项文案".repeat(8);
   const askq: Card = {
-    id: "t-askq", from: { label: "🧙 .a" }, title: "🤔 选哪个", body: "**题面** 正文",
+    id: "t-askq", from: { label: "👮 .a" }, title: "🤔 选哪个", body: "**题面** 正文",
     choice: {
       name: "q", multi: false, submit: { key: "askq|submit|t-askq", label: "提交" },
       options: [
@@ -197,7 +197,7 @@ const approval: Card = {
   const bs = blocksOf(plan);
   assert.ok(find(bs, "section").every((b) => !b.text || (b.text as { text: string }).text.length <= 3000), "section 文本 ≤ 3000 字符");
   assert.ok(bs.length <= 50);
-  const confirm: Card = { id: "t-confirm", from: { label: "🧙 .x" }, title: "确认写入?", quote: { text: "wrc.x = 1" }, buttons: [{ key: "confirm|no", label: "❌ 不改" }, { key: "confirm|yes", label: "✅ 确认写入", tone: "danger" }] };
+  const confirm: Card = { id: "t-confirm", from: { label: "👮 .x" }, title: "确认写入?", quote: { text: "wrc.x = 1" }, buttons: [{ key: "confirm|no", label: "❌ 不改" }, { key: "confirm|yes", label: "✅ 确认写入", tone: "danger" }] };
   assert.equal(find(blocksOf(confirm), "actions").length, 1);
   const ask: Card = { id: "ASK-1", title: "要继续吗", subtitle: "detail", buttons: [{ key: "ASK|1|yes", label: "是" }, { key: "ASK|1|no", label: "否", tone: "danger" }] };
   assert.equal(find(blocksOf(ask), "actions").length, 1);
@@ -345,9 +345,9 @@ ok("点击: 按钮 / 菜单 / 多选提交 / 哨兵互斥 / 选项变动 / 话�
   assert.deepEqual(JSON.parse(JSON.stringify(fl.files)), fl.files);
   assert.equal(humanLineOf(msgEvent({ subtype: "file_share", files: [file] }), ctx)!.files.length, 1, "旧 file_share 子类型照收");
   // botName: 非结构化 @名字
-  const named = humanLineOf(msgEvent({ text: "@agentteam 在吗" }), { botUserId: BOT, botName: "agentteam" })!;
+  const named = humanLineOf(msgEvent({ text: "@corps 在吗" }), { botUserId: BOT, botName: "corps" })!;
   assert.deepEqual([named.mentionsBot, named.text], [true, "在吗"]);
-  assert.equal(humanLineOf(msgEvent({ text: "email me@agentteam.io" }), { botUserId: BOT, botName: "agentteam" })!.mentionsBot, false, "邮箱里的 @ 不算");
+  assert.equal(humanLineOf(msgEvent({ text: "email me@corps.io" }), { botUserId: BOT, botName: "corps" })!.mentionsBot, false, "邮箱里的 @ 不算");
   assert.equal(dedupKey(msgEvent()), "C0123ABCD:1355517523.000005");
   assert.equal(dedupKey({ text: "x" }), undefined);
   assert.equal(isSlackFileUrl("https://files.slack.com/a"), true);

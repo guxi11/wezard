@@ -4,8 +4,8 @@ import { memberLabel } from "../shared/room-label.js";
 
 assert.equal(memberLabel([]), "");
 assert.equal(memberLabel(["a"]), "a");
-assert.equal(memberLabel(["wezard-1", "OliveOwen"]), "wezard-1 ↔ OliveOwen");
-assert.equal(memberLabel(["wezard-1", "OliveOwen", "MayaKing"]), "wezard-1·OliveOwen·MayaKing");
+assert.equal(memberLabel(["corps-1", "OliveOwen"]), "corps-1 ↔ OliveOwen");
+assert.equal(memberLabel(["corps-1", "OliveOwen", "MayaKing"]), "corps-1·OliveOwen·MayaKing");
 assert.equal(memberLabel(["a", "b", "c", "d", "e"]), "a·b·c 等5人");
 assert.equal(memberLabel(["a", "", "b"]), "a ↔ b", "空名不占位");
 for (const ns of [["a", "b"], ["a", "b", "c"], ["a", "b", "c", "d"]]) assert.ok(!memberLabel(ns).includes("私聊"));

@@ -31,7 +31,7 @@ export const clipBytes = (s: string, max: number): string => {
 const BODY_MAX = 14_000;
 const QUOTE_MAX = 4_000;
 
-/** 回传值: 点击回调里靠它认出「这是 wezard 的卡」+ 哪张卡 + 哪个 key (+ 互斥选项)。 */
+/** 回传值: 点击回调里靠它认出「这是 corps 的卡」+ 哪张卡 + 哪个 key (+ 互斥选项)。 */
 export interface CallbackValue { wz: 1; c: string; k: string; x?: string[] }
 const cbValue = (card: Card, key: string, x?: string[]): CallbackValue => ({ wz: 1, c: card.id, k: key, ...(x?.length ? { x } : {}) });
 const callback = (value: CallbackValue): J => ({ type: "callback", value });
@@ -166,7 +166,7 @@ const selectionsOf = (form: Record<string, unknown> | undefined, exclusive: stri
   });
 
 /**
- * `card.action.trigger` (拍平后的事件) → CardAction; 不是 wezard 发的卡 / 缺关键字段 = undefined。
+ * `card.action.trigger` (拍平后的事件) → CardAction; 不是 corps 发的卡 / 缺关键字段 = undefined。
  * key 取值: 按钮 / 表单提交 = 回传值里的 k; 折叠按钮组 = action.option (被点的菜单项 key)。
  */
 export const actionOfCallback = (ev: LarkCardEvent, now: number, account?: string): CardAction | undefined => {

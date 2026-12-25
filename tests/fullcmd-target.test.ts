@@ -27,7 +27,7 @@ class Client extends EventEmitter {
 const client = new Client();
 installApprovalEventListener(client as unknown as WSClient, log, cfg);
 
-const root = mkdtempSync(join(tmpdir(), "wezard-fullcmd-"));
+const root = mkdtempSync(join(tmpdir(), "corps-fullcmd-"));
 initDetailPersistence(root, log);
 
 let seq = 0;

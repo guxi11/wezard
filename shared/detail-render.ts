@@ -723,7 +723,7 @@ export interface Handoff {
   reason?: string;
 }
 
-/** 其余 wezard 调用的提示行: 一句人看得懂的摘要, 能跳就跳 (以新 wizard 为 viewpoint 的往来 / 工单页 / 日程)。 */
+/** 其余 corps 调用的提示行: 一句人看得懂的摘要, 能跳就跳 (以新 wizard 为 viewpoint 的往来 / 工单页 / 日程)。 */
 export type Hint =
   | ({ k: "handoff" } & Handoff)
   /** 生了一个不带活的分身: 名字 + 职责。 */
@@ -832,7 +832,7 @@ export const hintsOf = (use: ToolUse, result: ToolResult | undefined): Hint[] =>
   });
 };
 
-/** 外壳里调的 wezard 工具 (去掉 mcp__agentteam__ / 旧 mcp__wezard__ 前缀); 不是外壳 = []。 */
+/** 外壳里调的 corps 工具 (去掉 mcp__corps__ / 旧代 mcp__agentteam__ / mcp__wezard__ 前缀); 不是外壳 = []。 */
 const wrappedCalls = (use: ToolUse): string[] => {
   const wrap = objOf(use.toolInput);
   if (use.toolName === "DeferExecuteTool") return [str(wrap.toolName)].filter((n): n is string => !!n).map((n) => stripMcpPrefix(n));
@@ -1016,7 +1016,7 @@ const renderToolBubble = (
   const rawResult = result?.body ?? "";
   const hints = hintsOf(use, result);
   // 头部一行: ⏺ 工具名(参数) — 参数取命令/路径等主字段, 与 Claude CLI 同款。
-  // 外壳 (REPL / DeferExecuteTool) 里认出了 wezard 调用: 摆这次调用的说明 + 里面调了哪些工具, 不摆源码 ——
+  // 外壳 (REPL / DeferExecuteTool) 里认出了 corps 调用: 摆这次调用的说明 + 里面调了哪些工具, 不摆源码 ——
   // 这些调用各自的提示行已经把「交给谁 / 发到哪、说了什么」讲清楚了。
   const inner = hints.length ? wrappedCalls(use) : [];
   const arg = inner.length

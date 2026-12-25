@@ -1,4 +1,4 @@
-// 短 id 补全的持久化口径 (真机缺陷 2026-11-26): wezard-16 收到注入 [229], 事后 chat_reply re:"229"
+// 短 id 补全的持久化口径 (真机缺陷 2026-11-26): corps-16 收到注入 [229], 事后 chat_reply re:"229"
 // 报「本轮没有已登记的 room」—— turns 是内存的, 轮终 / reload 就没了。现在按**投递事实**记账:
 // 每次注入成功写下这一批渲染过的 {room, seqs}, 短 id 只在「最近投递记录」里找候选。
 import assert from "node:assert/strict";

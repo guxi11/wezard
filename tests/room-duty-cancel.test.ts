@@ -80,8 +80,8 @@ const ctx = (ended: string[] = [], groupMin = 120) => ({
   const decision = judgeDutyCancel(s, d.id, A, ctx([B.id]));
   assert.ok(decision.ok);
   const v = judge(s, {
-    author: { kind: "daemon", id: "wezard" }, kind: "reply", re: [d.id], status: "canceled", statusGiven: true,
-    sys: "duty-cancel", origin: "daemon", text: "[agentteam] 收掉了这条",
+    author: { kind: "daemon", id: "corps" }, kind: "reply", re: [d.id], status: "canceled", statusGiven: true,
+    sys: "duty-cancel", origin: "daemon", text: "[corps] 收掉了这条",
   }, { now: T0 });
   assert.ok(v.ok, "judge 放行 daemon 的 canceled reply");
   assert.deepEqual(v.ok ? v.row.closes : [], [d.id + "@wizard:" + B.id]);

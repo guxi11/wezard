@@ -684,7 +684,7 @@ export const installChannelEvents = (client: WSClient, cfg: Config, log: Logger,
   }
 
   /** 帖级闩锁 (topic room / post → 已闩锁): 本帖出现过明确 @ 别人 (非本机器人) 的消息后, 之后没明确
-   *  @ 本机器人的消息都不进 monitor, 直到出现明确 @ wezard 的消息才解除。内存态 (与 `seen` 同口径):
+   *  @ 本机器人的消息都不进 monitor, 直到出现明确 @ corps 的消息才解除。内存态 (与 `seen` 同口径):
    *  daemon 重启后从「未闩锁」重新积累 —— 跨重启的持久化不做, 见 CHANGELOG 遗留。 */
   const latched = new Set<string>();
   const latchOf = (room: string, on: boolean): void => {
@@ -695,10 +695,10 @@ export const installChannelEvents = (client: WSClient, cfg: Config, log: Logger,
 
   /** 落一行人话; 没有 ingest (旧接线 / 测试桩) 就只记日志 —— 静默丢话是不允许的。 */
   const ingest = (e0: ChannelHuman, rawContent = ""): void => {
-    // 别的 wezard 机器人的回复 (每条出站气泡都以 `[✦](…/role?id=…)` 收尾) 不是人说的话: 不落行、
+    // 别的 corps 机器人的回复 (每条出站气泡都以 `[✦](…/role?id=…)` 收尾) 不是人说的话: 不落行、
     // 不激活任何 wizard。频道里的机器人回复多数已在 onTopic 按 `!asker` 跳过, 这一层兜住带 userid 的那种。
     if (endsWithBotFooter(e0.text)) {
-      log.info({ room: e0.room, msgid: e0.msgid }, "channel: 其他机器人的回复 (wezard 出站收尾), 不激活任何 wizard");
+      log.info({ room: e0.room, msgid: e0.msgid }, "channel: 其他机器人的回复 (corps 出站收尾), 不激活任何 wizard");
       return;
     }
     // 非 @ 机器人的帖子 / 评论里 @ 了别人 → 不是说给我们的, 在落行 (= 进 perceptron / 催生 topic room) 之前丢掉,
@@ -708,7 +708,7 @@ export const installChannelEvents = (client: WSClient, cfg: Config, log: Logger,
     // 频道正文里的 `${inline_mention:<id>}` 结构化标记 (cleanContent 已剥成空) 带着 id: 点的是本机器人
     // (cfg.bot.botId) = 目标明确, 等同 mention:"bot" —— 直达 host, 不再交给 perceptron 判「指不指向自己」;
     // 只有别人的 id = 说给别人的, 丢弃; 裸标记 (没 id) 说不清点的是谁, 照旧丢弃。
-    // 帖级闩锁: 明确 @ 别人 → 闩上; 之后无明确 @ 本机器人的消息一律丢, 只有明确 @ wezard (或 @全员)
+    // 帖级闩锁: 明确 @ 别人 → 闩上; 之后无明确 @ 本机器人的消息一律丢, 只有明确 @ corps (或 @全员)
     // 才解除。`.name` / @别人 / 裸标记都不解除; 首条帖文与后续评论同一个 room, 所以闩锁按 room 记。
     const botNames = [...BUILTIN_BOT_NAMES, ...(cfg.wrc.botNames ?? [])];
     const ids = mentionIds(rawContent);

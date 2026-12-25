@@ -1,10 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="wezard">
-  <title>wezard — hat with terminal prompt</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="corps">
+  <title>corps — a person in a peaked cap</title>
   <rect width="512" height="512" rx="112" fill="#07C160"/>
-  <path transform="translate(244 372) scale(1.1)" d="M-110 0 L-26 -218 C-16 -248 22 -260 62 -240 C34 -232 26 -212 24 -186 L110 0 Z" fill="#fff"/>
-  <rect x="84" y="364" width="344" height="56" rx="28" fill="#fff"/>
-  <path d="M210 236 L250 272 L210 308" fill="none" stroke="#07C160" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M270 312 H322" fill="none" stroke="#07C160" stroke-width="24" stroke-linecap="round"/>
-  <circle cx="414" cy="130" r="14" fill="#fff" opacity=".9"/>
-  <circle cx="112" cy="190" r="9" fill="#fff" opacity=".6"/>
+  <!-- 人物 (肩 + 头) + 军帽 (帽身 / 帽檐 / 帽徽): 白色剪影, 帽与脸之间用底色描边隔开, 深浅主题下都是「绿底白图」 -->
+  <path d="M104 468 C104 388 168 346 256 346 C344 346 408 388 408 468 Z" fill="#fff"/>
+  <circle cx="256" cy="282" r="82" fill="#fff"/>
+  <g stroke="#07C160" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M142 228 L166 128 C206 100 306 100 346 128 L370 228 Z" fill="#fff"/>
+    <path d="M142 228 C142 262 194 276 256 276 C318 276 370 262 370 228 Z" fill="#fff"/>
+  </g>
+  <path d="M158 196 H354" stroke="#07C160" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="256" cy="156" r="17" fill="#07C160"/>
 </svg>

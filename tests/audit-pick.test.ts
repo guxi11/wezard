@@ -1,4 +1,4 @@
-// `wezard audit <arg>`: 名字 (.name) 优先, 其次旧的 #slot 形式。运行: npx tsx tests/audit-pick.test.ts
+// `corps audit <arg>`: 名字 (.name) 优先, 其次旧的 #slot 形式。运行: npx tsx tests/audit-pick.test.ts
 import assert from "node:assert/strict";
 import { pickMirror } from "../daemon/audit.js";
 

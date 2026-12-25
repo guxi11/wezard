@@ -1,4 +1,4 @@
-// 卡片出入口 + approvers 点击闸 (agentteam 阶段 2 · P2-cut-cards)。
+// 卡片出入口 + approvers 点击闸 (corps 阶段 2 · P2-cut-cards)。
 //
 // approval.ts / ask.ts 不再自己拼企微 template_card、不再碰 WSClient: 它们产出中立 `Card`, 经 `CardPort` 发出、改卡、回话。
 // CardPort 是 Transport 里「卡片这一面」的最小子集, 以 room 为地址 (而不是 Addr) —— 发卡点手里只有 target key:

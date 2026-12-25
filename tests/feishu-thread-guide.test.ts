@@ -80,7 +80,7 @@ const callsBefore = guideCalls.length;
 port.message(thread("t3", "oc_new", "om_root", "/help"));
 await settle();
 assert.equal(guideCalls.length, callsBefore, "/help 不进引导化身");
-assert.ok(mds.some((m) => m.includes("agentteam 命令")), "/help 在话题里照常答普通帮助");
+assert.ok(mds.some((m) => m.includes("corps 命令")), "/help 在话题里照常答普通帮助");
 
 // ④ 绑定 (引导落定的 bindSteward): 容器一绑, 同容器的话题 (含已有的) 立刻短路, 新话题不再进引导
 bindSteward(cfg, sourcePath, "feishu:chat:oc_new", "lisct");

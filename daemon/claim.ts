@@ -1,5 +1,5 @@
 // Bootstrap claim mode. Lets the very first IM message ("magic phrase" sent by
-// the user during `wezard init`) bypass `allowFrom`, set defaultChat, and add the
+// the user during `corps init`) bypass `allowFrom`, set defaultChat, and add the
 // sender to allowFrom. After consume, claim is cleared — normal allowFrom
 // gating resumes. Single-shot; no concurrency story needed.
 import type { WSClient } from "@wecom/aibot-node-sdk";
@@ -96,7 +96,7 @@ export const ackClaim = async (
   try {
     const md =
           "✅ **已设为默认会话**\n\n" +
-          "你已被加入 `allowFrom`。接下来 `agentteam init` 会触发一个真实授权演示——留意按钮卡片。";
+          "你已被加入 `allowFrom`。接下来 `corps init` 会触发一个真实授权演示——留意按钮卡片。";
     if (via) await via(md);
     else await client.sendMessage(principalChatId(principal), { msgtype: "markdown", markdown: { content: md } });
   } catch (e) {
@@ -130,7 +130,7 @@ export const ackAutoClaim = async (
     const md =
           "🛡️ **已自动设为超级管理员**\n\n" +
           `首位单聊用户 \`${principal}\` 被写入 \`defaultChat\` 与 \`wrc.allowFrom\`，` +
-          "后续无需再手动授权。如要再添加成员，请编辑 `~/.agentteam/config.jsonc`。";
+          "后续无需再手动授权。如要再添加成员，请编辑 `~/.corps/config.jsonc`。";
     if (via) await via(md);
     else await client.sendMessage(principalChatId(principal), { msgtype: "markdown", markdown: { content: md } });
   } catch (e) {

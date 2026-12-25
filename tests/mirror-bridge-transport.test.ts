@@ -56,7 +56,7 @@ const stub = (over: { openFails?: boolean; coverFails?: boolean } = {}) => {
   };
   return { t, calls, sent };
 };
-const noSession = "[agentteam] 本聊天还没有会话 — 发 `/new` 开一个";
+const noSession = "[corps] 本聊天还没有会话 — 发 `/new` 开一个";
 const dispatchArgs = (over: Record<string, unknown> = {}) => ({
   principal: "feishu:chat:oc_1", text: "hi", frame: { headers: { req_id: "r1" }, body: { msgid: "M1" } } as never, streamId: "M1",
   handle: { transport: "feishu", data: { msg: "M1" } } as ReplyHandle, ...over,

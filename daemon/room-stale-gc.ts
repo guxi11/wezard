@@ -8,7 +8,7 @@
 // 人问的账被收掉时, 在同一 room 再落一条 system 行 (sys 同为 stale-gc, re 指向那条 ask),
 // 让人知道「这问没人在做, 已经关了」; 绑定 room 里两行都会镜像进企微。
 //
-// 显式调用: CLI `wezard rooms gc [--run]` / POST /rooms/stale-gc (dry-run 默认)。
+// 显式调用: CLI `corps rooms gc [--run]` / POST /rooms/stale-gc (dry-run 默认)。
 // 另有定时兜底 (rooms.staleGc.autoRunMin, 缺省 60, 0 = 关; dryRun:false, 仍跳过正忙 holder),
 // 让没人记得手动清时的僵尸账也有出口。
 import type { Logger } from "pino";
@@ -120,7 +120,7 @@ export const createStaleGc = (p: StaleGcDeps): { run: (o?: StaleGcOpts) => Promi
           skipped.push({ ...item, why: "处理人正忙 (跑着这一轮 / 停在审批卡), 加 includeBusy 才收" });
           continue;
         }
-        const text = "[agentteam] 清理停滞的账: " + item.holder + " 名下 " + item.asker + " 的 " + item.kind
+        const text = "[corps] 清理停滞的账: " + item.holder + " 名下 " + item.asker + " 的 " + item.kind
           + " (" + h.duty.msg + ") 已 " + span(h.idleMs) + " 没有活动, 由清理流程关闭; 还需要就重新问一次。";
         let v: Verdict;
         try {
@@ -142,7 +142,7 @@ export const createStaleGc = (p: StaleGcDeps): { run: (o?: StaleGcOpts) => Promi
           if (!has) {
             p.append(h.room, {
               author: DAEMON, kind: "system", origin: "daemon", sys: "stale-gc", re: [h.duty.msg],
-              text: "[agentteam] 已清理停滞的账 " + h.duty.msg + ": 这条 " + item.kind + " 开了 " + span(h.idleMs)
+              text: "[corps] 已清理停滞的账 " + h.duty.msg + ": 这条 " + item.kind + " 开了 " + span(h.idleMs)
                 + " 一直没人处理 (处理人 " + item.holder + "), 已经关掉; 还需要的话再问一次。",
             });
           }

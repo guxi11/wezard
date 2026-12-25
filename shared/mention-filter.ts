@@ -1,9 +1,9 @@
 // 群消息「艾特了别人」的判定 (纯函数, 入站在消息进任何 room / monitor 之前用)。
 //
 // 目标: 消息里有 @, 但没有一个是冲着本机器人的, 剩下的 @ 又确实是在叫人 (不是文件路径 / 资源)
-// → 这句话是说给别人的, wezard 不接。判定与 inbound 的 stripAt / atBot 刻意分开: 那两个靠
+// → 这句话是说给别人的, corps 不接。判定与 inbound 的 stripAt / atBot 刻意分开: 那两个靠
 // 「群里第一个不像文件的 @token 就当机器人名」, 而这里要回答的恰恰是「这个 token 是不是本机器人」,
-// 只能拿已知的机器人名 (`wrc.botNames` + 内置 wezard) 比 —— 机器人名未知时调用方不该拦 (fail-open)。
+// 只能拿已知的机器人名 (`wrc.botNames` + 内置 corps) 比 —— 机器人名未知时调用方不该拦 (fail-open)。
 //
 // 一个 `@` 算「叫人」要同时满足:
 //   ① 前一个字符不是邮箱 / URL 的组成字符 `[A-Za-z0-9_.%+\-/\\:=?&#~]` —— `a@b.com`、`git@host`、
@@ -21,8 +21,9 @@
 //      token: 人给那个机器人打的 `/log` 让 token 成路径形状, 被 ③ 的资源判据剔掉, 门便以为
 //      没叫任何人而放行 (2026-12-01 三条 `@项目助手​/log` 照此进了 monitor)。归一成空格 =
 //      名字止于零宽处, 后面的字另起一词。
-// 艾特本机器人 = token 以某个机器人名开头, 且其后不是名字字符 (中文紧贴 `@wezard请看` 仍认, `@wezardx` 不认)。
+// 艾特本机器人 = token 以某个机器人名开头, 且其后不是名字字符 (中文紧贴 `@corps请看` 仍认, `@corpsx` 不认)。
 
+import { BUILTIN_BOT_NAMES } from "./brand-ids.js";
 import { nameTokenRe, unlinkTags } from "./session-label.js";
 
 const NAME_CHAR = /[A-Za-z0-9_]/u;
@@ -66,12 +67,12 @@ export const mentionedOthers = (botNames: readonly string[], text: string): stri
 export const addressesOthers = (botNames: readonly string[], text: string): boolean => mentionedOthers(botNames, text).length > 0;
 
 /** 这句话里明确点了本机器人 (token 是机器人名 / 全员)。与 `addressedElsewhere` 的区别:
- *  它回答「有没有冲我来的 @」而不是「该不该拦」—— 帖级闩锁靠它认「明确 @ wezard」这条解除信号。 */
+ *  它回答「有没有冲我来的 @」而不是「该不该拦」—— 帖级闩锁靠它认「明确 @ corps」这条解除信号。 */
 export const mentionsSelf = (botNames: readonly string[], text: string): boolean =>
   atTokens(text).some((t) => isBot(botNames, t));
 
-/** 内置机器人名 (恒生效, 与 `wrc.botNames` 合并后才拿来比)。 */
-export const BUILTIN_BOT_NAMES = ["agentteam", "wezard"] as const;
+/** 内置机器人名 (恒生效, 与 `wrc.botNames` 合并后才拿来比): 各代品牌名, 来源 shared/brand-ids.ts。 */
+export { BUILTIN_BOT_NAMES };
 
 const LEAD_NOISE = /^[\s\u200b-\u200d\u2060\ufeff]+/u;
 /** 消息开头点了 `.name` (显式寻址 wizard, 与 inbound 的 parseTag 同一把尺子)。 */

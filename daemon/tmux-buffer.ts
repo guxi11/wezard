@@ -30,7 +30,7 @@ export const createTmuxBufferPaster = (run: typeof runTmux = runTmux) => {
     }
     // Match spawn's treatment of next/suffixed versions and unknown version strings.
     const paste = async (named: boolean): Promise<PasteAttempt> => {
-      const buffer = named ? ["-b", `wezard-${process.pid}-${++seq}`] : [];
+      const buffer = named ? ["-b", `corps-${process.pid}-${++seq}`] : [];
       let consumed = false;
       let exposed = false;
       try {

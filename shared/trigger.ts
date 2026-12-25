@@ -85,7 +85,7 @@ export const and = (base: Trigger, ...guards: Guard[]): Trigger =>
   ({ clock: base.clock, guards: [...base.guards, ...guards] });
 
 /** 任务文件的 `when` 拿到的就是这一组; 传进去而不是让它 import, 是因为任务文件
- *  住在 ~/.wezard/tasks/ 下, 那里没有也不该有到 dist 的相对路径。 */
+ *  住在 ~/.corps/tasks/ 下, 那里没有也不该有到 dist 的相对路径。 */
 export const TRIGGER_HELPERS = { every, daily, at, between, onDays, not, and } as const;
 export type TriggerHelpers = typeof TRIGGER_HELPERS;
 

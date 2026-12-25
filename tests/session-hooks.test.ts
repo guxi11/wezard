@@ -1,6 +1,6 @@
 // 单元测试: 审批 hook 的按会话注入产物 — 运行: npx tsx tests/session-hooks.test.ts
 //
-// 目标: 全机 settings / 插件里不再注册 wezard 的 hook, 改为 spawn 时按会话注入。
+// 目标: 全机 settings / 插件里不再注册 corps 的 hook, 改为 spawn 时按会话注入。
 // 这里钉住三件事: (1) 两份产物都指向真实存在的 hook 脚本 + timeout 严格大于
 // longPoll; (2) 重复调用不重写 (每次 spawn 都会调); (3) 三种后端各自拿到对的参数。
 import assert from "node:assert";
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepareSessionHooks, sessionHookArgs } from "../shared/session-hooks.js";
 
-const dir = mkdtempSync(join(tmpdir(), "wezard-session-hooks-"));
+const dir = mkdtempSync(join(tmpdir(), "corps-session-hooks-"));
 try {
   const spec = prepareSessionHooks(dir, 43200);
   const settings = JSON.parse(readFileSync(spec.settingsFile, "utf8")) as {
@@ -28,7 +28,7 @@ try {
   const pluginHooks = JSON.parse(readFileSync(join(spec.pluginDir, "hooks", "hooks.json"), "utf8")) as typeof settings;
   assert.equal(pluginHooks.hooks.PreToolUse[0]!.hooks[0]!.command, hook.command);
   const manifest = JSON.parse(readFileSync(join(spec.pluginDir, ".claude-plugin", "plugin.json"), "utf8")) as { name: string };
-  assert.equal(manifest.name, "wezard-session-hooks");
+  assert.equal(manifest.name, "corps-session-hooks");
 
   // 每次 spawn 都会调: 内容没变就不该重写 (mtime 不动)。
   const before = statSync(spec.settingsFile).mtimeMs;

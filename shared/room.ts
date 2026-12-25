@@ -19,11 +19,11 @@ import { stripSigil } from "./session-label.js";
 // ── 身份 ───────────────────────────────────────────────────────────────
 
 export type WhoKind = "human" | "wizard" | "daemon";
-/** wizard.id = 实例 uid (不含名字, 改名不变); human.id = userid; daemon.id = "agentteam" (旧行 "wezard") | "task:<id>"。 */
+/** wizard.id = 实例 uid (不含名字, 改名不变); human.id = userid; daemon.id = "corps" (旧行 "agentteam" / "wezard") | "task:<id>"。 */
 export interface Who { kind: WhoKind; id: string }
 export const whoKey = (w: Who): string => w.kind + ":" + w.id;
 export const sameWho = (a: Who | undefined, b: Who | undefined): boolean => !!a && !!b && a.kind === b.kind && a.id === b.id;
-/** daemon 自己的发话身份。id 写新名; 旧账本行里的 `wezard` 不改写, 读侧一律按 `kind:"daemon"` 判系统 (见 shared/brand-ids.ts)。 */
+/** daemon 自己的发话身份。id 写新名; 旧账本行里的 `corps` 不改写, 读侧一律按 `kind:"daemon"` 判系统 (见 shared/brand-ids.ts)。 */
 export const DAEMON: Who = { kind: "daemon", id: SYSTEM_AUTHOR };
 
 const UID_RE = /^w[0-9a-f]{12}$/;
@@ -559,8 +559,8 @@ export const afterWakeDue = (s: RoomState, d: Duty, closedDone: (msg: string) =>
 /** 补唤醒 trigger 行的正文: 原 ask 可能已在 holder 的游标之前 (渲染时不会再列), 所以带上原文。 */
 export const afterTriggerText = (ask: MsgRow, askerName: string): string =>
   (afterIsFake(ask.after)
-    ? "[agentteam] 补投: " + ask.id + " 当时因 after 写坏 (假 id \"undefined\") 没有唤醒你, 它其实没有前置, 现在补上。"
-    : "[agentteam] 前置 " + (ask.after ?? []).join(", ") + " 已完成, " + ask.id + " 现在轮到你了。")
+    ? "[corps] 补投: " + ask.id + " 当时因 after 写坏 (假 id \"undefined\") 没有唤醒你, 它其实没有前置, 现在补上。"
+    : "[corps] 前置 " + (ask.after ?? []).join(", ") + " 已完成, " + ask.id + " 现在轮到你了。")
   + "\n原话 (" + ask.kind + ", 来自 " + askerName + "): " + ask.text;
 export const msgClosedDone = (s: RoomState, msg: string): boolean => {
   const ds = [...s.duties.values()].filter((d) => d.msg === msg);
@@ -925,7 +925,7 @@ export const leaveOps = (s: RoomState, who: Who, by: Who, now: number, why = "")
     if (next && ask && asker.kind === "human") {
       rows.push({
         op: "msg", at: now, room: s.id, id: msgIdOf(s.id, seq), seq, author: DAEMON, ord: 0, speak: "daemon",
-        kind: "trigger", text: "[agentteam] " + who.id + " 已离开" + (why ? " (" + why + ")" : "") + ", 人问的这条转给本 room 的 host。\n原话 (来自 " + asker.id + "): " + ask.text,
+        kind: "trigger", text: "[corps] " + who.id + " 已离开" + (why ? " (" + why + ")" : "") + ", 人问的这条转给本 room 的 host。\n原话 (来自 " + asker.id + "): " + ask.text,
         to: [next], re: [msg], wake: [next.id], origin: "daemon", sys: "left-handoff",
       } satisfies MsgRow);
       moves.push(...ds.map((d): RoomOp => ({ op: "move", at: now, room: s.id, duty: d.msg, from: who, to: next, by })));
@@ -933,7 +933,7 @@ export const leaveOps = (s: RoomState, who: Who, by: Who, now: number, why = "")
     }
     rows.push({
       op: "msg", at: now, room: s.id, id: msgIdOf(s.id, seq), seq, author: DAEMON, ord: 0, speak: "daemon",
-      kind: "reply", text: "[agentteam] " + who.id + " 已离开" + (why ? " (" + why + ")" : "") + ", 这条没有答案了", re: [msg],
+      kind: "reply", text: "[corps] " + who.id + " 已离开" + (why ? " (" + why + ")" : "") + ", 这条没有答案了", re: [msg],
       status: "canceled", closes: ds.map((d) => d.key), wake: asker.kind === "wizard" && !sameWho(asker, who) ? [asker.id] : [],
       origin: "daemon", sys: "left",
     } satisfies MsgRow);
@@ -962,7 +962,7 @@ const reTag = (hash: string | undefined, re: readonly string[] | undefined): str
 export const renderMsgLine = (m: MsgRow, n: RenderNames, max = 500, hash?: string): string => {
   const id = shortId(hash, m.id) ?? m.id;
   // monitor 的 activate 判决是系统行为, 不是 monitor 发言 (§2.2): 输出系统形态, 不以 monitor 名义出现。
-  // 只精确匹配 sys:"activate"; 其他 trigger (after-wake / overdue / 定时任务) 照旧按消息行渲染 (author 是 wezard, 带正文)。
+  // 只精确匹配 sys:"activate"; 其他 trigger (after-wake / overdue / 定时任务) 照旧按消息行渲染 (author 是 corps, 带正文)。
   if (m.kind === "trigger" && m.sys === "activate") {
     const targets = (m.to ?? []).filter((t) => t.kind === "wizard").map(n.nameOf).join(", ");
     return "[" + id + "] [" + n.nameOf(DAEMON) + "] monitor 判决: " + (targets ? "交给 " + targets + " 回应" : "不回应") + reTag(hash, m.re);

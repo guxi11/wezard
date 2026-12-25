@@ -18,7 +18,7 @@ for (const flag of ["--sandbox", "--sandbox=read-only", "-s", "-sread-only", "--
 assert.equal(codexSandboxArgConflict(["--search", "--strict-config", "-c", 'sandbox_mode="read-only"', "--ask-for-approval", "on-request"]), undefined);
 
 // A protocol fake checks the actual subprocess argv and start/resume/fork payloads.
-const root = mkdtempSync(join(tmpdir(), "wezard-sandbox-"));
+const root = mkdtempSync(join(tmpdir(), "corps-sandbox-"));
 const bin = join(root, "codex");
 const capture = join(root, "requests.jsonl");
 writeFileSync(bin, `#!${process.execPath}

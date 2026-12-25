@@ -1,11 +1,11 @@
-// 接入层契约 (agentteam 阶段 2 · P2-contract): 一个 IM 传输 (企微 / 微信 / 飞书 / Slack) 对 daemon 的全部承诺。
+// 接入层契约 (corps 阶段 2 · P2-contract): 一个 IM 传输 (企微 / 微信 / 飞书 / Slack) 对 daemon 的全部承诺。
 // 纯类型 + 纯函数, 无 IO, 不 import daemon / 企微 SDK。设计见 docs/evolve/agentteam-transport.md §2-§3;
 // 本文件以现有代码为准修正了设计稿 (修正点见文末「相对设计稿的修正」)。**本节点只落契约, 没有任何调用方接线。**
 //
 // ── 现有卡 → 中立 Card 字段对照表 ───────────────────────────────────────────────
 // 企微 template_card 字段                      → Card 字段                                 备注
 //   task_id                                    → id                                       点击回调 / 改卡都按它; 企微改卡必须原样回传 (cbTaskId)
-//   source.desc / desc_color(2=红)             → from.label / from.tone ("alert")         身份位 `🧙 .name`; 危险卡只变红不换文案
+//   source.desc / desc_color(2=红)             → from.label / from.tone ("alert")         身份位 `👮 .name`; 危险卡只变红不换文案
 //   main_title.title (26 字截断)                → title                                    截断是企微适配器的事, Card 里放全文
 //   sub_title_text (480 字截断)                 → subtitle                                 askq 终态卡 = 题目; /ask = detail; plan = 一行提示
 //   quote_area {type:0|1, url, quote_text}     → quote {text, url?}                       命令 / 参数体; url = 整块可点跳详情页
@@ -76,8 +76,10 @@ export interface TransportCaps {
   maxTextBytes: number;
   /** silent = `open` 不落任何可见消息 (只是「正在输入」之类的指示, 之后任何一条答复自然收掉它), 调用方可以不持句柄放心 open;
    *  缺省 = open 会发出一条真消息 (飞书「处理中」卡 / Slack「⏳」消息 / 企微 stream), 必须由 cover / close 收口, 不持句柄就不许开。
+   *  hold = daemon 在人话入站时开这张占位并持句柄收口 (daemon/bubble-table.ts: 第一条 re 它的 reply cover, 到期 / 关账 / reload 后 close); 只有声明了的传输才开,
+   *  声明它 = 保证 cover / close 在真机上收得了口 (飞书卡)。Slack ⏳ 的 close 只是改字不撤回, 暂不声明。
    *  流式占位气泡; null = hub 不开占位 (此时 Transport.placeholder 必须不存在)。 */
-  placeholder: { windowMs: number; silent?: boolean } | null;
+  placeholder: { windowMs: number; silent?: boolean; hold?: boolean } | null;
   /** native 原生按钮卡 / menu 编号菜单降级 (人回数字) / none 不支持 (sendCard 退成纯文本)。 */
   cards: "native" | "menu" | "none";
   /** 点击后能改卡多久 (企微 5000); null = 不限或不支持改卡。 */
@@ -207,7 +209,7 @@ export interface CardChoice {
 export interface Card {
   /** = 今天的 task_id / reqId / batchId; 点击回调与改卡都按它。 */
   id: string;
-  /** 身份位 (`🧙 .name`); alert = 危险 (红)。 */
+  /** 身份位 (`👮 .name`); alert = 危险 (红)。 */
   from?: { label: string; tone?: "normal" | "alert" };
   title: string;
   subtitle?: string;

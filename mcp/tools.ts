@@ -1,6 +1,6 @@
-// MCP server `agentteam` (旧名 `wezard`, 旧 pane 仍用它直到 respawn; daemon 不按 server 名区分): the tool surface, as a factory.
+// MCP server `corps` (旧名 `agentteam` / `wezard`, 旧 pane 仍用它们直到 respawn; daemon 不按 server 名区分): the tool surface, as a factory.
 //
-// `createWezardServer()` builds one McpServer with every tool registered; each tool
+// `createCorpsServer()` builds one McpServer with every tool registered; each tool
 // just POSTs to the resident daemon over its unix socket — nothing here holds WeCom state.
 // Two hosts mount the same surface:
 //   - stdio — mcp/server.ts, the full per-pane child (`daemon.mcpTransport:"stdio"`; dist path
@@ -22,7 +22,7 @@ import { envOf } from "../shared/home.js";
 import { MCP_SERVER } from "../shared/brand-ids.js";
 
 // daemon 内回打自己与 pane 里的 stdio 走同一条路径: resolveSelf 复用, 不改。
-// 地址是 unix socket (env WEZARD_DAEMON_SOCK, daemon 启动时自己设), 每次调用现读。
+// 地址是 unix socket (env CORPS_DAEMON_SOCK, daemon 启动时自己设), 每次调用现读。
 
 const ok = (data: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(data) }],
@@ -133,7 +133,7 @@ const unwrapCandidates = (r: DaemonReply) =>
 // 地址语法只有一套, 每个吃地址的工具都把它原样重述一遍: 模型单看一个 schema
 // 时没有别的地方能学到它, 而猜出来的地址会安静地指向另一个 wizard 的终端。
 const ADDRESS_DOC =
-  "wizard 的名字 —— 全机唯一, 它就是地址: 写裸名 `'fix'` 即可 (人面前的气泡头显示 `🧙 fix`; wizard 之间与 rolepage 都显示裸名; 带 `'.fix'` / `'🧙 fix'` 前缀也认), 不分它住在哪个群。`''` = 你这个聊天的默认 wizard。永远别自己拼 key: wizard_roster / spawn_wizard / clone_wizard 返回的名字 (或 409 里的 `address`) 原样传回来。";
+  "wizard 的名字 —— 全机唯一, 它就是地址: 写裸名 `'fix'` 即可 (人面前的气泡头显示 `👮 fix`, emoji 随 wizard 档位变; wizard 之间与 rolepage 都显示裸名; 带 `'.fix'` / `'👮 fix'` 前缀也认), 不分它住在哪个群。`''` = 你这个聊天的默认 wizard。永远别自己拼 key: wizard_roster / spawn_wizard / clone_wizard 返回的名字 (或 409 里的 `address`) 原样传回来。";
 
 // 生 wizard 的三个工具共用: 模型名是口语, 落地的是 `/model` 列表里最接近的那一项。
 const MODEL_DOC =
@@ -259,7 +259,7 @@ const OFFSPRING_TAIL =
 // Every call builds a fresh server: the SDK binds one server to one transport (and
 // JSON-RPC ids are per-connection), so a daemon-side http endpoint that serves many
 // clients must not share a registry across them.
-export const createWezardServer = (): McpServer => {
+export const createCorpsServer = (): McpServer => {
   const server = new McpServer(
     { name: MCP_SERVER, version: "0.0.1" },
     { capabilities: { tools: {} } },
@@ -267,9 +267,9 @@ export const createWezardServer = (): McpServer => {
 
   // 人侧 / 罕用的工具 (30 天零调用: 本机会话清单与改接、聊天目录) 不进默认
   // 工具面 —— 每个注册的工具都占模型的上下文, 而这些要么人在 IM 里有对应命令 (`/sessions`
-  // `/chats`), 要么由 chat_ask / room_read 覆盖。路由都还在; `WEZARD_MCP_EXTRA=1` 把它们挂回来。
+  // `/chats`), 要么由 chat_ask / room_read 覆盖。路由都还在; `CORPS_MCP_EXTRA=1` 把它们挂回来。
   const registerRare: typeof server.registerTool =
-    envOf("WEZARD_MCP_EXTRA") === "1" ? server.registerTool.bind(server) : ((() => undefined) as never);
+    envOf("CORPS_MCP_EXTRA") === "1" ? server.registerTool.bind(server) : ((() => undefined) as never);
 
   // v3 §2: 工作区是身份属性 —— set_workspace 只记录 (pendingCwd), 此后新开的会话/化身
   // 在该目录启动; 不再驱动 handoff, 也不再有 keep 问句那一支。
@@ -841,7 +841,7 @@ export const createWezardServer = (): McpServer => {
         name: z.string().optional().describe(`点名在**哪个已有 wizard**里跑 —— 只有用户要求「在它那儿继续」时才传。省略 = 到点新建一个白板 wizard 干完就收 (默认, 也是「定时新建 wizard 干 xxx」要的那个)。传了它还想要新建, 再加 \`fresh:true\`: 那时它只当模板, 新 wizard 继承它的聊天/目录/模型。${ADDRESS_DOC}`),
         quiet: z.boolean().optional().describe("true = 有事才说: 到点不在群里预告, 那一轮私下跑, 它看完没事就只回一行 `QUIET`, 什么也不发; 有事守护进程才把它的终句转进群。巡检 / 盯梢类 (「每小时看一眼 CI, 挂了才告诉我」) 用它。没活连枪都不该放的, 写 gate。"),
         fresh: z.boolean().optional().describe("覆盖默认: true = 每次到点新建白板 wizard 执行 (给了 name 时用来表达「在它的目录下新开一个干」), false = 注入 name 指向的已有会话。默认由 name 推断 (给了 name = false, 没给 = true)。"),
-        id: z.string().optional().describe("任务 id, 同时也是文件名 (`~/.agentteam/tasks/<id>.task.mjs`)。省略则从 note/prompt 生成。取个好认的短名 —— 之后你要改这条任务, 改的就是那个文件。"),
+        id: z.string().optional().describe("任务 id, 同时也是文件名 (`~/.corps/tasks/<id>.task.mjs`)。省略则从 note/prompt 生成。取个好认的短名 —— 之后你要改这条任务, 改的就是那个文件。"),
         note: z.string().optional().describe("给人看的一句话备注, 在 list_tasks 里回显。"),
       }),
     },
@@ -859,7 +859,7 @@ export const createWezardServer = (): McpServer => {
       title: "List scheduled tasks on this host",
       description:
         "列出本机所有定时任务: `id` (取消要用)、`when` (人话回显)、`next` (下次触发时刻)、`lastFired`、`runIn` (到点是新建白板 wizard 还是注入已有会话)、目标 wizard 的 `address` 与 `prompt`。用户问「有哪些定时任务」「我设了什么定时」「下次什么时候跑」时调它。只读。`mine:true` 只看排给你自己的。\n" +
-        "`file` 是这条任务的源码 (`~/.agentteam/tasks/<id>.task.mjs`) —— 要改触发条件、加 gate、暂停 (`enabled:false`) 就 Read/Edit 它, 存盘即生效。`gate` 说明这条任务有没有放枪前的探查以及上一轮的去向 (go 放了 / skip 没活 / error 炸了), `lastError` 与 `loadError` 是它上次为什么没跑成 —— 改坏了的文件也会出现在列表里, 带着理由。",
+        "`file` 是这条任务的源码 (`~/.corps/tasks/<id>.task.mjs`) —— 要改触发条件、加 gate、暂停 (`enabled:false`) 就 Read/Edit 它, 存盘即生效。`gate` 说明这条任务有没有放枪前的探查以及上一轮的去向 (go 放了 / skip 没活 / error 炸了), `lastError` 与 `loadError` 是它上次为什么没跑成 —— 改坏了的文件也会出现在列表里, 带着理由。",
       inputSchema: {
         mine: z.boolean().optional().describe("true = 只列排给调用方自己的任务。默认列全机。"),
       },
@@ -886,9 +886,9 @@ export const createWezardServer = (): McpServer => {
   server.registerTool(
     "config_get",
     {
-      title: "Read agentteam config",
+      title: "Read corps config",
       description:
-        "读 agentteam 守护进程的配置, 一层一层展开: 不给 path 列各节一行说明; 给 path (点分, 如 'approval.danger' / 'models.backends.<backend>.tiers.<tier>.model', 例如 'models.backends.claude.tiers.light.model') 列这一层的子项 —— 类型、当前值、默认值、说明, 以及 ✋ (改动要人在卡片上确认) / ↻ (改完要 reload 才生效) 标记, * 标出与默认不同的项; 叶子给完整详情。`models` 下附带各档模型的实际用量做依据。想给人提配置建议时先读它, 再用 config_set 的 dryRun 拿 diff。机器人凭据与口令不可见。Keywords: 设置、配置、cfg、allowFrom、审批、窗口、danger、模型分档、tier。",
+        "读 corps 守护进程的配置, 一层一层展开: 不给 path 列各节一行说明; 给 path (点分, 如 'approval.danger' / 'models.backends.<backend>.tiers.<tier>.model', 例如 'models.backends.claude.tiers.light.model') 列这一层的子项 —— 类型、当前值、默认值、说明, 以及 ✋ (改动要人在卡片上确认) / ↻ (改完要 reload 才生效) 标记, * 标出与默认不同的项; 叶子给完整详情。`models` 下附带各档模型的实际用量做依据。想给人提配置建议时先读它, 再用 config_set 的 dryRun 拿 diff。机器人凭据与口令不可见。Keywords: 设置、配置、cfg、allowFrom、审批、窗口、danger、模型分档、tier。",
       inputSchema: {
         path: z.string().optional().describe("点分路径, 省略 = 顶层各节。数组项用下标 ('sync.targets.0')。"),
       },
@@ -899,9 +899,9 @@ export const createWezardServer = (): McpServer => {
   server.registerTool(
     "config_set",
     {
-      title: "Change agentteam config",
+      title: "Change corps config",
       description:
-        "改一项 agentteam 配置: 先过 schema 校验 (整份配置一起验, 不会写出让守护进程起不来的值), 再经 config-writer 写进 config.jsonc (注释保留)。`dryRun:true` 只返回改前→改后与 jsonc diff, 不写。权限按路径分级 (config_get 里的 ✋): 放权项 —— allowFrom、approval.*、CLI 二进制与启动参数、sync、监听 / 外送地址、defaultChat —— 守护进程会推一张确认卡给人, 点了才落盘 (几分钟没人点就先回 pending, 点了之后自动写, 结果捎在你下一条消息上, 别重发); 其余直接写。热生效的项写完即用, 其余回包会说要 reload。人让你「改个设置」时先 config_get 找到确切路径。",
+        "改一项 corps 配置: 先过 schema 校验 (整份配置一起验, 不会写出让守护进程起不来的值), 再经 config-writer 写进 config.jsonc (注释保留)。`dryRun:true` 只返回改前→改后与 jsonc diff, 不写。权限按路径分级 (config_get 里的 ✋): 放权项 —— allowFrom、approval.*、CLI 二进制与启动参数、sync、监听 / 外送地址、defaultChat —— 守护进程会推一张确认卡给人, 点了才落盘 (几分钟没人点就先回 pending, 点了之后自动写, 结果捎在你下一条消息上, 别重发); 其余直接写。热生效的项写完即用, 其余回包会说要 reload。人让你「改个设置」时先 config_get 找到确切路径。",
       inputSchema: {
         path: z.string().describe("点分路径, 模型档位使用 'models.backends.<backend>.tiers.<tier>.model' (例如 'models.backends.claude.tiers.light.model')；其他如 'wrc.mirror.brief'。"),
         value: z.any().optional().describe("新值, 按该项类型给 JSON (true / 5 / \"opus\" / [\"a\"] / {...}); 写成字符串的也会按类型解析。op=unset 时省略。"),
@@ -941,9 +941,9 @@ export const createWezardServer = (): McpServer => {
       description:
         "修改 name、description 或 expertise。不给 to = 改自己; 给 to (实例名, 带不带点都认) = 改那个 wizard —— 只有它的直属 parent 或管家实例能改。目标是类实例时 name 是**新类名** (该类的全部实例同步成 新类名-N, 序号不变; 形如 X-3 的名字直接拒)。返回落定名; 类改名附类名与实例清单。",
       inputSchema: currentAddressSchema({
-        to: z.string().optional().describe("要改谁: wizard 的地址 (实例名 / 类名, 例如 `wezard-2` 或 `.wezard-2`)。不传 = 改自己。"),
+        to: z.string().optional().describe("要改谁: wizard 的地址 (实例名 / 类名, 例如 `corps-2` 或 `.corps-2`)。不传 = 改自己。"),
         name: z.string().optional().describe("新名字, 1-32 位字母/数字/`_`/`-`, 全机唯一。类实例 = 新类名 (不以 -数字 结尾)。不改就别传。"),
-        description: z.string().optional().describe("一句话职责, 例如 '盯 wezard 主仓的重构与发版'。不改就别传。"),
+        description: z.string().optional().describe("一句话职责, 例如 '盯 corps 主仓的重构与发版'。不改就别传。"),
         expertise: z.string().optional().describe("一句话专长: 熟哪块代码 / 领域, 例如 'rolepage 前端 (web/chat.js · role-view)'。名册与 delegate 候选行都显示它, 任务与它重叠时可据此选择。传 '-' 清掉。"),
       }),
     },
@@ -1100,7 +1100,7 @@ export const createWezardServer = (): McpServer => {
     {
       title: "Write something into your long-term memory",
       description:
-        "写一条长期记忆。它不在对话里 —— 每次 wizard (重)开会话时重新压进系统提示, 所以能跨 /clear、跨交接、跨重启活下来。作用域: `self` (默认) 只属于你 —— 你若是某个类的实例 (宪章「我是谁」写着), self 就是**全类共享**的长期设定, 同类每个实例的宪章都带它; `chat` 是**本群共享**的记忆 (这个群里人的习惯、约定), 在这个群出生的每个 wizard 都会读到; `workspace` 是**本工作区共享**的记忆 (这个仓库的硬约束、踩过的坑、'发版前必须更新 CHANGELOG' 这种规矩), 在这个目录下干活的每个 wizard 都会读到; `class` 是**本类公告** (只限类实例): 不是长期记忆, 是要同类其他实例**下一条消息**就知道的事, 立即生效、随它们下一次收到的消息带到、新会话随宪章带到, 7 天后自动过期 (只用 note, 不支持 forget)。chat / workspace 存成 markdown (`~/.agentteam/memory/…`), 人也会直接改; 你写的只是一条**提议**, 由定时的记忆整理者去重、改写、合并 (半小时内), 所以不必先读全文查重, 也别为改一个字反复提交。一条一句话, 越具体越有用; 选对作用域 —— 属于群/仓库的别只记在自己身上。传 forget (子串匹配) 删掉 / 提议删掉过时的那条。别拿它存这次任务的临时状态 —— 那种东西属于交接简报。",
+        "写一条长期记忆。它不在对话里 —— 每次 wizard (重)开会话时重新压进系统提示, 所以能跨 /clear、跨交接、跨重启活下来。作用域: `self` (默认) 只属于你 —— 你若是某个类的实例 (宪章「我是谁」写着), self 就是**全类共享**的长期设定, 同类每个实例的宪章都带它; `chat` 是**本群共享**的记忆 (这个群里人的习惯、约定), 在这个群出生的每个 wizard 都会读到; `workspace` 是**本工作区共享**的记忆 (这个仓库的硬约束、踩过的坑、'发版前必须更新 CHANGELOG' 这种规矩), 在这个目录下干活的每个 wizard 都会读到; `class` 是**本类公告** (只限类实例): 不是长期记忆, 是要同类其他实例**下一条消息**就知道的事, 立即生效、随它们下一次收到的消息带到、新会话随宪章带到, 7 天后自动过期 (只用 note, 不支持 forget)。chat / workspace 存成 markdown (`~/.corps/memory/…`), 人也会直接改; 你写的只是一条**提议**, 由定时的记忆整理者去重、改写、合并 (半小时内), 所以不必先读全文查重, 也别为改一个字反复提交。一条一句话, 越具体越有用; 选对作用域 —— 属于群/仓库的别只记在自己身上。传 forget (子串匹配) 删掉 / 提议删掉过时的那条。别拿它存这次任务的临时状态 —— 那种东西属于交接简报。",
       inputSchema: {
         note: z.string().optional().describe("要记住的一句话。"),
         forget: z.string().optional().describe("要忘掉的记忆里的一个子串, 命中的整条删除。"),

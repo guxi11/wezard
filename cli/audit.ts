@@ -1,4 +1,4 @@
-// Slash-command entry: `wezard audit [.name|slot]`.
+// Slash-command entry: `corps audit [.name|slot]`.
 //   - With an argument: a wizard name (`.name` / `name`, same lookup as IM `/audit <.name>`:
 //     wizards.json → that identity's anchor target) audits that wizard's session; when no
 //     wizard has the name, it is read as a slot id and matches the newest-by-mtime mirror

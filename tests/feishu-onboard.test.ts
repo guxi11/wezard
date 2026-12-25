@@ -34,7 +34,7 @@ assert.equal(needsOnboarding(cfg, empty, "feishu:chat:oc_new"), true, "飞书新
 assert.equal(needsOnboarding(cfg, empty, "slack:chat:C9"), true, "Slack 新群要引导");
 assert.equal(needsOnboarding(cfg, empty, "feishu:user:ou_1"), false, "飞书单聊不引导");
 assert.equal(needsOnboarding(cfg, empty, "chat:wrNEW"), true, "企微新群照旧");
-const bound = ConfigSchema.parse({ ...cfg, chatPolicy: { "feishu:chat:oc_new": { steward: "wezard" } } });
+const bound = ConfigSchema.parse({ ...cfg, chatPolicy: { "feishu:chat:oc_new": { steward: "corps" } } });
 assert.equal(needsOnboarding(bound, empty, "feishu:chat:oc_new"), false, "已绑管家 (chatPolicy 键是飞书群 id) 不再引导");
 
 // ── ② 纯函数: 裸消息转投 host ──────────────────────────────────

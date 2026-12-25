@@ -16,6 +16,7 @@ import { blockRoom, expandIds, parseInjection } from "./inject-view.js";
 import { allMessages, inSpan, marksOf, SYSTEM, teammateOf, unwrapMates, type Directory, type Msg, type SessionSpan } from "./role-view.js";
 import type { MemberNote, RoomMsg } from "./room-view.js";
 import { whoKey, type MsgRow, type Who } from "./room.js";
+import { tierEmoji } from "./brand-ids.js";
 import { nameHead } from "./session-label.js";
 
 // ── 消息里的特殊内容 ──────────────────────────────────────────────────
@@ -258,7 +259,7 @@ export const wizardStream = (
       const named = dir.resolve(ln.author);
       const from = named ?? (led?.author.kind === "wizard" ? "uid:" + led.author.id : led?.author.kind === "human" ? "human:" + led.author.id : SYSTEM);
       const fromName = named ? dir.nameOf(from) : ln.author.replace(/^\./, "") || dir.nameOf(from);
-      const fromLabel = named ? dir.labelOf(from) : /^human:/.test(from) ? "👤" : SYSTEM === from ? "🧙" : "👤";
+      const fromLabel = named ? dir.labelOf(from) : /^human:/.test(from) ? "👤" : SYSTEM === from ? tierEmoji() : "👤";
       // 收件人 = 这一轮真正的主人 (turn.target), 不被身份折叠后的页 id 带偏。
       const to = m.turn.target ?? m.to;
       const room = led?.room ?? blockRoom(b, q.roomByHash);

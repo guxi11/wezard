@@ -1,11 +1,11 @@
 {
-  "name": "wezard-local",
+  "name": "corps-local",
   "version": "0.0.1",
-  "description": "Local marketplace shim — exposes wezard plugin from this repo.",
+  "description": "Local marketplace shim — exposes corps plugin from this repo.",
   "owner": { "name": "zyy" },
   "plugins": [
     {
-      "name": "wezard",
+      "name": "corps",
       "source": "./",
       "description": "Remote-control Claude Code from WeCom.",
       "category": "productivity"

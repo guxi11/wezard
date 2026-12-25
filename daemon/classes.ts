@@ -238,7 +238,7 @@ export const NO_MERGES: ClassMergeSpec = { merges: [], exclude: [] };
 /** 读合并清单。文件坏了 / 不存在 → 空表 (迁移退化成纯单组模式, 不炸 boot)。 */
 export const loadClassMerges = (filePath: string, fallbackPath?: string): ClassMergeSpec => {
   // 两个位置都认: stateDir/class-merges.json (规范) → wizards.json 同级的 class-merges.json
-  // (人手直接放在 ~/.wezard 下的那种写法)。都没有 = 没有合并。
+  // (人手直接放在 ~/.corps 下的那种写法)。都没有 = 没有合并。
   const read = (p: string): Partial<ClassMergeSpec> | null => {
     try { return JSON.parse(readFileSync(expandHome(p), "utf8")) as Partial<ClassMergeSpec> | null; } catch { return null; }
   };
@@ -397,7 +397,7 @@ export const planClasses = (
   }
   // ③ 自由名落进类名字空间 (等于类名, 或 <类名>-<数字>): 存量 worker 让位, 改成 <类名>-w<N>。
   //    人 2026-11-18 口径: 自动改、计入 renames 并写进报告, 不需要人先动手 (真机例子:
-  //    一个 worker 叫 wezard-2, wezard 合并后 cc-wecom-5 也要叫 wezard-2 → 重名 + 影子化)。
+  //    一个 worker 叫 corps-2, corps 合并后 cc-wecom-5 也要叫 corps-2 → 重名 + 影子化)。
   const classesAll = [...existingClasses, ...pending];
   const classNames = classesAll.map((c) => c.name);
   const targeted = new Set(renames.map((r) => r.target));

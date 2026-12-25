@@ -4,14 +4,16 @@ import assert from "node:assert/strict";
 import { createLegacyPaneReaper, isLegacyCtlArgs, legacyPaneIds, parsePanePids, type ProcRow } from "../daemon/legacy-panes.js";
 
 // ── isLegacyCtlArgs ────────────────────────────────────────
-const S = "/home/u/.wezard/state";
+const S = "/home/u/.corps/state";
 assert.equal(isLegacyCtlArgs(`node /x/claude --session-id a --mcp-config ${S}/session-mcp.json --model m`), true, "旧 stdio 产物");
 assert.equal(isLegacyCtlArgs(`node /x/claude --resume a --mcp-config ${S}/session-mcp-http.json`), true, "旧 http 产物 (行尾)");
 assert.equal(isLegacyCtlArgs(`codebuddy --mcp-config=${S}/session-mcp.json`), true, "--mcp-config=path 写法");
 assert.equal(isLegacyCtlArgs(`codex resume sid -c mcp_servers.wezard.command="node" -c mcp_servers.wezard.env.WEZARD_DAEMON_BASE="http://127.0.0.1:17890"`), true, "codex 旧 -c");
+assert.equal(isLegacyCtlArgs(`codex resume sid -c mcp_servers.agentteam.env.AGENTTEAM_DAEMON_BASE="http://127.0.0.1:17890"`), true, "codex 旧 -c (agentteam 代)");
 assert.equal(isLegacyCtlArgs(`node /x/claude --mcp-config ${S}/session-mcp-sock.json`), false, "新产物不算");
-assert.equal(isLegacyCtlArgs(`codex resume sid -c mcp_servers.wezard.env.WEZARD_DAEMON_SOCK="/s/d.sock"`), false, "codex 新 -c 不算");
-assert.equal(isLegacyCtlArgs("node /x/claude --resume a"), false, "argv 里没有任何 wezard MCP 痕迹 = 不是这次升级造成的, 不动");
+assert.equal(isLegacyCtlArgs(`codex resume sid -c mcp_servers.corps.env.CORPS_DAEMON_SOCK="/s/d.sock"`), false, "codex 新 -c 不算");
+assert.equal(isLegacyCtlArgs(`codex resume sid -c mcp_servers.wezard.env.WEZARD_DAEMON_SOCK="/s/d.sock"`), false, "codex 上一代 socket -c 不算");
+assert.equal(isLegacyCtlArgs("node /x/claude --resume a"), false, "argv 里没有任何 corps MCP 痕迹 = 不是这次升级造成的, 不动");
 assert.equal(isLegacyCtlArgs(`node /x/claude --mcp-config /home/u/mine/other-mcp.json`), false, "用户自己的 MCP 配置不算");
 assert.equal(isLegacyCtlArgs(`grep -r session-mcp.json ${S}`), false, "pane 里随手 grep 的子进程不是 CLI");
 assert.equal(isLegacyCtlArgs(`tail -f ${S}/session-mcp.json`), false);
@@ -76,12 +78,12 @@ slept.length = 0;
 st = await reaper.scan();
 assert.deepEqual(slept, ["t1", "t3"], "旧 pane 仍在列表里就仍会被回收 (真实环境 sleep 后 pane 已死)");
 
-// 没绑定的旧 pane 不碰: %1 在 tmux 里, 但 wezard 没有它的绑定
+// 没绑定的旧 pane 不碰: %1 在 tmux 里, 但 corps 没有它的绑定
 slept.length = 0;
 bindings.length = 0;
 st = await reaper.scan();
 assert.deepEqual(st, { legacy: 0, slept: 0, busy: 0, failed: 0 });
-assert.deepEqual(slept, [], "不是 wezard 绑定的 pane 一律不碰");
+assert.deepEqual(slept, [], "不是 corps 绑定的 pane 一律不碰");
 
 // sleep 失败: 记 failed, 同一个 pane 只 warn 一次, 下一拍照旧重试
 bindings.push({ target: "t1", pane: "%1" });

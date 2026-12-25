@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import pino from "pino";
 import { createHandoffs, type Pending } from "../daemon/handoff.js";
 
-// 回归: wezard-1 的 handoff 失败 ——
+// 回归: corps-1 的 handoff 失败 ——
 //  (1) pane 注册表报的原生 sid 会抖, self 交接等了几分钟后 sid 变了, /clear 前的校验永久放弃;
 //      现在: 还没提交 /clear、pane 进程身份未变 → 刷新 sid 继续; 进程变了 → 保持原 sid (校验照旧拒绝)。
 //  (2) other 交接的简报读取 `summary` 在 room 接线时被写成 `() => undefined`, 必然 "no summary text"。

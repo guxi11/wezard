@@ -11,7 +11,7 @@
 // 运行形态的路由按引导异常收尸, 见 guideRefusal), 绝不会 handoff / set_workspace 自己。
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { ChatPolicy, type Config } from "../shared/config.js";
 import { patchJsonc } from "../shared/config-writer.js";
 import { expandHome } from "../shared/paths.js";
@@ -20,7 +20,7 @@ import { parse } from "acorn";
 import { EXEC_SHELLS, execToolRefusal, shortToolOf } from "./exec-surface.js";
 import { instanceName, validClassName, type ClassRecord } from "./classes.js";
 import { appointedChannelSteward, appointedSteward, localManifestation, stewardsAt } from "./steward.js";
-import { foldName, identityOf, type WizardRecord, type WizardStore } from "./wizard.js";
+import { foldName, identityOf, pickName, type WizardRecord, type WizardStore } from "./wizard.js";
 import { channelOf, postsOfChannel } from "./channel-posts.js";
 import { DAEMON, applyOp, dutyAnswered, holderOf, leaveOps, msgIdOf, openDuties, sameWho, whoKey, type Duty, type MsgRow, type RoomOp, type RoomState, type Who } from "../shared/room.js";
 
@@ -342,7 +342,7 @@ export interface OnboardingBound {
   /** 有类时本 room 实例的名字 (类名-序号)。 */
   instance?: string;
   /** 本 room 的实例是这次绑定**新领号开的** (false / 缺省 = 本 room 本来就有这个身份的化身)。
-   *  完成确认据此说「新建」而不是「已有的」—— 人 2026-11-23 看到「已有的 .wezard-16」以为复用了别的 room。 */
+   *  完成确认据此说「新建」而不是「已有的」—— 人 2026-11-23 看到「已有的 .corps-16」以为复用了别的 room。 */
   instanceOpened?: boolean;
 }
 
@@ -386,7 +386,7 @@ export const applyOnboarding = (
   // + 它的第 1 个实例 (记录名 `类名-1`); 绑定写**类名** —— 人点类名就落本群这个实例。
   // want 是人类指定给管家的名字 (人 2026-11-23: 引导一句话里连名字一起定, 不要甩给后来的管家)。
   const classes = store.classes;
-  const name = want || store.nextName();
+  const name = want || autoClassName(store, verdict.workspace);
   if (classes) {
     classes.create({ id: seatBase, name, role: "steward", workspace: verdict.workspace });
     store.upsert(seatBase, { kind: "steward", workspace: verdict.workspace, identity: seatBase, ordinal: 1, name: instanceName(name, 1) });
@@ -394,6 +394,18 @@ export const applyOnboarding = (
   }
   store.upsert(seatBase, { kind: "steward", workspace: verdict.workspace });
   return done({ name: store.claim(seatBase, name), target: seatBase, workspace: verdict.workspace, fresh: true });
+};
+
+/** 引导没给名字时新管家类的名字: 目录名 (basename) 经 pickName 避开已占的名字 / 类名字空间; 不是合法类名
+ *  (空 / 过长 / 取到 `x-2` 这种形如实例的退避名 / 它的 `-1` 实例名已被占) 就退回自动中性名。
+ *  已有的自动名 (FrankBrown0 之类) 不改 —— 只管今后新建的。 */
+export const autoClassName = (store: WizardStore, workspace: string): string => {
+  const dirName = basename((workspace ?? "").replace(/[\\/]+$/, ""));
+  if (!dirName) return store.nextName();
+  const taken = store.all().map((w) => w.name).filter(Boolean);
+  const picked = pickName(dirName, taken, store.classes?.all().map((c) => c.name) ?? []);
+  const instanceTaken = taken.some((n) => foldName(n) === foldName(instanceName(picked, 1)));
+  return validClassName(picked) && !instanceTaken ? picked : store.nextName();
 };
 
 export interface OnboardPlan {
@@ -504,7 +516,7 @@ export const guideHandoffOps = (
     // daemon trigger: 不镜像、不唤醒, 只把已处理掉的账关掉 (host 槽位的若留着会自动落到新 host 管家头上)。
     const seq = cur.seq + 1;
     push([{ op: "msg", at: a.now, room: cur.id, id: msgIdOf(cur.id, seq), seq, author: DAEMON, ord: 0, speak: "daemon",
-      kind: "trigger", text: "[agentteam] 引导阶段已答掉 / 触发绑定的人话不再转给管家", re: dropped.map((d) => d.msg),
+      kind: "trigger", text: "[corps] 引导阶段已答掉 / 触发绑定的人话不再转给管家", re: dropped.map((d) => d.msg),
       closes: dropped.map((d) => d.key), wake: [], origin: "daemon", sys: "onboard-drop" }]);
   }
   push(leaveOps(cur, a.guide, a.guide, a.now, "引导完成, 管家接手"));
@@ -525,7 +537,7 @@ export const guideHandoffOps = (
 
 // ── 话术 ──────────────────────────────────────────────────────────────
 // 注入指令 (自包含: 它就是引导化身的宪章, reload / 重生换了一份也能接上) 与完成确认 (daemon
-// 系统行, 以 [agentteam] 起头 —— 镜像时不再补前缀)。指令里不写点号名字示例, 免得被
+// 系统行, 以 [corps] 起头 —— 镜像时不再补前缀)。指令里不写点号名字示例, 免得被
 // peerMentions 当成点名标注。
 
 /** 引导话术里列给人看的候选管家类 (类名 + 工作区 + 简述): 引导自己没有读工具, 候选只能随话术带进去。 */
@@ -560,8 +572,8 @@ const renderCandidates = (cs: readonly GuideCandidate[]): string =>
 export const GUIDE_TWO_WAYS = "回复一个已有管家的名字 (本群新开一个同类实例), 或给一个目录 (绝对路径, 可 ~ 开头; 还可以再给新管家起个名) 新建管家";
 
 export const renderGuideOpening = (candidates: readonly GuideCandidate[] = []): string =>
-  "你是这个新群的引导者 (agentteam 被拉进新群后的初始化流程)。你只有三件工具: chat_reply / chat_say (只在本群 room) 和 onboard_bind"
-  + " —— 代码执行外壳 (CodeBuddy 的 REPL) 里也只调这三件 (写 mcp.agentteam.chat_reply / mcp.agentteam.onboard_bind, 入参直接写对象字面量); Bash / Read / 别的工具一律被拒。\n"
+  "你是这个新群的引导者 (corps 被拉进新群后的初始化流程)。你只有三件工具: chat_reply / chat_say (只在本群 room) 和 onboard_bind"
+  + " —— 代码执行外壳 (CodeBuddy 的 REPL) 里也只调这三件 (写 mcp.corps.chat_reply / mcp.corps.onboard_bind, 入参直接写对象字面量); Bash / Read / 别的工具一律被拒。\n"
   + "这一轮要做的事只有一件 —— 定下本群管家的工作目录; 人顺带给的管家名 / 群名在同一次调用里一起办完, 不要留给后来的管家。\n"
   + "对人讲话时把两条路讲清: " + GUIDE_TWO_WAYS + "。\n"
   + renderCandidates(candidates)
@@ -584,9 +596,9 @@ export const renderGuideRetry = (reason: string, candidates: readonly GuideCandi
 
 export const renderOnboardingDone = (b: OnboardingBound): string =>
   b.fresh
-    ? "[agentteam] ✅ 引导完成: 本群管家 ." + b.name + " 已就位 (工作区 " + b.workspace + ")。之后直接在群里说话就是找它; 想改名 / 改职责对它说一声即可。"
+    ? "[corps] ✅ 引导完成: 本群管家 ." + b.name + " 已就位 (工作区 " + b.workspace + ")。之后直接在群里说话就是找它; 想改名 / 改职责对它说一声即可。"
     // 绑的是类: 说清本 room 用的是哪个实例, 以及它是不是这次新开的 —— 同一个类在别的 room 是别的实例,
     // 别让人以为「绑定的是别处那个」。「已有的」只用于本 room 本来就有这个身份的化身。
-    : "[agentteam] ✅ 引导完成: 本群管家 ." + (b.instance || b.name)
+    : "[corps] ✅ 引导完成: 本群管家 ." + (b.instance || b.name)
       + (b.classId ? " (." + b.name + " 类在本群" + (b.instanceOpened ? "新建的实例" : "已有的实例") + ")" : "")
       + " (工作区跟身份走: " + (b.workspace || "身份未记录工作区") + ")。之后直接在群里说话就是找它。";

@@ -6,7 +6,7 @@ import { readdirSync, mkdirSync, renameSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const state = join(process.env.WEZARD_HOME || join(homedir(), ".wezard"), "state");
+const state = join(process.env.CORPS_HOME || join(homedir(), ".corps"), "state");
 const src = join(state, "charters");
 const files = existsSync(src) ? readdirSync(src).filter((f) => f.endsWith(".md")) : [];
 const ts = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);

@@ -8,7 +8,7 @@ import { applyOp, DAEMON, emptyRoom, leaveOps, type JoinVia, type MsgRow, type R
 const w = (id: string): Who => ({ kind: "wizard", id });
 const [A, B, C, D, E, F] = ["a", "b", "c", "d", "e", "f"].map(w) as [Who, Who, Who, Who, Who, Who];
 const H1: Who = { kind: "human", id: "U1" };
-const NAMES: RenderNames = { nameOf: (x) => x.kind === "daemon" ? "wezard" : x.id === "U1" ? "张三" : "." + x.id, roomLabel: (r) => r };
+const NAMES: RenderNames = { nameOf: (x) => x.kind === "daemon" ? "corps" : x.id === "U1" ? "张三" : "." + x.id, roomLabel: (r) => r };
 
 const join = (room: string, at: number, who: Who, via: JoinVia, by: Who, ord = 1): RoomOp => ({ op: "join", at, room, who, ord, via, by });
 const fold = (id: string, ops: RoomOp[]) => ops.reduce(applyOp, emptyRoom(id));

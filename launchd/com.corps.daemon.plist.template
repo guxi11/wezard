@@ -5,7 +5,7 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.agentteam.daemon</string>
+    <string>com.corps.daemon</string>
 
     <key>ProgramArguments</key>
     <array>
