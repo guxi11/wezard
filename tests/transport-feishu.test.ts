@@ -439,6 +439,31 @@ const parse = (s: { content: string }): J => JSON.parse(s.content);
   ok("占位: 先发卡再 patch / 超长答复 / close 撤回");
 }
 {
+  // 占位气泡: open 首帧 + update 非终态刷新
+  const { fake, t, lines, sink } = mk();
+  await t.start(sink);
+  fake.handlers()!.message(asMessageEvent(messageEventFixture({})));
+  const h0 = lines[0]!.handle!;
+  const text = (m: { content: string }): string => parse(m).body.elements[0].content;
+  await t.placeholder!.open(h0);
+  assert.ok(text(fake.sent.at(-1)!).includes("处理中"), "没给 md = 「处理中」");
+  const h1 = (await t.placeholder!.open(h0, "[详情](https://x/d?t=1) **…**"))!;
+  assert.ok(text(fake.sent.at(-1)!).includes("[详情](https://x/d?t=1)"), "给了 md = 首帧是它 (链接头不丢)");
+  assert.ok(!text(fake.sent.at(-1)!).includes("处理中"));
+  const nPatch = fake.patches.length;
+  assert.equal(await t.placeholder!.update!(h1, "读文件 a.ts…"), true);
+  assert.equal(fake.patches.length, nPatch + 1, "update = 对占位消息 PATCH 一次");
+  assert.ok(text(fake.patches.at(-1)!).includes("读文件 a.ts…"));
+  assert.equal(await t.placeholder!.update!(h1, "跑测试…"), true, "可反复刷新");
+  assert.equal(await t.placeholder!.update!(h1, ""), true, "空串不打断 (卡片不收空 markdown)");
+  assert.equal(await t.placeholder!.update!(h0, "x"), false, "没开过占位的句柄 = false, 不 PATCH");
+  assert.equal(fake.patches.length, nPatch + 3);
+  assert.equal(await t.placeholder!.cover(h1, "终稿"), true, "update 之后照常 cover 收口");
+  fake.expirePatches();
+  assert.equal(await t.placeholder!.update!(h1, "x"), false, "接口拒绝 (超 14 天) = false, 不抛");
+  ok("占位: open 首帧 / update 非终态刷新 / 无占位 · 被拒 = false");
+}
+{
   // 启动失败 / 下载 / 历史 / 名字
   const bad = mk();
   bad.fake.failBotInfo(false);
