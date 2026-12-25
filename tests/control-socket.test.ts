@@ -26,10 +26,10 @@ const rejects = async (p: Promise<unknown>, re: RegExp, msg: string): Promise<vo
   assert.equal(daemonSocketPath(cfg), join(root, "st", "run", "daemon.sock"), "缺省 = <stateDir>/run/daemon.sock");
   const custom = ConfigSchema.parse({ bot: { botId: "t", secret: "t" }, daemon: { socket: join(root, "x.sock") } });
   assert.equal(daemonSocketPath(custom), join(root, "x.sock"));
-  assert.equal(socketFromEnv({ WEZARD_DAEMON_SOCK: "/a/b.sock" }), "/a/b.sock", "env 优先");
-  assert.equal(socketFromEnv({ WEZARD_STATE_DIR: "/s" }), "/s/run/daemon.sock", "其次 WEZARD_STATE_DIR");
+  assert.equal(socketFromEnv({ CORPS_DAEMON_SOCK: "/a/b.sock" }), "/a/b.sock", "env 优先");
+  assert.equal(socketFromEnv({ CORPS_STATE_DIR: "/s" }), "/s/run/daemon.sock", "其次 CORPS_STATE_DIR");
   assert.equal(clientSocketPath(cfg, {}), join(root, "st", "run", "daemon.sock"), "能读配置就按配置");
-  assert.equal(clientSocketPath(cfg, { WEZARD_DAEMON_SOCK: "/e.sock" }), "/e.sock", "env 压过配置");
+  assert.equal(clientSocketPath(cfg, { CORPS_DAEMON_SOCK: "/e.sock" }), "/e.sock", "env 压过配置");
   // 旧配置里的 http 读成 relay, 不报错
   const legacy = ConfigSchema.parse({ bot: { botId: "t", secret: "t" }, daemon: { mcpTransport: "http" } });
   assert.equal(legacy.daemon.mcpTransport, "relay");
@@ -92,7 +92,7 @@ const rejects = async (p: Promise<unknown>, re: RegExp, msg: string): Promise<vo
   await new Promise<void>((r) => holder.listen(sock, r));
   const ino = lstatSync(sock).ino;
   assert.equal(await probeSocket(sock), "live");
-  await rejects(bindControlSocket(createNetServer(), sock), /another agentteam daemon is listening/, "活 socket 拒绝启动");
+  await rejects(bindControlSocket(createNetServer(), sock), /another corps daemon is listening/, "活 socket 拒绝启动");
   assert.equal(lstatSync(sock).ino, ino, "文件原样保留");
   await new Promise<void>((resolve, reject) => {
     const c = connect(sock); c.once("connect", () => { c.destroy(); resolve(); }); c.once("error", reject);
@@ -147,7 +147,7 @@ const mkCfg = (name: string, port: number, extra: Record<string, unknown> = {}) 
   http.register("GET /detail", (_req, res) => { res.end("detail-ok"); });
   http.register("POST /approve", (_req, res) => { res.end("approved"); });
   await http.ready;
-  assert.equal(process.env.WEZARD_DAEMON_SOCK, cfg.daemon.socket, "daemon 启动即设 WEZARD_DAEMON_SOCK");
+  assert.equal(process.env.CORPS_DAEMON_SOCK, cfg.daemon.socket, "daemon 启动即设 CORPS_DAEMON_SOCK");
   await new Promise((r) => setTimeout(r, 100));
 
   // socket 上: 全部路由
@@ -231,7 +231,7 @@ const mkCfg = (name: string, port: number, extra: Record<string, unknown> = {}) 
   await a.ready;
   const ino = lstatSync(a.socketPath).ino;
   const b = startHttp({ cfg: mkCfg("dup", 0), ws, log: mkLog(), sourcePath: "/x" });
-  await assert.rejects(b.ready, /another agentteam daemon is listening/);
+  await assert.rejects(b.ready, /another corps daemon is listening/);
   assert.equal(lstatSync(a.socketPath).ino, ino, "第一个的 socket 没被动");
   assert.equal((await daemonRequest("GET", "/healthz", { socketPath: a.socketPath })).status, 200);
   await b.close(); // 绑定失败的实例 close 不能删别人的 socket

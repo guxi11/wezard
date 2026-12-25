@@ -28,28 +28,28 @@ for (const face of TOOL_FACES) {
   const other = TOOL_FACES.find((f) => f.name !== face.name);
   const otherTool = other ? [...other.tools].find((t) => !face.tools.has(t)) : undefined;
 
-  // ① 外层白名单: 裸名与 mcp__wezard__ 前缀都放行。
+  // ① 外层白名单: 裸名与 mcp__corps__ 前缀都放行。
   for (const t of tools) {
     assert.equal(faceRefusal(rec, t), "", face.name + " 外层放行 " + t);
-    assert.equal(faceRefusal(rec, "mcp__wezard__" + t), "", face.name + " 外层放行 mcp__wezard__" + t);
+    assert.equal(faceRefusal(rec, "mcp__corps__" + t), "", face.name + " 外层放行 mcp__corps__" + t);
   }
 
   // ② REPL 里调本 face 的白名单 → 放行 (含解构别名)。
   for (const t of tools) {
-    assert.equal(faceRefusal(rec, "REPL", { code: "const r = await mcp.wezard." + t + "({}); return r;" }), "", face.name + " REPL 放行 " + t);
+    assert.equal(faceRefusal(rec, "REPL", { code: "const r = await mcp.corps." + t + "({}); return r;" }), "", face.name + " REPL 放行 " + t);
   }
-  assert.equal(faceRefusal(rec, "REPL", { code: "const { " + tools[0] + " } = mcp.wezard; await " + tools[0] + "({});" }), "", face.name + " REPL 解构别名放行");
+  assert.equal(faceRefusal(rec, "REPL", { code: "const { " + tools[0] + " } = mcp.corps; await " + tools[0] + "({});" }), "", face.name + " REPL 解构别名放行");
 
   // ③ REPL 里调别的 face 的工具 → 拒。
   if (otherTool) {
-    assert.ok(faceRefusal(rec, "REPL", { code: "await mcp.wezard." + otherTool + "({});" }).length > 0, face.name + " REPL 拒别的 face 工具 " + otherTool);
+    assert.ok(faceRefusal(rec, "REPL", { code: "await mcp.corps." + otherTool + "({});" }).length > 0, face.name + " REPL 拒别的 face 工具 " + otherTool);
   }
 
   // ④ 认不出的调用 / new / import / 解析失败 / 无 toolInput → 拒 (fail-closed)。
   assert.ok(faceRefusal(rec, "REPL", { code: "await doSomething();" }).length > 0, face.name + " 认不出的调用拒");
   assert.ok(faceRefusal(rec, "REPL", { code: "await new Foo();" }).length > 0, face.name + " new 拒");
   assert.ok(faceRefusal(rec, "REPL", { code: "await import('fs');" }).length > 0, face.name + " import 拒");
-  assert.ok(faceRefusal(rec, "REPL", { code: "await mcp.wezard." + tools[0] + "({" }).length > 0, face.name + " 解析失败拒");
+  assert.ok(faceRefusal(rec, "REPL", { code: "await mcp.corps." + tools[0] + "({" }).length > 0, face.name + " 解析失败拒");
   assert.ok(faceRefusal(rec, "REPL").length > 0, face.name + " 无 toolInput 的 REPL 拒");
   assert.ok(faceRefusal(rec, "REPL", {}).length > 0, face.name + " 没有 code 的 REPL 拒");
 

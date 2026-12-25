@@ -345,9 +345,9 @@ ok("点击: 按钮 / 菜单 / 多选提交 / 哨兵互斥 / 选项变动 / 话�
   assert.deepEqual(JSON.parse(JSON.stringify(fl.files)), fl.files);
   assert.equal(humanLineOf(msgEvent({ subtype: "file_share", files: [file] }), ctx)!.files.length, 1, "旧 file_share 子类型照收");
   // botName: 非结构化 @名字
-  const named = humanLineOf(msgEvent({ text: "@agentteam 在吗" }), { botUserId: BOT, botName: "agentteam" })!;
+  const named = humanLineOf(msgEvent({ text: "@corps 在吗" }), { botUserId: BOT, botName: "corps" })!;
   assert.deepEqual([named.mentionsBot, named.text], [true, "在吗"]);
-  assert.equal(humanLineOf(msgEvent({ text: "email me@agentteam.io" }), { botUserId: BOT, botName: "agentteam" })!.mentionsBot, false, "邮箱里的 @ 不算");
+  assert.equal(humanLineOf(msgEvent({ text: "email me@corps.io" }), { botUserId: BOT, botName: "corps" })!.mentionsBot, false, "邮箱里的 @ 不算");
   assert.equal(dedupKey(msgEvent()), "C0123ABCD:1355517523.000005");
   assert.equal(dedupKey({ text: "x" }), undefined);
   assert.equal(isSlackFileUrl("https://files.slack.com/a"), true);

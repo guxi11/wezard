@@ -12,6 +12,7 @@ import { resolveCliBackend, type CliBackendName } from "./cli-backends.js";
 import { EFFORTS } from "./effort.js";
 import { knob } from "./config-meta.js";
 import { envOf, homeRef } from "./home.js";
+import { MCP_ALLOW_RULES } from "./brand-ids.js";
 
 // 守护进程每次用时都现读 `cfg.x` 的项 —— 逐个核实过, 没核实的一律留默认 reload。
 const hot = <T extends z.ZodTypeAny>(s: T): T => knob(s, { apply: "hot" });
@@ -38,7 +39,7 @@ const Daemon = z.object({
   mcpTransport: knob(
     z.preprocess(
       (v) => (v === "http" ? "relay" : v),
-      z.enum(["relay", "stdio"]).default("relay").describe("agent CLI 接 agentteam MCP 的方式: relay=每 pane 一个只用 node 内建模块的小进程, 把 stdio 转发到 daemon 的 unix socket (默认), stdio=每 pane 一个全量 mcp/server.js (排障用); 旧值 http 已废弃, 自动当 relay"),
+      z.enum(["relay", "stdio"]).default("relay").describe("agent CLI 接 corps MCP 的方式: relay=每 pane 一个只用 node 内建模块的小进程, 把 stdio 转发到 daemon 的 unix socket (默认), stdio=每 pane 一个全量 mcp/server.js (排障用); 旧值 http 已废弃, 自动当 relay"),
     ),
     { gate: "card" },
   ),
@@ -54,7 +55,7 @@ const Daemon = z.object({
   detailLinks: knob(z.array(z.string()).default([]).describe("详情 / rolepage 链接的根 URL 列表, 气泡尾部按序同时展示 (第一条主链接); 空 = 只用 detailPublicBase 一条"), { gate: "card", apply: "hot" }),
   // 每次 record*() 后 fire-and-forget POST 到 <base>/d 存到远端 store, 链接根也换成 <base>。
   // 用这条路径解决 daemon (公司内网) 和 chat 用户 (移动网络) 不同网段的场景。
-  detailRemoteBase: knob(z.string().default("").describe("远端 detail svr (agentteam svr) 地址; 空 = 不转发, 详情走本机"), { gate: "card" }),
+  detailRemoteBase: knob(z.string().default("").describe("远端 detail svr (corps svr) 地址; 空 = 不转发, 详情走本机"), { gate: "card" }),
   detailRemoteToken: knob(z.string().default("").describe("远端 detail svr 的口令"), { gate: "hidden" }),
   detailLinksInMirror: hot(z.boolean().default(true).describe("镜像消息里把每个 tool_use 行包成指向详情页的链接")),
 });
@@ -189,14 +190,14 @@ const Wrc = z.object({
   mirror: Mirror.default({}).describe("会话镜像: 推送、分页、详情页、pane 上限"),
   // Auto-spawn fires when an authorized inbound finds no mirror attached for that
   // chat — allowFrom IS the authorization.
-  tmuxPrefix: z.string().default("wezard").describe("自动起的 tmux 会话名前缀 (`<prefix>-<short>`)"),
+  tmuxPrefix: z.string().default("corps").describe("自动起的 tmux 会话名前缀 (`<prefix>-<short>`)"),
   // 空白备用池 (daemon/spawn-tmux.ts): 一个会话的输入 (cwd / 后端 / model / effort) 在启
   // 动前就定了, 所以可以提前按这四个值冷启动好空白 CLI 白养着, 新会话直接领 —— 省掉冷启
   // 动的 2.4–2.9s。一条备用常驻 0.3GB 起步 (CLI 本体), 本机实测 ~1.3GB —— MCP 子进程
   // 占大头 (npx shim + 每个 server 一份), 所以默认上限压得低: 这是内存预算, 不是能力上限。
   sparePool: knob(z
     .object({
-      enabled: z.boolean().default(true).describe("养空白备用 CLI, 同键的新会话直接领用 (另可用 WEZARD_SPARE_POOL=0 关掉)"),
+      enabled: z.boolean().default(true).describe("养空白备用 CLI, 同键的新会话直接领用 (另可用 CORPS_SPARE_POOL=0 关掉)"),
       perKey: z.number().int().positive().default(2).describe("同一个 (cwd, 后端, model, effort) 最多养几条备用"),
       maxTotal: z.number().int().nonnegative().default(2).describe("全机备用总上限; 超出按最久未用跨键淘汰。默认 2: 每个备用连 MCP 子进程实测常驻 ~1.27GB, 本机无 swap, 4 个就是 ~5GB"),
       ttlMin: z.number().int().positive().default(60).describe("一条备用最多养多少分钟, 到点收掉且不补"),
@@ -224,7 +225,7 @@ const Wrc = z.object({
     .describe("pane 启动失败 / 崩退循环的熔断: 限 respawn 频率与 pane 总数, 保护本机 pty"), { gate: "card", apply: "hot" }),
   // 机器人显示名由建机器人的人自己取, 我们无法从消息里读到。群里 @ 它 / 引用它的
   // 气泡时, WeCom 会把 `@<显示名>` 塞进正文; 配上真名才能把它从 prompt 里剥干净。
-  botNames: z.array(z.string()).default([]).describe("机器人在企微里的显示名 (可多个业务别名), 用于剥掉 @; 内置 agentteam (旧名 wezard) 恒生效"),
+  botNames: z.array(z.string()).default([]).describe("机器人在企微里的显示名 (可多个业务别名), 用于剥掉 @; 内置 corps (旧名 agentteam / wezard) 恒生效"),
   channel: Channel.default({}).describe("频道: 频道 / 帖子 room 的传输与感知 (monitor = 为需要感知的 room 建 perceptron, 没点名的人话由它判该谁回应; history = 本地缓存)"),
   // v3 §7 学徒: 每 bot 实例唯一、代表人、连续唯一会话 (不是每群一个化身)。
   apprentice: z.object({
@@ -302,12 +303,12 @@ const Approval = z.object({
   // 布尔并入 mode, 迁移见 migrateApprovalMode —— 未显式写 mode 时 skip/skipAll=true
   // 或 enabled=false 映射为 "skip_all", 其余落默认; 老 key 留在盘上不报错也不写回)。
   // 注意与顶层 approval.enabled (总开关) 的区别: enabled=false 是整个审批子系统下线,
-  // hook 一律回 ask 交回本地 CLI 的权限流; skip_all 是 wezard 主动放行 (allow)。
+  // hook 一律回 ask 交回本地 CLI 的权限流; skip_all 是 corps 主动放行 (allow)。
   mode: z.enum(["all", "danger", "skip_all"]).default("danger").describe("审批粒度: danger (默认) = 只有危险名单命中才发卡, 其余自动放行 (按 windowMinutes 窗口记账); all = 每个命中 matcher 的调用都发卡; skip_all = 一律放行不发权限卡 (denyRules 仍拒, AskUserQuestion/ExitPlanMode 交互卡与原生权限代按照常)"),
   matcher: z.string().default(".*").describe("哪些工具名进入审批 (正则)"),
   approvers: z.array(z.string()).default([]).describe("可以点审批 / 提问 / 计划 / 确认卡的人; 空 = 不限 (点击人不在名单里: 点击不生效、卡不变、回一句拒绝)。值带传输前缀: 企微 `user:<userid>` (裸 userid / `wecom:` 视同), 飞书 `feishu:<open_id>`, Slack `slack:<U…>`; `chat:` 之类群目的地不是人, 名单里一个「人」都没有也算不限。名单第一项同时是没有镜像会话时的卡片去处; 注意: 它既是发卡目的地也是点击名单, 旧配置里只当目的地写的值升级后会拦掉别的人"),
   // 必须严格大于 longPollSec, 否则 daemon 还在等点击时 hook 已经返回 ask。
-  hookTimeoutSec: knob(z.number().int().positive().default(43210).describe("hook curl 的超时 (s), 须大于 longPollSec; 由 `agentteam sync` 写进 hook 环境"), { apply: "reload" }),
+  hookTimeoutSec: knob(z.number().int().positive().default(43210).describe("hook curl 的超时 (s), 须大于 longPollSec; 由 `corps sync` 写进 hook 环境"), { apply: "reload" }),
   longPollSec: z.number().int().positive().default(43200).describe("审批卡等待点击的上限 (s)"),
   sessionCacheMinutes: z.number().int().nonnegative().default(30).describe("同一会话重复调用沿用上次决定的分钟数"),
   windowMinutes: z.number().int().nonnegative().default(600).describe("点「⏱ 窗口」后该会话自动放行的分钟数"),
@@ -329,12 +330,12 @@ const Approval = z.object({
   // 再挖细粒度豁免 (对 Bash 可按命令前缀区分, matcher 只认工具名做不到)。
   // 默认放行 ToolSearch: 它只是 deferred 工具的 schema 查询 (本身无执行能力,
   // 真正的执行走 DeferExecuteTool, hook 侧会下钻成内层工具再按内层工具判定),
-  // 每次查 schema 都发卡是纯噪声。默认还放行 mcp__agentteam / 旧名 mcp__wezard (自家 MCP server
+  // 每次查 schema 都发卡是纯噪声。默认还放行 mcp__corps / 旧名 mcp__agentteam / mcp__wezard (自家 MCP server
   // 的全部工具 —— 协同指令没有执行面); 即使本默认被下面的整份覆盖丢掉,
-  // shared/allow-rules.ts 的判定层对自家 server 仍内置短路 (mcp__agentteam__* / mcp__wezard__* /
-  // mcp_agentteam.* / mcp_wezard.*, 含 REPL 内层), deny/ask/危险名单照常压过它。
+  // shared/allow-rules.ts 的判定层对自家 server 仍内置短路 (mcp__<server>__* / mcp_<server>.*,
+  // server = corps / agentteam / wezard, 含 REPL 内层), deny/ask/危险名单照常压过它。
   // config 里显式写了 allowRules 的整份覆盖, 不合并。
-  allowRules: z.array(z.string()).default(["ToolSearch", "mcp__agentteam", "mcp__wezard"]).describe("Claude Code 风格的放行规则, 如 \"Bash(git log *)\""),
+  allowRules: z.array(z.string()).default(["ToolSearch", ...MCP_ALLOW_RULES]).describe("Claude Code 风格的放行规则, 如 \"Bash(git log *)\""),
   // Bash 复合命令任一段命中即拒。优先级最高: deny > ask > allow。
   denyRules: z.array(z.string()).default([]).describe("同语法的拒绝规则: 命中直接 deny"),
   // 用于给危险前缀 (如 "Bash(rm *)", "Bash(git push *)") 兜底 — 即使 ⏱ 窗口开着
@@ -363,7 +364,7 @@ const SyncTarget = z.object({
   scope: z.enum(["user", "project", "local"]).default("user").describe("settings 的作用域"),
 });
 const Sync = z.object({
-  targets: z.array(SyncTarget).default([]).describe("`agentteam sync` 要写入的 settings.json 列表"),
+  targets: z.array(SyncTarget).default([]).describe("`corps sync` 要写入的 settings.json 列表"),
 });
 
 // 放在 top-level 而不是塞进 daemon: svr 是独立进程, 与 daemon 生命周期解耦。CLI 参数
@@ -373,8 +374,8 @@ const Svr = z.object({
   port: knob(z.number().int().min(1).max(65535).default(17891).describe("svr 监听端口"), { gate: "card" }),
   portSpan: knob(z.number().int().min(0).max(1000).default(20).describe("svr 端口被占时从 port 起逐个 +1 再试的次数 (0 = 只试 port); 实际口写进 <svr.stateDir>/run/ports.json; 全被占以退出码 78 退出 (单元不再重拉)"), { gate: "card" }),
   stateDir: z.string().default(() => homeRef("svr")).describe("svr 状态目录"),
-  roomsDir: knob(z.string().default("").describe("svr 只读的 room 账本目录 (同机部署); 空 = 同一份配置的 daemon.stateDir 下的 rooms; 环境变量 WEZARD_ROOMS_DIR / --rooms 优先"), { gate: "card" }),
-  statsDir: knob(z.string().default("").describe("svr 只读的统计目录 (同机部署); 空 = 同一份配置的 daemon.stateDir 下的 stats; 环境变量 WEZARD_STATS_DIR / --stats 优先"), { gate: "card" }),
+  roomsDir: knob(z.string().default("").describe("svr 只读的 room 账本目录 (同机部署); 空 = 同一份配置的 daemon.stateDir 下的 rooms; 环境变量 CORPS_ROOMS_DIR / --rooms 优先"), { gate: "card" }),
+  statsDir: knob(z.string().default("").describe("svr 只读的统计目录 (同机部署); 空 = 同一份配置的 daemon.stateDir 下的 stats; 环境变量 CORPS_STATS_DIR / --stats 优先"), { gate: "card" }),
   tokenFile: knob(z.string().default(() => homeRef("svr-token")).describe("svr 口令文件"), { gate: "hidden" }),
   token: knob(z.string().default("").describe("svr 口令"), { gate: "hidden" }),
   logLevel: z.enum(LOG_LEVELS).default("info").describe("svr 日志级别"),
@@ -482,7 +483,7 @@ const Models = z.object({
 });
 
 // 外部 agent (CoC) 接入 (docs/evolve/external-gateway.md): 每个调用方一个名字 + 一个接待 wizard。
-// 口令不在这里 (在 <wezard home>/external/<名字>.token, 0600), 配置只决定谁能进、进多少; 登记免审批 (首连凭 daemon 口令自动登记, 见 external-gateway.md 第 4 步)。
+// 口令不在这里 (在 <corps home>/external/<名字>.token, 0600), 配置只决定谁能进、进多少; 登记免审批 (首连凭 daemon 口令自动登记, 见 external-gateway.md 第 4 步)。
 const ExternalPrincipal = z.object({
   name: z.string().regex(/^[\w.-]+$/, "只许字母数字 _ - .").describe("调用方名字 (账本里的作者 = ext:<名字>, 也是口令文件名)"),
   reception: z.string().min(1).describe("接待 wizard 的实例名: 外部请求只在这一个 wizard 名下开 duty, 它再自己 delegate"),
@@ -521,7 +522,7 @@ export const ConfigSchema = z.object({
   bot: knob(Bot.describe("企微机器人凭据"), { gate: "hidden" }),
   defaultChat: knob(z.string().default("").describe("出站默认聊天 (没有更具体去向时推往这里)"), { gate: "card", apply: "hot" }),
   chats: hot(Chats.default({}).describe("聊天名 (已冻结, 2026-11-16 起不再写入): 名字 → base principal, 仅作存量显示标签; 新聊天一律用 principal 标识, 聊天命名路径 (/name / name_chat / 自动补名) 已下线")),
-  chatPolicy: hot(z.record(z.string(), ChatPolicy).default({ wezard: { stewardBudget: 4 } }).describe("群聊级策略: base principal (`chat:wr…` / `user:…`) → 管家绑定与手闸预算 (room 模型后只剩这两项); config_set 写聊天名会换成它的 principal 落盘")),
+  chatPolicy: hot(z.record(z.string(), ChatPolicy).default({ corps: { stewardBudget: 4 } }).describe("群聊级策略: base principal (`chat:wr…` / `user:…`) → 管家绑定与手闸预算 (room 模型后只剩这两项); config_set 写聊天名会换成它的 principal 落盘")),
   rooms: hot(z.object({
     watchdog: z.object({
       intervalSec: z.number().int().min(10).default(60).describe("room 看门狗的扫描间隔 (秒); 正常轮终走 turn_end 事件, 看门狗只兜漏事件与 pane 消失"),
@@ -534,10 +535,10 @@ export const ConfigSchema = z.object({
       maxReminds: z.number().int().min(0).default(2).describe("连续催了这么多次仍只换来 progress 后, 不再唤醒处理人, 改在 room 记一次「球可能不在 .X 手里」(非绑定 room 同样转 home 群); 0 = 不设上限"),
       humanMaxReminds: z.number().int().min(0).default(3).describe("人名下的 duty (wizard 的 need / 点名人的 ask) 最多提醒几次: 首次过 groupMin 落一行, 之后按 backoff 翻倍间隔再落, 每行标「第 k 次」, 人 / 提问者说一句新话即重新计数; 只落 system 行、不唤醒谁; 0 = 不设上限"),
       humanCloseMin: z.number().int().min(0).default(1440).describe("人名下的 duty 到 humanMaxReminds 之后, 再过这么多分钟仍无任何新活动就自动收账 (daemon 写 canceled, 唤醒提问的 wizard 让它改派 / 重问 / 自己做完), 并在原 room 记一行; 这是「问了一个不理的人」那条永远开着的账的出口; 0 = 不自动收"),
-      zombieMin: z.number().int().min(0).default(1440).describe("wizard 名下 duty 空闲超过这么多分钟仍没有任何活动: 除普通 group 外再落一行「疑似僵尸账」(sys overdue-zombie@<uid>, 不唤醒, 按同间隔重复, 不再永久静默), 提示用 room_duty_cancel / wezard rooms gc 收掉; 0 = 关"),
+      zombieMin: z.number().int().min(0).default(1440).describe("wizard 名下 duty 空闲超过这么多分钟仍没有任何活动: 除普通 group 外再落一行「疑似僵尸账」(sys overdue-zombie@<uid>, 不唤醒, 按同间隔重复, 不再永久静默), 提示用 room_duty_cancel / corps rooms gc 收掉; 0 = 关"),
     }).default({}).describe("duty 逾期两级提醒 + 僵尸账升级 + 人名下到顶自动收账 (每次看门狗间隔现读)"),
     staleGc: z.object({
-      minIdleMin: z.number().int().min(0).default(1440).describe("陈旧 duty 批量清理 (agentteam rooms gc / POST /rooms/stale-gc) 的空闲阈值: 距最后一次活动超过这么多分钟的账才算候选; 0 = 关整条通路"),
+      minIdleMin: z.number().int().min(0).default(1440).describe("陈旧 duty 批量清理 (corps rooms gc / POST /rooms/stale-gc) 的空闲阈值: 距最后一次活动超过这么多分钟的账才算候选; 0 = 关整条通路"),
       humanWaitMin: z.number().int().min(0).default(1440).describe("陈旧清理对「人问的账」的下限: 提问者是人时至少要空闲这么多分钟 (与 minIdleMin 取大)"),
       autoRunMin: z.number().int().min(0).default(60).describe("定时兜底清理间隔 (分钟): 每隔这么久自动跑一轮 stale-gc (dryRun:false, 跳过正忙的 holder, 与显式 CLI 同一套判据), 长期无人动的账自动收掉; 0 = 关 (只由显式 CLI / HTTP 触发)"),
     }).default({}).describe("陈旧 duty 批量清理的判据 (显式 CLI / HTTP 触发; autoRunMin > 0 时按看门狗节拍自动兜底; 血缘有未关子件 / 活跃 plan / 人在等 (need) 的一律不收)"),
@@ -559,7 +560,7 @@ export const ConfigSchema = z.object({
       perScan: z.number().int().min(1).max(200).default(20).describe("每拍 (看门狗节拍) 最多处理几个 room"),
     }).default({}).describe("room 成员自动清退 (每拍现读)"),
     zombiePanes: z.object({
-      idleMin: z.number().int().min(0).default(360).describe("僵尸 pane 回收 (daemon/zombie-panes.ts): 主 tmux session 里带 @agentteam_managed (或旧 @wezard_managed)、前台是 shell 且没有任何子进程、窗口独占、没人 attach、没有任何绑定认领 (pane id / shell pid / CLI pid)、窗口已空闲这么多分钟的裸 bash 壳 (earlyoom 杀掉 claude 后的遗留), 连续两拍都满足才 kill-pane; 回收前先追加 <stateDir>/reclaimed-panes.jsonl。0 = 关"),
+      idleMin: z.number().int().min(0).default(360).describe("僵尸 pane 回收 (daemon/zombie-panes.ts): 主 tmux session 里带 @corps_managed (或旧代 @agentteam_managed / @wezard_managed)、前台是 shell 且没有任何子进程、窗口独占、没人 attach、没有任何绑定认领 (pane id / shell pid / CLI pid)、窗口已空闲这么多分钟的裸 bash 壳 (earlyoom 杀掉 claude 后的遗留), 连续两拍都满足才 kill-pane; 回收前先追加 <stateDir>/reclaimed-panes.jsonl。0 = 关"),
       perScan: z.number().int().min(1).max(100).default(10).describe("每拍 (看门狗节拍) 最多回收几块"),
     }).default({}).describe("僵尸 pane 回收 (每拍现读)"),
   }).default({}).describe("room 账本相关 (磁盘护栏 / 看门狗 / 归档 / 僵尸 pane)")),
@@ -567,11 +568,11 @@ export const ConfigSchema = z.object({
   wrc: Wrc.default({}).describe("远程驱动: 授权名单、CLI 后端、工作区、镜像"),
   approval: knob(Approval.default({}).describe("工具调用审批: 粒度、规则、危险名单、窗口"), { gate: "card", apply: "hot" }),
   models: hot(Models.default({}).describe("按任务难度分档的模型 / effort, 以及管家档位")),
-  sync: knob(Sync.default({ targets: [] }).describe("把 MCP / hook 注册写进各 CLI 的 settings.json; 改完跑 `agentteam sync` 才生效"), { gate: "card" }),
+  sync: knob(Sync.default({ targets: [] }).describe("把 MCP / hook 注册写进各 CLI 的 settings.json; 改完跑 `corps sync` 才生效"), { gate: "card" }),
   weixin: Weixin.default({}).describe("微信 ClawBot 通道: 扫码绑定、收发节流"),
   transports: knob(Transports.default({}).describe("新增 IM 传输 (飞书 / Slack) 的凭据与开关; 企微 / 微信仍用 bot / weixin"), { gate: "hidden" }),
-  external: knob(External.default({}).describe("外部 agent 接入 (CoC): 总开关 + 调用方与接待 wizard; 口令在 <agentteam home>/external/"), { gate: "card", apply: "hot" }),
-  svr: Svr.default({}).describe("独立详情中转服务 (agentteam svr); svr 自己启动时读, 改完重启 svr 才生效"),
+  external: knob(External.default({}).describe("外部 agent 接入 (CoC): 总开关 + 调用方与接待 wizard; 口令在 <corps home>/external/"), { gate: "card", apply: "hot" }),
+  svr: Svr.default({}).describe("独立详情中转服务 (corps svr); svr 自己启动时读, 改完重启 svr 才生效"),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -608,10 +609,10 @@ const deepMerge = <T extends Record<string, unknown>>(a: T, b: Partial<T>): T =>
   return out as T;
 };
 
-/** Resolve config path: explicit > $AGENTTEAM_CONFIG / $WEZARD_CONFIG > defaults. */
+/** Resolve config path: explicit > $CORPS_CONFIG (旧代 $AGENTTEAM_CONFIG / $WEZARD_CONFIG 仍读) > defaults. */
 const resolveConfigPath = (explicit?: string): string | undefined => {
   if (explicit) return explicit;
-  const fromEnv = envOf("WEZARD_CONFIG");
+  const fromEnv = envOf("CORPS_CONFIG");
   if (fromEnv) return fromEnv;
   for (const p of defaultConfigPaths()) {
     if (existsSync(expandHome(p))) return p;
@@ -648,12 +649,12 @@ export const loadConfig = (explicitPath?: string): LoadResult => {
   const sourcePath = resolveConfigPath(explicitPath);
   if (!sourcePath) {
     throw new Error(
-      `agentteam config not found. Create ${homeRef("config.jsonc")} (see config.example.jsonc) or set $AGENTTEAM_CONFIG.`,
+      `corps config not found. Create ${homeRef("config.jsonc")} (see config.example.jsonc) or set $CORPS_CONFIG.`,
     );
   }
   const base = (readJsoncIfExists(sourcePath) ?? {}) as Record<string, unknown>;
   const parsed = parseWithSecrets(base);
-  if (!parsed.success) throw new Error(`agentteam config invalid (${sourcePath}):\n${configIssues(parsed.error)}`);
+  if (!parsed.success) throw new Error(`corps config invalid (${sourcePath}):\n${configIssues(parsed.error)}`);
   return { config: parsed.data, sourcePath: expandHome(sourcePath) };
 };
 
@@ -671,7 +672,7 @@ const parseWithSecrets = (base: Record<string, unknown>) => {
   const mig = migrateApprovalMode(merged);
   if (mig.mode) {
     merged = { ...merged, approval: { ...(merged.approval as object), mode: mig.mode } };
-    if (mig.note) console.warn(`[agentteam] ${mig.note}`);
+    if (mig.note) console.warn(`[corps] ${mig.note}`);
   }
   return ConfigSchema.safeParse(merged);
 };

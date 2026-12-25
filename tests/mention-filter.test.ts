@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { addressedElsewhere, addressesOthers, leadsWithName, looksLikeResource, mentionedOthers, mentionsSelf } from "../shared/mention-filter.js";
 
-const BOT = ["wezard", "weSingapore"];
+const BOT = ["corps", "weSingapore"];
 const others = (t: string): boolean => addressesOthers(BOT, t);
 
 // 无艾特 → 原流程
@@ -13,9 +13,9 @@ assert.equal(others("a @ b"), false, "孤立 @ 不是艾特");
 // 艾特本机器人 → 原流程 (大小写不敏感 / 紧贴中文 / 行中)
 assert.equal(others("@weSingapore 看下"), false, "艾特机器人");
 assert.equal(others("@wesingapore 看下"), false, "机器人名大小写不敏感");
-assert.equal(others("@wezard请看下"), false, "中文紧贴");
-assert.equal(others("请 @wezard 看下"), false, "行中");
-assert.equal(others("@wezardx 看下"), true, "名字前缀相同但不是本机器人");
+assert.equal(others("@corps请看下"), false, "中文紧贴");
+assert.equal(others("请 @corps 看下"), false, "行中");
+assert.equal(others("@corpsx 看下"), true, "名字前缀相同但不是本机器人");
 
 // 艾特别人 → 拦
 assert.equal(others("@张三 看下这个"), true, "艾特别人");
@@ -40,13 +40,13 @@ assert.equal(others("@项目助手​​/sync template"), true, "双零宽 + 带
 assert.equal(others("@项目助手​foo.ts"), true, "零宽 + 扩展名形状: 名字与文件名不黏");
 assert.equal(others("@张三​看下"), true, "零宽分隔的普通艾特");
 assert.equal(others("@weSingapore​/log"), false, "零宽分隔 + 本机器人 + 斜杠命令: 冲着我们");
-assert.equal(others("@wezard​/usage"), false, "零宽分隔 + 内置名: 冲着我们");
+assert.equal(others("@corps​/usage"), false, "零宽分隔 + 内置名: 冲着我们");
 assert.deepEqual(mentionedOthers(BOT, "@项目助手​/log"), ["项目助手"], "零宽归一后只返回名字");
 
 // 艾特别人 + 本机器人 → 放行
 assert.equal(others("@张三 @weSingapore 一起看下"), false, "别人 + 机器人");
 assert.equal(others("@weSingapore @张三 一起看下"), false, "机器人 + 别人 (顺序无关)");
-assert.deepEqual(mentionedOthers(BOT, "@张三 @wezard"), [], "放行时不返回");
+assert.deepEqual(mentionedOthers(BOT, "@张三 @corps"), [], "放行时不返回");
 assert.equal(others("@all 开会"), false, "@all 也冲着机器人");
 assert.equal(others("@所有人 开会"), false, "@所有人 也冲着机器人");
 
@@ -76,14 +76,14 @@ assert.equal(addressesOthers([], "@weSingapore 看下"), true);
 // 共用门 addressedElsewhere: botNames 没配 → 不拦; 开头 .name → 不拦
 assert.deepEqual(addressedElsewhere([], "@张三 看下"), [], "botNames 空: fail-open");
 assert.deepEqual(addressedElsewhere(["weSingapore"], "@张三 看下"), ["张三"]);
-assert.deepEqual(addressedElsewhere(["weSingapore"], "@wezard @张三"), [], "内置 wezard 恒生效");
+assert.deepEqual(addressedElsewhere(["weSingapore"], "@corps @张三"), [], "内置 corps 恒生效");
 assert.deepEqual(addressedElsewhere(["weSingapore"], ".fix 请 @张三 看下"), [], "开头 .name 放行");
 assert.equal(leadsWithName(".fix 请看"), true);
 assert.equal(leadsWithName("请 .fix 看"), false, "不在开头只是提及");
 
 // 帖级闩锁的解除信号: 这句里有没有明确点本机器人 (无 @ / 只有别人都不算)。
 assert.equal(mentionsSelf(BOT, "@weSingapore 看下"), true, "点名机器人");
-assert.equal(mentionsSelf(BOT, "@wezard请看下"), true, "内置名紧贴中文");
+assert.equal(mentionsSelf(BOT, "@corps请看下"), true, "内置名紧贴中文");
 assert.equal(mentionsSelf(BOT, "@all 开会"), true, "@全员");
 assert.equal(mentionsSelf(BOT, "@张三 看下"), false, "只点了别人");
 assert.equal(mentionsSelf(BOT, "看下"), false, "没 @");
@@ -135,7 +135,7 @@ assert.equal(await run(["weSingapore"], [t("@weSingapore 看下"), t("@张三 @w
 assert.equal(await run(["weSingapore"], [t("分析一下", { compat_info: { source: "channel" } }), t(".fix 请 @张三 也看下")]), 2, "频道原生帧 / 开头 .name: 放行");
 assert.equal(await run([], [t("@weSingapore 看下")]), 1, "botNames 未配: fail-open, 不拦");
 assert.equal(await run(["weSingapore"], [t("@张三 看下", { chattype: "single", chatid: undefined })]), 1, "单聊不拦");
-// 别的 wezard 机器人的回复 (出站收尾 `[✦](…/role?id=…)`) 不是人话: 群 / 单聊都不激活任何 wizard。
+// 别的 corps 机器人的回复 (出站收尾 `[✦](…/role?id=…)`) 不是人话: 群 / 单聊都不激活任何 wizard。
 assert.equal(await run(["weSingapore"], [t("结论先说 [✦](https://bubble.top/role?id=tmwn1&role=chat%3AG%23x)", { chattype: "group", chatid: "G" })]), 0, "其他机器人回复: 群里不 dispatch");
 assert.equal(await run(["weSingapore"], [t("结论先说\n\n[✦](https://bubble.top/role?id=tmwn1&role=chat%3AG%23x)", { chattype: "single", chatid: undefined })]), 0, "其他机器人回复: 单聊不 dispatch");
 

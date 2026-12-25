@@ -93,9 +93,9 @@ assert.equal(upKeys(r).length, 4, "缺省全起");
 
 // ── secrets 按账号名深合并: accounts.sales.appSecret 只在 secrets.json 里也能合出完整配置 ──
 const dir = mkdtempSync(join(tmpdir(), "acct-secrets-"));
-const prevHome = process.env.AGENTTEAM_HOME;
+const prevHome = process.env.CORPS_HOME;
 try {
-  process.env.AGENTTEAM_HOME = dir;
+  process.env.CORPS_HOME = dir;
   const cfgPath = join(dir, "config.jsonc");
   writeFileSync(cfgPath, `{ // appSecret 故意不写, 在 secrets.json
     "bot": { "botId": "b", "secret": "s" },
@@ -112,7 +112,7 @@ try {
   assert.equal((transports.accounts.ops as { appToken: string }).appToken, "xapp-1");
   assert.equal(transports.accounts.sales!.kind, "feishu");
 } finally {
-  if (prevHome === undefined) delete process.env.AGENTTEAM_HOME; else process.env.AGENTTEAM_HOME = prevHome;
+  if (prevHome === undefined) delete process.env.CORPS_HOME; else process.env.CORPS_HOME = prevHome;
   rmSync(dir, { recursive: true, force: true });
 }
 console.log("transport-registry-accounts.test.ts ok");

@@ -1,4 +1,4 @@
-// MCP relay `agentteam` — the default per-pane child (`daemon.mcpTransport:"relay"`).
+// MCP relay `corps` — the default per-pane child (`daemon.mcpTransport:"relay"`).
 //
 // Why it exists: a `type:"http"` MCP client can only dial a URL, and any TCP port left
 // open for MCP can be squatted while the daemon restarts — the squatter would collect the
@@ -21,9 +21,10 @@ import { createInterface } from "node:readline";
 import { socketFromEnv } from "../shared/daemon-addr.js";
 import { DAEMON_TOKEN_HEADER, readDaemonToken } from "../shared/daemon-token.js";
 import { envOf } from "../shared/home.js";
+import { header } from "../shared/brand-ids.js";
 
-// WEZARD_RELAY_RETRY_MS 只给测试缩短窗口用。
-const RETRY_WINDOW_MS = Number(envOf("WEZARD_RELAY_RETRY_MS")) || 15_000;
+// CORPS_RELAY_RETRY_MS 只给测试缩短窗口用。
+const RETRY_WINDOW_MS = Number(envOf("CORPS_RELAY_RETRY_MS")) || 15_000;
 const RETRY_STEP_MS = 500;
 
 const sock = socketFromEnv();
@@ -36,7 +37,7 @@ const identityHeaders = (): Record<string, string> => {
     process.env.CLAUDE_CODE_SESSION_ID ??
     process.env.CLAUDE_SESSION_ID;
   const pane = process.env.TMUX_PANE?.trim();
-  return { ...(pane ? { "x-wezard-pane": pane } : {}), ...(session ? { "x-wezard-session": session } : {}) };
+  return { ...(pane ? { [header("pane")]: pane } : {}), ...(session ? { [header("session")]: session } : {}) };
 };
 
 interface Reply { status: number; body: string }
@@ -57,14 +58,14 @@ const post = (payload: string): Promise<Reply> =>
         method: "POST",
         path: "/mcp",
         headers: {
-          host: "wezard",
+          host: "corps",
           accept: "application/json, text/event-stream",
           "content-type": "application/json",
           "content-length": String(Buffer.byteLength(payload)),
           // 现读: daemon 可能在本进程起来之后才生成口令。
           [DAEMON_TOKEN_HEADER]: readDaemonToken(),
           // 自报身份: daemon 对不带这个头的 tools/call 记 warn —— 那是在绕开工具面手写 /mcp。
-          "x-wezard-relay": "1",
+          [header("relay")]: "1",
           ...identityHeaders(),
         },
       },
@@ -116,7 +117,7 @@ const out = (value: unknown): void => { process.stdout.write(`${typeof value ===
 const handleLine = async (line: string): Promise<void> => {
   let msg: unknown;
   try { msg = JSON.parse(line); } catch {
-    out(rpcError(null, "agentteam relay: invalid JSON on stdin"));
+    out(rpcError(null, "corps relay: invalid JSON on stdin"));
     return;
   }
   const ids = idsOf(msg);
@@ -129,14 +130,14 @@ const handleLine = async (line: string): Promise<void> => {
     if (isRpc(parsed)) out(JSON.stringify(parsed));
     else {
       const reason = (parsed as { reason?: unknown } | undefined)?.reason;
-      const why = `agentteam daemon replied http ${r.status} via ${sock}: ${typeof reason === "string" ? reason : r.body.slice(0, 200)}`;
+      const why = `corps daemon replied http ${r.status} via ${sock}: ${typeof reason === "string" ? reason : r.body.slice(0, 200)}`;
       ids.forEach((id) => out(rpcError(id, why)));
     }
   } catch (e) {
     const why = e instanceof ConnectionLost
-      ? `agentteam daemon connection lost mid-request via ${sock}; the call may or may not have run (not retried): ${e.message}`
-      : `agentteam daemon unreachable via ${sock}`;
-    process.stderr.write(`[agentteam-relay] ${why}: ${(e as Error).message}\n`);
+      ? `corps daemon connection lost mid-request via ${sock}; the call may or may not have run (not retried): ${e.message}`
+      : `corps daemon unreachable via ${sock}`;
+    process.stderr.write(`[corps-relay] ${why}: ${(e as Error).message}\n`);
     // 批量请求: 每个带 id 的各回一条; 通知不回。
     ids.forEach((id) => out(rpcError(id, why)));
   }

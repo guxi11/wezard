@@ -215,7 +215,7 @@ const settle = () => hub.pump();
   // 轮终清空; 之后 overdue-remind 的 trigger (re 指向 ask1) 再唤醒它 → 仍归到 ask1
   await hub.onIdle(A);
   assert.equal(hub.defaultFor(A), undefined, "轮终后没有「本轮」");
-  hub.append(roomF, { author: DAEMON, kind: "trigger", origin: "daemon", sys: "overdue-remind", to: [{ kind: "wizard", id: A }], re: [ask1.ok ? ask1.row.id : ""], text: "[agentteam] 逾期" }, { budget: Number.MAX_SAFE_INTEGER });
+  hub.append(roomF, { author: DAEMON, kind: "trigger", origin: "daemon", sys: "overdue-remind", to: [{ kind: "wizard", id: A }], re: [ask1.ok ? ask1.row.id : ""], text: "[corps] 逾期" }, { budget: Number.MAX_SAFE_INTEGER });
   await settle();
   assert.equal(hub.defaultFor(A), ask1.ok ? ask1.row.id : "", "trigger 行的 re 指向 duty 也算唤醒它的那一条");
   await hub.onIdle(A);
@@ -330,7 +330,7 @@ const settle = () => hub.pump();
   livePanes.delete("chat:wrG#b"); // pane 死了; 绑定 / 会话还在
   hub.append(roomP, {
     author: DAEMON, kind: "trigger", origin: "daemon", sys: "pane-revive",
-    to: [{ kind: "wizard", id: B }], re: [msg], text: "[agentteam] 你的 pane 不在了 (两次扫描确认) —— 正在重建 pane (第 1 次)",
+    to: [{ kind: "wizard", id: B }], re: [msg], text: "[corps] 你的 pane 不在了 (两次扫描确认) —— 正在重建 pane (第 1 次)",
   }, { budget: Number.MAX_SAFE_INTEGER });
   await settle();
   const t = pasted.at(-1)!.text;

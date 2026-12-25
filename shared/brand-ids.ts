@@ -93,6 +93,11 @@ export const header = (suffix: string): string => headerNames(suffix)[0]!;
 export const headerFrom = (get: (name: string) => string | undefined, suffix: string): string | undefined =>
   headerNames(suffix).map(get).find((v) => v !== undefined && v !== "");
 
+// ── 自家 CLI 命令 ────────────────────────────────────────────────────
+// `corps` / `corps-cli` / `cli/corps.sh` (旧代 `agentteam` / `wezard`) 的调用: 只认命令名在开头 (可带路径), 后面接空白或结尾。
+const SELF_CLI_RE = new RegExp(`^\\s*(?:[^\\s]*/)?(?:${BRAND_ALT})(?:-cli)?(?:\\.sh)?(?:\\s|$)`);
+export const isSelfCliCommand = (command: string): boolean => SELF_CLI_RE.test(command);
+
 // ── 技能 / 插件命名空间 ──────────────────────────────────────────────
 // `Skill` 工具的 skill 名形如 `corps:audit`; 读侧各代命名空间都认 (旧 transcript / 旧 pane 的 `wezard:*`)。
 export const skillIsOurs = (skill: string): boolean => BRANDS.some((b) => skill.startsWith(`${b}:`));

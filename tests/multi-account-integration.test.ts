@@ -112,7 +112,7 @@ assert.equal(texts(team).filter((t) => t.includes("接待")).length, 2, "team �
 // 4. DM 不冲突: ops 的单聊照常处理 (/help 免准入, 答复落在 ops 自己的 outbox)
 await ops.emitMessage({ addr: { kind: "direct", chat: "ou_alice" }, isDm: true, sender: alice("feishu@ops:"), text: "/help" });
 await settle();
-assert.ok(texts(ops).some((t) => t.includes("agentteam 命令")), "单聊不参与同群归属");
+assert.ok(texts(ops).some((t) => t.includes("corps 命令")), "单聊不参与同群归属");
 
 // 5. 另一个 kind (slack) 与飞书互不相干: 同样的 oc_1 / 无主人, 照常处理
 await slack.emitMessage({ addr: { kind: "group", chat: "oc_1" }, sender: alice("slack:"), text: "slack 里" });

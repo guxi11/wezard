@@ -14,37 +14,37 @@ const NOW = Date.UTC(2026, 10, 30, 12, 0, 0);
 const IDLE = 6 * HOUR;
 
 const pane = (over: Partial<ZPane> = {}): ZPane => ({
-  id: "%1", pid: 100, command: "bash", managed: true, session: "wezard", window: "Alice", windowPanes: 1,
+  id: "%1", pid: 100, command: "bash", managed: true, session: "corps", window: "Alice", windowPanes: 1,
   cwd: "/w", activityMs: NOW - 10 * HOUR, dead: false, watched: false, ...over,
 });
 const ctx = (over: Partial<{ mainSession: string; now: number; idleMs: number; childCount: number; owners: number }> = {}) =>
-  ({ mainSession: "wezard", now: NOW, idleMs: IDLE, childCount: 0, owners: 0, ...over });
+  ({ mainSession: "corps", now: NOW, idleMs: IDLE, childCount: 0, owners: 0, ...over });
 
 // ── parsePaneRows ──────────────────────────────────────────
 const line = (f: string[]): string => f.join("\t");
 const act = String(Math.floor((NOW - 10 * HOUR) / 1000));
-const good = line(["%12", "4242", "bash", "1", "wezard", "Alice", "1", act, "0", "0", "1", "/home/u/p"]);
+const good = line(["%12", "4242", "bash", "1", "corps", "Alice", "1", act, "0", "0", "1", "/home/u/p"]);
 assert.equal(PANE_FORMAT.split("\t").length, 12, "格式串与解析列数一致");
 {
   const [r, ...rest] = parsePaneRows(good + "\n");
   assert.equal(rest.length, 0);
-  assert.deepEqual(r, { id: "%12", pid: 4242, command: "bash", managed: true, session: "wezard", window: "Alice", windowPanes: 1, cwd: "/home/u/p", activityMs: (NOW - 10 * HOUR), dead: false, watched: false });
+  assert.deepEqual(r, { id: "%12", pid: 4242, command: "bash", managed: true, session: "corps", window: "Alice", windowPanes: 1, cwd: "/home/u/p", activityMs: (NOW - 10 * HOUR), dead: false, watched: false });
 }
-assert.equal(parsePaneRows(line(["%1", "9", "bash", "", "wezard", "w", "1", act, "0", "0", "0", "/p"]))[0]?.managed, false, "无 @wezard_managed = 不是我们的");
-assert.equal(parsePaneRows(line(["%1", "9", "bash", "1", "wezard", "w", "1", act, "0", "2", "1", "/p"]))[0]?.watched, true, "session 有人 attach 且是当前窗口 = 在被看");
-assert.equal(parsePaneRows(line(["%1", "9", "bash", "1", "wezard", "w", "1", act, "0", "2", "0", "/p"]))[0]?.watched, false, "attach 了但不是这个窗口");
-assert.equal(parsePaneRows(line(["%1", "9", "bash", "1", "wezard", "w", "1", "", "0", "0", "0", "/p"]))[0]?.activityMs, 0, "活动时间读不出 = 0");
+assert.equal(parsePaneRows(line(["%1", "9", "bash", "", "corps", "w", "1", act, "0", "0", "0", "/p"]))[0]?.managed, false, "无 @corps_managed = 不是我们的");
+assert.equal(parsePaneRows(line(["%1", "9", "bash", "1", "corps", "w", "1", act, "0", "2", "1", "/p"]))[0]?.watched, true, "session 有人 attach 且是当前窗口 = 在被看");
+assert.equal(parsePaneRows(line(["%1", "9", "bash", "1", "corps", "w", "1", act, "0", "2", "0", "/p"]))[0]?.watched, false, "attach 了但不是这个窗口");
+assert.equal(parsePaneRows(line(["%1", "9", "bash", "1", "corps", "w", "1", "", "0", "0", "0", "/p"]))[0]?.activityMs, 0, "活动时间读不出 = 0");
 assert.deepEqual(parsePaneRows("garbage\n%1\t9\n\n"), [], "坏行 / 字段数不对的行丢弃");
-assert.deepEqual(parsePaneRows(line(["%1", "9", "bash", "1", "wezard", "a\tb", "1", act, "0", "0", "0", "/p"])), [], "窗口名含 tab → 列数多出来, 整行丢弃 (fail closed)");
-assert.deepEqual(parsePaneRows(line(["%1", "0", "bash", "1", "wezard", "w", "1", act, "0", "0", "0", "/p"])), [], "pid 非法丢弃");
+assert.deepEqual(parsePaneRows(line(["%1", "9", "bash", "1", "corps", "a\tb", "1", act, "0", "0", "0", "/p"])), [], "窗口名含 tab → 列数多出来, 整行丢弃 (fail closed)");
+assert.deepEqual(parsePaneRows(line(["%1", "0", "bash", "1", "corps", "w", "1", act, "0", "0", "0", "/p"])), [], "pid 非法丢弃");
 assert.equal(parsePaneRows(good.replace("bash", "bash") + "\r\n")[0]?.cwd, "/home/u/p", "CRLF");
 
 // ── skipReason: 每一条判据单独翻转都必须不收 ───────────────
 assert.equal(skipReason(pane(), ctx()), undefined, "基线: 全部满足 = 可收");
 assert.equal(skipReason(pane(), ctx({ idleMs: 0 })), "disabled");
-assert.equal(skipReason(pane({ session: "wezard-warm" }), ctx()), "other-session", "暖 shell 池 / 备用 CLI 住 -warm session");
+assert.equal(skipReason(pane({ session: "corps-warm" }), ctx()), "other-session", "暖 shell 池 / 备用 CLI 住 -warm session");
 assert.equal(skipReason(pane({ session: "mine" }), ctx()), "other-session", "用户自己的 session");
-assert.equal(skipReason(pane({ managed: false }), ctx()), "unmanaged", "用户手开的 pane 没有 @wezard_managed");
+assert.equal(skipReason(pane({ managed: false }), ctx()), "unmanaged", "用户手开的 pane 没有 @corps_managed");
 assert.equal(skipReason(pane({ dead: true }), ctx()), "dead");
 for (const cmd of ["claude", "codex", "node", "vim", "tail", "python3", "bashful", "claude-internal"]) {
   assert.equal(skipReason(pane({ command: cmd }), ctx()), "not-shell", `前台是 ${cmd} 不收`);
@@ -96,7 +96,7 @@ const mkWorld = (): World => ({
     pane({ id: "%4", pid: 400, window: "New", activityMs: NOW - 30_000 }),
     pane({ id: "%5", pid: 500, managed: false }),
     pane({ id: "%6", pid: 600 }),
-    pane({ id: "%7", pid: 700, session: "wezard-warm" }),
+    pane({ id: "%7", pid: 700, session: "corps-warm" }),
     pane({ id: "%8", pid: 800, window: "Carol" }),
   ],
   procs: new Map<number, ProcRow>([
@@ -114,7 +114,7 @@ const harness = (w: World, over: { perScan?: number; idleMs?: number; recordThro
   const recorded: ReclaimedRecord[] = [];
   const order: string[] = [];
   const reaper = createZombiePaneReaper({
-    log, now: over.now ?? (() => NOW), mainSession: () => "wezard", idleMs: () => over.idleMs ?? IDLE, perScan: () => over.perScan ?? 10,
+    log, now: over.now ?? (() => NOW), mainSession: () => "corps", idleMs: () => over.idleMs ?? IDLE, perScan: () => over.perScan ?? 10,
     listPanes: async () => ({ ok: true, panes: w.panes }),
     probe: async (id) => w.panes.find((p) => p.id === id),
     procs: async () => w.procs,
@@ -138,7 +138,7 @@ const harness = (w: World, over: { perScan?: number; idleMs?: number; recordThro
   assert.equal(s2.reclaimed, 2);
   assert.deepEqual(h.order, ["record:%1", "kill:%1", "record:%8", "kill:%8"], "先记索引再杀");
   const r = h.recorded[0]!;
-  assert.equal(r.pane, "%1"); assert.equal(r.shellPid, 100); assert.equal(r.window, "Alice"); assert.equal(r.cwd, "/w"); assert.equal(r.session, "wezard");
+  assert.equal(r.pane, "%1"); assert.equal(r.shellPid, 100); assert.equal(r.window, "Alice"); assert.equal(r.cwd, "/w"); assert.equal(r.session, "corps");
   assert.equal(r.idleMin, 600); assert.equal(r.at, new Date(NOW).toISOString());
   assert.equal(r.lastActivityAt, new Date(NOW - 10 * HOUR).toISOString()); assert.equal(r.startedAt, new Date(NOW - 100 * HOUR).toISOString());
   assert.deepEqual(r.boundTo, [], "它没有绑定");
@@ -215,7 +215,7 @@ const harness = (w: World, over: { perScan?: number; idleMs?: number; recordThro
   let mode: "ok" | "fail" | "empty" | "noprocs" = "ok";
   const killed: string[] = [];
   const reaper = createZombiePaneReaper({
-    log, now: () => NOW, mainSession: () => "wezard", idleMs: () => IDLE, perScan: () => 10,
+    log, now: () => NOW, mainSession: () => "corps", idleMs: () => IDLE, perScan: () => 10,
     listPanes: async () => (mode === "fail" ? { ok: false, error: "x" } : mode === "empty" ? { ok: true, panes: [] } : { ok: true, panes: w.panes }),
     probe: async (id) => w.panes.find((p) => p.id === id),
     procs: async () => (mode === "noprocs" ? new Map() : w.procs),
@@ -232,7 +232,7 @@ const harness = (w: World, over: { perScan?: number; idleMs?: number; recordThro
 { // 关着 (idleMin = 0): 什么都不做, 也不碰 tmux
   const w = mkWorld(); let listed = 0;
   const reaper = createZombiePaneReaper({
-    log, now: () => NOW, mainSession: () => "wezard", idleMs: () => 0, perScan: () => 10,
+    log, now: () => NOW, mainSession: () => "corps", idleMs: () => 0, perScan: () => 10,
     listPanes: async () => { listed++; return { ok: true, panes: w.panes }; },
     probe: async () => undefined, procs: async () => w.procs, bindings: () => w.refs, record: () => {}, killPane: async () => ({ ok: true }),
   });
@@ -243,7 +243,7 @@ const harness = (w: World, over: { perScan?: number; idleMs?: number; recordThro
 { // 阈值现读: 先关后开, 关着的那几拍不累计确认
   const w = mkWorld(); let idle = 0; const killed: string[] = [];
   const reaper = createZombiePaneReaper({
-    log, now: () => NOW, mainSession: () => "wezard", idleMs: () => idle, perScan: () => 10,
+    log, now: () => NOW, mainSession: () => "corps", idleMs: () => idle, perScan: () => 10,
     listPanes: async () => ({ ok: true, panes: w.panes }), probe: async (id) => w.panes.find((p) => p.id === id),
     procs: async () => w.procs, bindings: () => w.refs, record: () => {}, killPane: async (id) => { killed.push(id); return { ok: true }; },
   });
@@ -260,7 +260,7 @@ const harness = (w: World, over: { perScan?: number; idleMs?: number; recordThro
   const dir = mkdtempSync(join(tmpdir(), "zombie-"));
   try {
     const file = join(dir, "nested", "reclaimed-panes.jsonl");
-    const rec = (pane: string): ReclaimedRecord => ({ at: "t", pane, shellPid: 1, session: "wezard", window: "w", cwd: "/c", lastActivityAt: "t0", idleMin: 5, boundTo: [], sameWindow: [] });
+    const rec = (pane: string): ReclaimedRecord => ({ at: "t", pane, shellPid: 1, session: "corps", window: "w", cwd: "/c", lastActivityAt: "t0", idleMin: 5, boundTo: [], sameWindow: [] });
     appendReclaimed(file, rec("%1")); appendReclaimed(file, rec("%2"));
     const rows = readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
     assert.deepEqual(rows.map((r) => r.pane), ["%1", "%2"]);

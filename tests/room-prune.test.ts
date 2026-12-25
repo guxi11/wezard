@@ -10,8 +10,8 @@ const HOUR = 3600_000;
 const ROOM = "chat:wrTESTPRUNE0000000000000000000000";
 
 const mk = (members: Who[]): RoomState => {
-  const s = foldRoom(ROOM, [{ op: "open", at: T0, room: ROOM, kind: "wecom-group", by: { kind: "daemon", id: "wezard" } }]);
-  members.forEach((who, i) => applyOp(s, { op: "join", at: T0 + i, room: ROOM, who, ord: s.nextOrd, via: "migrate", by: { kind: "daemon", id: "wezard" } }));
+  const s = foldRoom(ROOM, [{ op: "open", at: T0, room: ROOM, kind: "wecom-group", by: { kind: "daemon", id: "corps" } }]);
+  members.forEach((who, i) => applyOp(s, { op: "join", at: T0 + i, room: ROOM, who, ord: s.nextOrd, via: "migrate", by: { kind: "daemon", id: "corps" } }));
   return s;
 };
 const msg = (s: RoomState, author: Who, at: number, extra: Partial<MsgRow> = {}): void => {
@@ -47,7 +47,7 @@ const ctx = (now: number, stewardUid?: string): PruneCtx => ({ now, keepRecentMs
   const kept = new Map(p.keep.map((k) => [k.who.id, k.why]));
   const dropped = p.drop.map((d) => d.who.id);
   assert.equal(p.before, 9);
-  assert.deepEqual([...kept.keys()].sort(), [defaultW.id, hostW.id, recentW.id, dutyW.id, watchW.id, stewardW.id, human.id, "wezard"].filter((x) => x !== "wezard").sort());
+  assert.deepEqual([...kept.keys()].sort(), [defaultW.id, hostW.id, recentW.id, dutyW.id, watchW.id, stewardW.id, human.id, "corps"].filter((x) => x !== "corps").sort());
   assert.deepEqual(dropped.sort(), [staleW.id, ghost.id].sort());
   assert.equal(kept.get(hostW.id), "host");
   assert.equal(kept.get(defaultW.id), "本群默认身份");
@@ -73,7 +73,7 @@ const ctx = (now: number, stewardUid?: string): PruneCtx => ({ now, keepRecentMs
   // 调用方的 state 不被改 (pruneLeaveOps 只在克隆上 fold)
   assert.equal(s.members.size, 4);
   const after = foldRoom(ROOM, [
-    { op: "open", at: T0, room: ROOM, kind: "wecom-group", by: { kind: "daemon", id: "wezard" } },
+    { op: "open", at: T0, room: ROOM, kind: "wecom-group", by: { kind: "daemon", id: "corps" } },
     ...[...s.members.values()].map((m, i) => ({ op: "join" as const, at: T0 + i, room: ROOM, who: m.who, ord: m.ord, via: m.via, by: m.by })),
     ...s.msgs, ...ops,
   ]);

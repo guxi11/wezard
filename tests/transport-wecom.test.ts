@@ -332,10 +332,10 @@ await runTransportContract("wecom", makeRig);
   assert.deepEqual(o.mentionsOthers, ["张三"]); assert.equal(o.mentionsBot, false);
   assert.deepEqual(emit(textFrame(".fix @张三 看下")).mentionsOthers, [], "开头点了 .name = 显式寻址, 不算说给别人");
   assert.equal(emit(textFrame("@src/foo.ts 在哪")).mentionsBot, false, "路径形 @ 不当机器人名");
-  assert.equal(emit(textFrame("@wezard 在吗")).mentionsBot, true, "内置名 wezard 恒认");
+  assert.equal(emit(textFrame("@corps 在吗")).mentionsBot, true, "内置名 corps 恒认");
   // 与 inbound.ts 现行 atBot 对一组语料逐条一致 (inbound.ts 本节点不改, 这里钉住「抽出来的判定」没跑偏)
-  const names = ["wezard", "小助手"];
-  const CORPUS = ["@小助手 你好", "你好 @小助手", "@wezard /usage", "@bot 在吗", "@README.md 看下", "@src/a.ts 改一下", "没有艾特", "@张三 @小助手 一起", "@all 大家好", "邮件 a@b.com", "`@Override` 注解", "@小助手x"];
+  const names = ["corps", "小助手"];
+  const CORPUS = ["@小助手 你好", "你好 @小助手", "@corps /usage", "@bot 在吗", "@README.md 看下", "@src/a.ts 改一下", "没有艾特", "@张三 @小助手 一起", "@all 大家好", "邮件 a@b.com", "`@Override` 注解", "@小助手x"];
   for (const txt of CORPUS) {
     for (const chat of [{ group: "wrTEST", user: "alice" }, { user: "alice" }]) {
       const f = textFrame(txt, {}, chat);
@@ -550,7 +550,7 @@ await runTransportContract("wecom", makeRig);
   A.click(`CONFIRM|${id}|yes`, id); await cf.decided; await wait(() => A.client.updates.length > 0);
   same({ ...cfBase, buttons: [bt(`confirm_noop:${id}`, "✅ 已确认写入", true)] }, A.client.updates.at(-1)!.card, "确认卡终态");
   A.click(`CONFIRM|${id}|yes`, id); await wait(() => A.client.updates.length > 1);
-  same({ id, from: { label: "🧙 .agentteam", tone: "normal" }, title: "⚙️ 确认卡", quote: { text: "" }, buttons: [bt(`confirm_noop:${id}`, "⌛ 已失效", true)] }, A.client.updates.at(-1)!.card, "确认卡已失效 (空 quote 区照发)");
+  same({ id, from: { label: "🧙 .corps", tone: "normal" }, title: "⚙️ 确认卡", quote: { text: "" }, buttons: [bt(`confirm_noop:${id}`, "⌛ 已失效", true)] }, A.client.updates.at(-1)!.card, "确认卡已失效 (空 quote 区照发)");
   A.reset();
   await A.close();
 

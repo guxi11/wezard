@@ -197,7 +197,7 @@ const META_NAME = "(system-reminder|command-[^>\\s]*|local-command-[^>\\s]*|task
 const META_RE = new RegExp(`^[ \\t]*(?:<${META_NAME}(?:\\s[^>]*)?>[\\s\\S]*?<\\/${META_NAME}>[ \\t]*)+`, "gm");
 
 // Claude Code (2.1.27x+) 把折叠成 `[Pasted text #N]` 的粘贴在 transcript 里包成
-// `<pasted_content id="…">…</pasted_content id="…">`。wezard 的注入走 tmux paste, 所以
+// `<pasted_content id="…">…</pasted_content id="…">`。corps 的注入走 tmux paste, 所以
 // **每一条多行注入** (人在企微里说的、同伴派的、定时任务放的) 落盘时都带着这层壳。
 // 壳是传输的产物不是内容: 只剥标签, 里面的话原样留下。
 const PASTED_TAG_RE = /<pasted_content id="[^"]*">\n?|\n?<\/pasted_content(?:\s+id="[^"]*")?>/g;
@@ -636,7 +636,7 @@ export { parseEnvelope, type Envelope };
 /** 人对管家说的那一轮挂一行「自己答还是派出去」: 宪章里的检查项离这句话太远, sonnet 档的管家一接到活
  *  就忘。只挂人的话 —— 回执、同伴、定时那几轮不是新来的活; 一行就够, 细则在宪章。 */
 export const renderStewardHint = (): string =>
-  renderReminder({ agentteam: "hint" }, [
+  renderReminder({ corps: "hint" }, [
     "管家自查: 闲聊/已知的自己答; 要看代码才答得了的先 delegate 派出去。",
   ]);
 
@@ -1034,7 +1034,7 @@ export const peerMentionPart = (mentions: readonly PeerMention[], cwd = ""): Par
   const row = (m: PeerMention): string =>
     `- ${m.tag}${m.job ? ` job="${clipLine(m.job, 80).replace(/"/g, "'")}"` : ""}${m.foreign ? ` chat=${m.chat || "(other)"}` : ""}${m.cwd && m.cwd !== cwd ? ` cwd=${tildePath(m.cwd)}` : ""}`;
   return {
-    text: renderReminder({ agentteam: "mention" }, [
+    text: renderReminder({ corps: "mention" }, [
       ...(rule
         ? ["名字 tokens above are live wizards, not literal text. To involve / check / relay to one: chat_ask (it answers by chat_reply) · peek_peer — never answer for it; wizard_roster for all. A passing mention needs no tool."]
         : []),

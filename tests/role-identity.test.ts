@@ -1,8 +1,8 @@
-// 实例 = 独立节点 + 独立会话页 (人 2026-11-22 拍板): 同身份的两个实例 (wezard-1 / wezard-15)
+// 实例 = 独立节点 + 独立会话页 (人 2026-11-22 拍板): 同身份的两个实例 (corps-1 / corps-15)
 // 各是各的页 —— target 与名字都解析到它自己, 状态只看自己那一条事实, 消息的 from/to 不改写。
 //
 // 删掉的旧断言 (P7 ⑦ 身份聚合: fd8da42 的 canon 收敛 / 名字 → 身份锚点 / 状态合并 / 无 identity
-// 恒等) 随实现一起下线: 那一版会让「点 wezard-15」落到 wezard-1 的页面, 且页里没有 wezard-15 的轮次。
+// 恒等) 随实现一起下线: 那一版会让「点 corps-15」落到 corps-1 的页面, 且页里没有 corps-15 的轮次。
 //
 // room 模型之后消息不再由 turn 记录重建 (见 tests/room-view.test.ts), 这一份只管名录与消息归属。
 import assert from "node:assert/strict";

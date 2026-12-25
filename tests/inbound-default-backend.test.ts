@@ -16,7 +16,7 @@ const bridge = {
 const cfg = ConfigSchema.parse({ bot: { botId: "test", secret: "test" }, wrc: { defaultCli: "codex", allowFrom: ["user:tester"] } });
 bindCliBackends({ defaultCli: "codex" });
 try {
-  installInboundRouter(client as any, cfg, pino({ level: "silent" }), bridge as any, "/private/tmp/unused-wezard-test-config.jsonc", (() => {}) as any);
+  installInboundRouter(client as any, cfg, pino({ level: "silent" }), bridge as any, "/private/tmp/unused-corps-test-config.jsonc", (() => {}) as any);
   // newSession(who, name, {silent, model}): CLI 后端只由全局 defaultCli 决定, /new 里不再有后端槽位;
   // 认得出的模型 token 吃进 model, 其余 (含旧写法的 "claude" / "codex") 整段当第一句话。
   for (const command of ["/new", "/new claude", "/new codex gpt-6.1-sol", "/new gpt-6.1-sol"]) {

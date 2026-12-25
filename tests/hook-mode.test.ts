@@ -10,8 +10,8 @@ import { hookModePath, readHookMode, writeHookMode } from "../shared/hook-mode.j
 //  - daemon 不可达                  → 同上 (交还本地 CLI), 不是以前的 auto-allow
 //  - daemon 正常                     → 还原先那张卡的裁决
 //  - 没有归属标记 (人自己开的会话)   → 同上, 且一个请求都不发给 daemon
-//    (hook 在全机注册, 只有 wezard spawn 的进程带 WEZARD_MANAGED=1)
-const root = mkdtempSync(join(tmpdir(), "wezard-hook-mode-"));
+//    (hook 在全机注册, 只有 corps spawn 的进程带 CORPS_MANAGED=1)
+const root = mkdtempSync(join(tmpdir(), "corps-hook-mode-"));
 const stateDir = join(root, "state");
 const script = join(process.cwd(), "hooks", "pre-tool-use.sh");
 const payload = JSON.stringify({ session_id: "s1", tool_name: "Bash", tool_input: { command: "echo hi" }, cwd: process.cwd(), permission_mode: "default" });
@@ -19,9 +19,9 @@ const payload = JSON.stringify({ session_id: "s1", tool_name: "Bash", tool_input
 const run = (env: Record<string, string>, body: string = payload) => spawnSync("bash", [script], {
   input: body,
   encoding: "utf8",
-  // WEZARD_MANAGED=1: 这些用例测的是「wezard 自己的会话」这条路径; TMUX_PANE 清空,
+  // CORPS_MANAGED=1: 这些用例测的是「corps 自己的会话」这条路径; TMUX_PANE 清空,
   // 让归属闸门不去查当前 shell 所在 pane 的 pane option。
-  env: { ...process.env, WEZARD_MANAGED: "1", TMUX_PANE: "", WEZARD_STATE_DIR: stateDir, WEZARD_RESUME_WAIT: "2", ...env },
+  env: { ...process.env, CORPS_MANAGED: "1", TMUX_PANE: "", CORPS_STATE_DIR: stateDir, CORPS_RESUME_WAIT: "2", ...env },
   timeout: 30_000,
 });
 
@@ -52,14 +52,14 @@ try {
   writeHookMode(stateDir, "wecom");
 
   // 环境变量胜过文件 (便于测试和临时绕过)。
-  const envOff = run({ WEZARD_HOOK_MODE: "cli" });
+  const envOff = run({ CORPS_HOOK_MODE: "cli" });
   assert.equal(envOff.status, 0);
   assert.equal(envOff.stdout.trim(), "");
 
   // daemon 不可达 (socket 不在): 不给 decision。这是本次改动的核心 ——
   // 从前这里回 allow, pane 里的东西会静默拿到任何权限。
   const sock = join(root, "d.sock");
-  const down = run({ WEZARD_DAEMON_SOCK: sock });
+  const down = run({ CORPS_DAEMON_SOCK: sock });
   assert.equal(down.status, 0);
   assert.equal(down.stdout.trim(), "", `daemon down must not answer, got: ${down.stdout}`);
 
@@ -77,40 +77,40 @@ try {
       fakeOut += String(d);
       if (/PORT up/.test(fakeOut)) ok();
     }));
-    // 旧 pane 的启动行还带着指向 TCP 的 WEZARD_DAEMON_URL: hook 不再读它, 照样走 socket。
+    // 旧 pane 的启动行还带着指向 TCP 的 CORPS_DAEMON_URL: hook 不再读它, 照样走 socket。
     const staleUrl = "http://127.0.0.1:9/approve";
-    const up = run({ WEZARD_DAEMON_SOCK: sock, WEZARD_DAEMON_URL: staleUrl });
+    const up = run({ CORPS_DAEMON_SOCK: sock, CORPS_DAEMON_URL: staleUrl });
     assert.equal(up.status, 0, up.stderr);
     assert.match(up.stdout, /"permissionDecision":"allow"/);
-    assert.match(up.stdout, /agentteam: test/);
+    assert.match(up.stdout, /corps: test/);
 
     // 没有归属标记 = 人自己开的会话: 同一台「会回 allow」的假 daemon 在听, 但
     // hook 必须一个请求都不发、零输出 (回了 allow 就等于替别人的会话放权)。
-    const foreign = run({ WEZARD_DAEMON_SOCK: sock, WEZARD_MANAGED: "" });
+    const foreign = run({ CORPS_DAEMON_SOCK: sock, CORPS_MANAGED: "" });
     assert.equal(foreign.status, 0, foreign.stderr);
     assert.equal(foreign.stdout.trim(), "", `unmanaged session must stay silent, got: ${foreign.stdout}`);
-    // pane 标记兜底 (升级前的 pane 改不了 env): 新 @agentteam_managed 与旧 @wezard_managed 任一为 1 都算我们的会话,
+    // pane 标记兜底 (升级前的 pane 改不了 env): 新 @corps_managed 与旧 @corps_managed 任一为 1 都算我们的会话,
     // 两个都没有 = 不是。假 tmux 只对指定的那个 option 答 1。
     const fakeBin = join(root, "bin");
     mkdirSync(fakeBin, { recursive: true });
     const paneRun = (answers: string) => {
       writeFileSync(join(fakeBin, "tmux"), `#!/bin/sh\n[ "$5" = "${answers}" ] && echo 1\nexit 0\n`, { mode: 0o755 });
-      return run({ WEZARD_DAEMON_SOCK: sock, WEZARD_MANAGED: "", AGENTTEAM_MANAGED: "", TMUX_PANE: "%7", PATH: `${fakeBin}:${process.env.PATH}` });
+      return run({ CORPS_DAEMON_SOCK: sock, CORPS_MANAGED: "", CORPS_MANAGED: "", TMUX_PANE: "%7", PATH: `${fakeBin}:${process.env.PATH}` });
     };
-    assert.match(paneRun("@agentteam_managed").stdout, /"permissionDecision":"allow"/, "new pane mark is read");
-    assert.match(paneRun("@wezard_managed").stdout, /"permissionDecision":"allow"/, "old pane mark is still read");
+    assert.match(paneRun("@corps_managed").stdout, /"permissionDecision":"allow"/, "new pane mark is read");
+    assert.match(paneRun("@corps_managed").stdout, /"permissionDecision":"allow"/, "old pane mark is still read");
     assert.equal(paneRun("@neither").stdout.trim(), "", "no mark = not ours");
     // 自调用豁免 (不进 daemon 的快路径): server 名 / 命令名精确匹配, 不按子串。
     const bypassOf = (tool_name: string, tool_input: unknown) =>
-      run({ WEZARD_DAEMON_SOCK: sock }, JSON.stringify({ session_id: "s1", tool_name, tool_input, cwd: process.cwd(), permission_mode: "default" })).stdout;
-    for (const n of ["mcp__agentteam__chat_say", "mcp__wezard__chat_say"]) assert.match(bypassOf(n, {}), /agentteam mcp self-call bypass/, n);
-    assert.match(bypassOf("Bash", { command: "agentteam rooms gc" }), /agentteam self-call bypass/, "新命令名");
-    assert.match(bypassOf("Bash", { command: "/opt/bin/wezard.sh status" }), /agentteam self-call bypass/, "旧命令名 (别名)");
-    assert.match(bypassOf("Skill", { skill: "agentteam:audit" }), /skill self-call bypass/);
-    // 以下全部不豁免 → 进 daemon (假 daemon 回 allow / "agentteam: test"), 计入请求数: 一共 2 个
-    assert.match(bypassOf("mcp__fooagentteam__rm", {}), /agentteam: test/, "子串含 agentteam 的别人的 server 不放行");
-    assert.match(bypassOf("Bash", { command: "agentteam status; rm -rf x" }), /agentteam: test/, "复合命令不放行");
-    assert.doesNotMatch(bypassOf("mcp__plugin_wezard_wezard__x", {}), /self-call bypass/, "老插件 server 名不再豁免");
+      run({ CORPS_DAEMON_SOCK: sock }, JSON.stringify({ session_id: "s1", tool_name, tool_input, cwd: process.cwd(), permission_mode: "default" })).stdout;
+    for (const n of ["mcp__corps__chat_say", "mcp__corps__chat_say"]) assert.match(bypassOf(n, {}), /corps mcp self-call bypass/, n);
+    assert.match(bypassOf("Bash", { command: "corps rooms gc" }), /corps self-call bypass/, "新命令名");
+    assert.match(bypassOf("Bash", { command: "/opt/bin/wezard.sh status" }), /corps self-call bypass/, "旧命令名 (别名)");
+    assert.match(bypassOf("Skill", { skill: "corps:audit" }), /skill self-call bypass/);
+    // 以下全部不豁免 → 进 daemon (假 daemon 回 allow / "corps: test"), 计入请求数: 一共 2 个
+    assert.match(bypassOf("mcp__foocorps__rm", {}), /corps: test/, "子串含 corps 的别人的 server 不放行");
+    assert.match(bypassOf("Bash", { command: "corps status; rm -rf x" }), /corps: test/, "复合命令不放行");
+    assert.doesNotMatch(bypassOf("mcp__plugin_corps_corps__x", {}), /self-call bypass/, "老插件 server 名不再豁免");
     // 子进程的 stdout 是异步到的: 给它一拍再数。
     const hits = async (n: number): Promise<boolean> => {
       for (let i = 0; i < 60; i++) {

@@ -1,4 +1,4 @@
-// 传输契约测试 (agentteam 阶段 2): 对任一 Transport 实现跑同一组断言。
+// 传输契约测试 (corps 阶段 2): 对任一 Transport 实现跑同一组断言。
 // 用法: `await runTransportContract("feishu", () => createFeishuRig(...))` —— make 返回的 rig 把「怎么让这个传输收到一条入站 / 一次点击」
 // 「出站落到哪能看见」这些只有实现自己知道的东西递出来, 契约本身只读 Transport 公共面。假传输见 ./fake-transport.ts。
 import assert from "node:assert/strict";

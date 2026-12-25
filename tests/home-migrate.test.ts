@@ -8,10 +8,10 @@ import { envFor, envNames, envOf, envPair, homeDir, migrateHome, realFs, treeSta
 import { bindControlSocket } from "../daemon/control-socket.js";
 import { daemonRequest } from "../shared/daemon-client.js";
 import { socketFromEnv } from "../shared/daemon-addr.js";
-import { codexHookCommand, isWezardCodexHook } from "../shared/codex-hooks.js";
+import { codexHookCommand, isCorpsCodexHook } from "../shared/codex-hooks.js";
 
 // 状态目录 wezard → agentteam → corps: 迁移 / 派生 / 环境变量的三代回落。
-const SH = "wezard.sh"; // cli/<SH>: 重命名文件时只改这一处
+const SH = "corps.sh"; // cli/<SH>: 重命名文件时只改这一处
 const roots: string[] = [];
 const fresh = (): string => { const r = mkdtempSync(join(tmpdir(), "at-home-")); roots.push(r); return r; };
 /** 一份带代表性内容的状态目录: secrets / config / 账本 / 名册 / socket 目录。 */
@@ -192,11 +192,11 @@ try {
   const cmd = codexHookCommand("/c/config.jsonc", "/s/d.sock", "/p/dist/cli/codex-hook.js");
   for (const k of ["CORPS_CONFIG=", "CORPS_DAEMON_SOCK="]) assert.ok(cmd.includes(k), k);
   assert.ok(!cmd.includes("WEZARD_") && !cmd.includes("AGENTTEAM_"));
-  assert.ok(isWezardCodexHook(cmd));
+  assert.ok(isCorpsCodexHook(cmd));
   for (const p of ["AGENTTEAM", "WEZARD"]) {
-    assert.ok(isWezardCodexHook(`env ${p}_CONFIG='/c' ${p}_DAEMON_SOCK='/s' node '/p/dist/cli/codex-hook.js'`), `${p} 前缀也认`);
+    assert.ok(isCorpsCodexHook(`env ${p}_CONFIG='/c' ${p}_DAEMON_SOCK='/s' node '/p/dist/cli/codex-hook.js'`), `${p} 前缀也认`);
   }
-  assert.ok(isWezardCodexHook("env WEZARD_CONFIG='/c' WEZARD_DAEMON_BASE='http://x' node '/p/dist/cli/codex-hook.js'"), "TCP 时代的形态也认");
+  assert.ok(isCorpsCodexHook("env WEZARD_CONFIG='/c' WEZARD_DAEMON_BASE='http://x' node '/p/dist/cli/codex-hook.js'"), "TCP 时代的形态也认");
 
   // ── ⑦ 控制 socket 走软链祖先: 目录检查不误伤, 三种写法的客户端都连得上 ────────
   const f = fresh();

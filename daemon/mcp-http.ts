@@ -17,31 +17,30 @@ import type { IncomingMessage } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Logger } from "pino";
 import { DAEMON_TOKEN_FILE, DAEMON_TOKEN_HEADER } from "../shared/daemon-token.js";
-import { createWezardServer, mcpIdentity } from "../mcp/tools.js";
+import { createCorpsServer, mcpIdentity } from "../mcp/tools.js";
 import { toolLatency } from "./tool-latency.js";
 import { json, readBody, type Handler, type HttpServer } from "./http.js";
 import { envOf } from "../shared/home.js";
+import { header, headerFrom } from "../shared/brand-ids.js";
 
-const PANE_HEADER = "x-wezard-pane";
-const SESSION_HEADER = "x-wezard-session";
+// 头名各代都读 (现行 x-corps-*, 升级前就在跑的 pane 的 relay 进程仍发 x-agentteam-* / x-wezard-*): `headerFrom` 按后缀取。
 /** relay 自报头: 有这个头 = 来自 mcp/relay.ts。没有它的 tools/call 是绕开工具面的原始请求
  *  (WendyQuincy0 12-07: 手写 curl POST /mcp 五次) —— 记一条 warn, 当场就能发现。 */
-const RELAY_HEADER = "x-wezard-relay";
+const RELAY_HEADER = "relay"; // 后缀: 读侧 `headerOf(req, RELAY_HEADER)` 各代前缀都认
 /** initialize 之后多久还没见过 tools/list 就判「这个会话的工具面没被发现」。CLI 的 MCP 工具面是
  *  延迟加载的 (Claude Code 走 ToolSearch), 但注册本身一直在; 看不见是发现层的问题, 不是配置。 */
-const DISCOVERY_GRACE_MS = Number(envOf("WEZARD_MCP_DISCOVERY_MS")) || 30_000;
+const DISCOVERY_GRACE_MS = Number(envOf("CORPS_MCP_DISCOVERY_MS")) || 30_000;
 
 // Mirrors the stdio side's env reading: an empty value or a template that never
-// got expanded (`${WEZARD_PANE}` left verbatim in a config) is no identity at all.
-const headerOf = (req: IncomingMessage, name: string): string | undefined => {
-  const raw = req.headers[name];
-  const v = (Array.isArray(raw) ? raw[0] : raw)?.trim();
+// got expanded (`${CORPS_PANE}` left verbatim in a config) is no identity at all.
+const headerOf = (req: IncomingMessage, suffix: string): string | undefined => {
+  const v = headerFrom((n) => { const raw = req.headers[n]; return (Array.isArray(raw) ? raw[0] : raw)?.trim(); }, suffix);
   return !v || v.includes("${") ? undefined : v;
 };
 
 const identityOf = (req: IncomingMessage): { sessionId?: string; tmuxPane?: string } => {
-  const sessionId = headerOf(req, SESSION_HEADER);
-  const tmuxPane = headerOf(req, PANE_HEADER);
+  const sessionId = headerOf(req, "session");
+  const tmuxPane = headerOf(req, "pane");
   return { ...(sessionId ? { sessionId } : {}), ...(tmuxPane ? { tmuxPane } : {}) };
 };
 
@@ -92,7 +91,7 @@ const handlePost = (log: Logger, tokenOk: (req: IncomingMessage) => boolean, onT
   const ident = identityOf(req);
   const rpcs = rpcOf(body);
   const viaRelay = !!headerOf(req, RELAY_HEADER);
-  const server = createWezardServer();
+  const server = createCorpsServer();
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   // 请求结束就收掉这一对: 不关的话每个请求都留一个 transport + 一份注册表。
   res.on("close", () => {
@@ -113,7 +112,7 @@ const handlePost = (log: Logger, tokenOk: (req: IncomingMessage) => boolean, onT
       if (rpc.method === "initialize") armDiscovery(ident, log, onToolsListMissing);
       if (rpc.method === "tools/list" || rpc.method === "tools/call") markDiscovered(ident);
       if (rpc.method === "tools/call" && !viaRelay) {
-        log.warn({ tool, ...fields }, "mcp: tools/call 不带 x-wezard-relay —— 绕开了 relay 的工具面 (多半是手写 curl / 自建 MCP 客户端)");
+        log.warn({ tool, ...fields }, `mcp: tools/call 不带 ${header("relay")} —— 绕开了 relay 的工具面 (多半是手写 curl / 自建 MCP 客户端)`);
       }
       if (rpc.method === "initialize" || rpc.method === "tools/call") log.info({ method: rpc.method, ...(tool ? { tool } : {}), ...fields }, "mcp http");
       else log.debug({ method: rpc.method, ...fields }, "mcp http");

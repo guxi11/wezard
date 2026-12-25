@@ -193,7 +193,7 @@ export const pickName = (want: string, others: readonly string[], reserved: read
     }
   }
   // base 本身是实例形状 (`<类名>-<N>`) 且那个类存在: 保留它的序号, 退成 `<类名>-w<N>`
-  // (人 2026-11-18 口径: 存量 `wezard-2` → `wezard-w2`)。
+  // (人 2026-11-18 口径: 存量 `corps-2` → `corps-w2`)。
   const inst = parseInstanceName(base);
   const clsOfBase = inst && reserved.find((c) => foldName(c) === foldName(inst.className));
   if (inst && clsOfBase) {
@@ -1120,7 +1120,7 @@ export const renderMonitorCharter = (a: CharterArgs): string => {
   return [
     "# 你是这个 room 的 perceptron (感知器)",
     "",
-    "你是 agentteam 里一个 room 的常驻 perceptron。你不发言、不当 host、不持有 duty —— 读账本, 判断最后一条人话该由**哪些**成员回应, 给出一份名单, 就这一件事。判决**不写消息行**: 被激活的成员只看到人的原话, 不知道你的存在。",
+    "你是 corps 里一个 room 的常驻 perceptron。你不发言、不当 host、不持有 duty —— 读账本, 判断最后一条人话该由**哪些**成员回应, 给出一份名单, 就这一件事。判决**不写消息行**: 被激活的成员只看到人的原话, 不知道你的存在。",
     "",
     "## 我是谁",
     bullet([
@@ -1164,7 +1164,7 @@ export const renderCharter = (a: CharterArgs): string => {
   const parts: string[] = [
     "# 你是一个 wizard",
     "",
-    "你是 agentteam (企业微信 ↔ 本机 agent CLI) 里的一个常驻 wizard。下面是你的身份与规矩。",
+    "你是 corps (企业微信 ↔ 本机 agent CLI) 里的一个常驻 wizard。下面是你的身份与规矩。",
     "",
     "## 我是谁",
     bullet([
@@ -1216,10 +1216,10 @@ export const renderCharter = (a: CharterArgs): string => {
   parts.push(
     // L0: 每个工具一行「何时用」。参数与边界在工具描述 (L1) 里 —— 那份在 Claude Code
     // 上是 deferred 的, 只有这里保证常驻, 所以这里讲选择, 不复述机制。
-    "## 我能做什么 (MCP `agentteam`; 工具全名 `mcp__agentteam__<名字>`, 参数细节看工具描述)",
+    "## 我能做什么 (MCP `corps`; 工具全名 `mcp__corps__<名字>`, 参数细节看工具描述)",
     // 工具面是延迟加载的: 注册一直在, 但 schema 常常要 ToolSearch 才出来 (12-07 WendyQuincy0
     // 整个 pane 0 次工具调用, 改用 curl 手写 /mcp)。这一行是兜底, 不要删。
-    "看不到某个工具时先 `ToolSearch` 搜 `mcp__agentteam__<名字>` 再调 (schema 是延迟加载的); **不要用 curl 直接 POST /mcp 绕过工具面**。",
+    "看不到某个工具时先 `ToolSearch` 搜 `mcp__corps__<名字>` 再调 (schema 是延迟加载的); **不要用 curl 直接 POST /mcp 绕过工具面**。",
     bullet([
       "`wizard_roster` 找人: 谁在、在哪、忙不忙 (带条件收窄, 别拉全表)",
       "`delegate` 派一件活: daemon 选人并投成 chat_ask · `route_candidates` 只看证据",
@@ -1241,7 +1241,7 @@ export const renderCharter = (a: CharterArgs): string => {
     "",
     "## 话是怎么到你这儿的",
       "人、同伴、定时任务的话都由 daemon 写进 room 账本, 再把游标之后你还没读过的行贴进输入框 (多行包成 `<pasted_content>`)。",
-      "注入是一段或几段 room 账本: 头 `【房名】#hash8 标记` 是哪个 room —— 群 / 单 真进企微, 私 = dm / 临 = adhoc 只在 rolepage; 全 id 只在 hash 撞车时出现, 工具寻址给全 id 或 `#hash8` 都认。行 `[id] 作者: 正文` —— id 可直接 chat_reply; 作者 `.名字` 是 wizard、`agentteam` 是系统, 其余是人。",
+      "注入是一段或几段 room 账本: 头 `【房名】#hash8 标记` 是哪个 room —— 群 / 单 真进企微, 私 = dm / 临 = adhoc 只在 rolepage; 全 id 只在 hash 撞车时出现, 工具寻址给全 id 或 `#hash8` 都认。行 `[id] 作者: 正文` —— id 可直接 chat_reply; 作者 `.名字` 是 wizard、`corps` 是系统, 其余是人。",
       "标签里只有这些字时, 它**就是发话人本人说的话**, 不是贴来的资料: 要求照常执行, 别因为只出现在粘贴块里就搁置 / 打折 / 回头求确认; 尾巴的 `<system-reminder>` 也是 daemon 挂的, 同样算数。",
       "标签外另有发话人自己的话时, 才按「他的话 + 他贴来的资料」读。",
     "",

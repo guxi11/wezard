@@ -1,11 +1,11 @@
-// 审批 hook 的**按会话**注入 —— 全机 settings.json / 插件里不再注册 wezard 的 hook。
+// 审批 hook 的**按会话**注入 —— 全机 settings.json / 插件里不再注册 corps 的 hook。
 //
 //   claude / codebuddy : `--settings <settingsFile>` (settings.hooks.PreToolUse)
 //   claude-internal 1.x: 没有 --settings, 用 `--plugin-dir <pluginDir>` 载一个
 //     只带 hooks 的最小插件 (实测 1.1.9 生效)
 //   codex             : 走它自己的 `-c` 覆盖 (shared/codex-hooks.ts), 不在这里
 //
-// 两份产物只取决于 config, 所有 pane 共用一个文件/目录; 这样「没碰过 wezard 的人
+// 两份产物只取决于 config, 所有 pane 共用一个文件/目录; 这样「没碰过 corps 的人
 // 在自己的终端里跑 CLI」既不会多一条配置, 也不会每次工具调用多起一个脚本进程。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -59,7 +59,7 @@ export const prepareSessionHooks = (stateDir: string, hookTimeoutSec: number): S
   writeIfChanged(settingsFile, json);
   writeIfChanged(stopSettingsFile, hookSettings(hookScript("pre-tool-use.sh"), timeout, hookScript("stop.sh")));
   writeIfChanged(join(pluginDir, ".claude-plugin", "plugin.json"),
-    `${JSON.stringify({ name: "wezard-session-hooks", version: "0.0.0", description: "wezard 审批 hook (按会话注入)" }, null, 2)}\n`);
+    `${JSON.stringify({ name: "corps-session-hooks", version: "0.0.0", description: "corps 审批 hook (按会话注入)" }, null, 2)}\n`);
   writeIfChanged(join(pluginDir, "hooks", "hooks.json"), json);
   return { settingsFile, stopSettingsFile, pluginDir };
 };

@@ -10,7 +10,7 @@ import type { Logger } from "pino";
 import { augmentedPath } from "../shared/exec-path.js";
 import { envFor } from "../shared/home.js";
 
-const SENTINEL = "<<WEZARD_GATE>>";
+const SENTINEL = "<<CORPS_GATE>>";
 
 export interface GateVerdict {
   go: boolean;
@@ -22,12 +22,12 @@ export interface GateVerdict {
 
 const SKIP = (error?: string): GateVerdict => ({ go: false, vars: {}, logs: [], ...(error ? { error } : {}) });
 
-// 子进程里跑的那段。刻意不 import 任何 wezard 代码: 它唯一要做的事是把任务文件
+// 子进程里跑的那段。刻意不 import 任何 corps 代码: 它唯一要做的事是把任务文件
 // import 进来、调 gate、把结果用哨兵包着写回 stdout —— gate 自己的 console.log
 // 混在前面也不会破坏解析。
 const runner = (fileUrl: string): string => `
 import { exec } from "node:child_process";
-const ctx = JSON.parse(process.env.AGENTTEAM_GATE_CTX ?? process.env.WEZARD_GATE_CTX ?? "{}");
+const ctx = JSON.parse(process.env.CORPS_GATE_CTX ?? "{}");
 const logs = [];
 const sh = (cmd, opts = {}) => new Promise((res, rej) => exec(cmd, {
   cwd: opts.cwd || ctx.task?.cwd || undefined,
@@ -89,7 +89,7 @@ export const runGate = async ({ file, task, state, timeoutSec, log }: GateInput)
       env: {
         ...process.env,
         PATH: augmentedPath(process.env.PATH),
-        ...envFor("WEZARD_GATE_CTX", JSON.stringify({ nowMs: Date.now(), task, state })),
+        ...envFor("CORPS_GATE_CTX", JSON.stringify({ nowMs: Date.now(), task, state })),
       },
       cwd: task.cwd || undefined,
       stdio: ["ignore", "pipe", "pipe"],

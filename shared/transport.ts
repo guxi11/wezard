@@ -1,4 +1,4 @@
-// 接入层契约 (agentteam 阶段 2 · P2-contract): 一个 IM 传输 (企微 / 微信 / 飞书 / Slack) 对 daemon 的全部承诺。
+// 接入层契约 (corps 阶段 2 · P2-contract): 一个 IM 传输 (企微 / 微信 / 飞书 / Slack) 对 daemon 的全部承诺。
 // 纯类型 + 纯函数, 无 IO, 不 import daemon / 企微 SDK。设计见 docs/evolve/agentteam-transport.md §2-§3;
 // 本文件以现有代码为准修正了设计稿 (修正点见文末「相对设计稿的修正」)。**本节点只落契约, 没有任何调用方接线。**
 //

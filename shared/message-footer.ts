@@ -48,8 +48,8 @@ const endsWithClosedFence = (content: string): boolean => {
     lines.slice(0, -1).some((line) => /^\s*(`{3,}|~{3,})/.test(line));
 };
 
-/** 别的 wezard 机器人的出站气泡: `withMessageFooter` 一律以 `[✦](…/role?id=…)` 收尾。
- *  入站拿它认「这不是人说的话」—— 只认形状 (域名/路径前缀不问), 别的 wezard 实例也认得出。 */
+/** 别的 corps 机器人的出站气泡: `withMessageFooter` 一律以 `[✦](…/role?id=…)` 收尾。
+ *  入站拿它认「这不是人说的话」—— 只认形状 (域名/路径前缀不问), 别的 corps 实例也认得出。 */
 const BOT_FOOTER = new RegExp(`\\n?\\s*\\[(?:${GLYPH_SRC})\\]\\(\\s*https?:\\/\\/[^\\s)]*\\/role\\?[^\\s)]*\\)\\s*$`, "u");
 export const endsWithBotFooter = (text: string): boolean => BOT_FOOTER.test(text);
 

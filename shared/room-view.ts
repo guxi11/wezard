@@ -106,7 +106,7 @@ export const roomKindOf = (s: RoomState): RoomKind => s.kind ?? KIND_BY_PREFIX(s
 
 const stripMd = (t: string): string => t.replace(/[`*_~|#>]/g, "").replace(/\s+/g, " ").trim();
 
-/** 第一条人话 (author 是人、有正文) 的缩略: 去 wezard 尾巴 / markdown, 折空白, 超长截断加 …。 */
+/** 第一条人话 (author 是人、有正文) 的缩略: 去 corps 尾巴 / markdown, 折空白, 超长截断加 …。 */
 export const FIRST_ASK_CHARS = 20;
 export const firstAskOf = (s: RoomState): string => {
   const row = s.msgs.find((m) => m.author.kind === "human" && stripMd(rowText(m)));

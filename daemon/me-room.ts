@@ -32,8 +32,8 @@ export const meUserOf = (room: string): string => meUser(room.slice(3));
 export const meTargetOf = (userid: string): string => keyOf("user:" + meUser(userid), ME_TAG);
 export const isMeTarget = (target: string): boolean => baseOfKey(target).startsWith("user:") && tagOfKey(target) === ME_TAG;
 
-/** me 的默认工作区 (人 2026-11-24 纠正「不要这个目录, 换成用户 wezard 配置目录」): 用户的
- *  wezard 配置根 —— 就是 config 的 sourcePath 所在目录 (缺省 `~/.wezard`), 不是某条业务仓库。
+/** me 的默认工作区 (人 2026-11-24 纠正「不要这个目录, 换成用户 corps 配置目录」): 用户的
+ *  corps 配置根 —— 就是 config 的 sourcePath 所在目录 (缺省 `~/.corps`), 不是某条业务仓库。
  *  me 是用户自己的分身, 不属于任何项目。 */
 export const meWorkspaceOf = (sourcePath: string): string => (sourcePath ? dirname(sourcePath) : "");
 

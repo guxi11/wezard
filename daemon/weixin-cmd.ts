@@ -1,7 +1,7 @@
 // `/wx` 命令、`/wx/*` 路由、绑定落定后的那几件事、微信侧的 SendMedia。
 //
 // 门槛: 二维码就是授权凭据 —— 谁扫了谁就能驱动本机。所以只有审批人 (wxAdmins) 能发起; 判据只有
-// 发话人, 不看在哪个聊天 (对 wezard 单聊群聊都是 chat), 码与进度回发起的那个聊天。本机终端 (`wezard wx bind`) 发起的
+// 发话人, 不看在哪个聊天 (对 corps 单聊群聊都是 chat), 码与进度回发起的那个聊天。本机终端 (`corps wx bind`) 发起的
 // 要先给审批人推一张确认卡, 点了才出码 —— 口令每个 wizard 都读得到, 光凭口令等于任何 wizard 都能
 // 给本机多开一个微信入口。
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
@@ -49,7 +49,7 @@ const ago = (t?: number): string => {
 
 export const renderAccounts = (cfg: Config, xs: readonly WxAccount[]): string =>
   xs.length === 0
-    ? "[agentteam] 还没有绑定微信。"
+    ? "[corps] 还没有绑定微信。"
     : [
       `*微信 ClawBot* (${xs.length}/${cfg.weixin.maxAccounts}${cfg.weixin.enabled ? "" : " · ⚠️ 通道未开启"})`,
       ...xs.map((a, i) => {
@@ -114,7 +114,7 @@ export const revokeAllow = (cfg: Config, sourcePath: string, chatId: string): vo
 
 // ── 二维码 ───────────────────────────────────────────────────────────
 export const qrPng = async (content: string): Promise<string> => {
-  const dir = join(tmpdir(), "wezard-wx");
+  const dir = join(tmpdir(), "corps-wx");
   mkdirSync(dir, { recursive: true });
   const path = join(dir, `qr-${Date.now().toString(36)}.png`);
   writeFileSync(path, await QRCode.toBuffer(content, { type: "png", width: 420, margin: 2 }));
@@ -173,24 +173,24 @@ export const makeWxCommands = (d: CmdDeps) => async (ctx: WxCmdCtx, cmd: WxComma
   const { cfg, wx } = d;
   if (!isWxAdmin(cfg, ctx.sender)) {
     d.log.info({ sender: ctx.sender, chat: ctx.chat, admins: wxAdmins(cfg) }, "/wx rejected: not an admin");
-    return ctx.reply(`[agentteam] \`/wx\` 只有审批人能用 (approval.approvers; 空则 defaultChat 与 allowFrom 里的人), 你是 \`${ctx.sender}\``);
+    return ctx.reply(`[corps] \`/wx\` 只有审批人能用 (approval.approvers; 空则 defaultChat 与 allowFrom 里的人), 你是 \`${ctx.sender}\``);
   }
   if (cmd.verb === "help") return ctx.reply(HELP);
   if (cmd.verb === "list") return ctx.reply(renderAccounts(cfg, wx.list()));
   if (cmd.verb === "bind") {
-    if (!cfg.weixin.enabled) return ctx.reply("[agentteam] 微信通道未开启: 先 `config_set weixin.enabled=true` (放权项, 会推卡确认), reload 后再 `/wx bind`");
+    if (!cfg.weixin.enabled) return ctx.reply("[corps] 微信通道未开启: 先 `config_set weixin.enabled=true` (放权项, 会推卡确认), reload 后再 `/wx bind`");
     const r = wx.startBind(ctx.sender, cmd.name, wecomBindSink(d, ctx.chat), ctx.chat);
-    return r.ok ? undefined : ctx.reply(`[agentteam] ${r.reason}`);
+    return r.ok ? undefined : ctx.reply(`[corps] ${r.reason}`);
   }
   if (cmd.verb === "code") {
     const r = wx.submitCode(ctx.sender, cmd.code);
-    return ctx.reply(r.ok ? "🔢 配对码已提交, 校验中…" : `[agentteam] ${r.reason}`);
+    return ctx.reply(r.ok ? "🔢 配对码已提交, 校验中…" : `[corps] ${r.reason}`);
   }
   const a = pickAccount(cfg, wx.list(), cmd.arg);
-  if (!a) return ctx.reply(`[agentteam] 认不出要解绑哪个: \`${cmd.arg || "(空)"}\`\n\n${renderAccounts(cfg, wx.list())}`);
+  if (!a) return ctx.reply(`[corps] 认不出要解绑哪个: \`${cmd.arg || "(空)"}\`\n\n${renderAccounts(cfg, wx.list())}`);
   const r = wx.unbind(a.chatId);
   if (r.ok) revokeAllow(cfg, d.sourcePath, a.chatId);
-  return ctx.reply(r.ok ? `🗑️ 已解绑 \`${chatNameOf(cfg, `chat:${a.chatId}`) || a.chatId}\` (群聊、wizard 与记录保留; 微信客户端里那个对话可能还在, 但已无人应答)` : `[agentteam] ${r.reason}`);
+  return ctx.reply(r.ok ? `🗑️ 已解绑 \`${chatNameOf(cfg, `chat:${a.chatId}`) || a.chatId}\` (群聊、wizard 与记录保留; 微信客户端里那个对话可能还在, 但已无人应答)` : `[corps] ${r.reason}`);
 };
 
 // inbound 的 gate 只认这一个钩子, 不改 installInboundRouter 的签名。

@@ -7,7 +7,7 @@ import { installInboundRouter } from "../daemon/inbound.js";
 import { bindTagLinker, createdAck, parseTagHeader, WIZARD_MARK } from "../shared/session-label.js";
 
 // room 口径 (fix-task §8.3): /new 的会话边界确认只有一种形态 —— mirror 的
-// pushProjectInfo 发 createdAck (裸 `🧙 <name> created`, 不带 [agentteam] 前缀),
+// pushProjectInfo 发 createdAck (裸 `🧙 <name> created`, 不带 [corps] 前缀),
 // 不论什么群; daemon (inbound) 不再补发任何确认 (出站门已废, 「严格群被静音要补
 // 一条」的前提不存在了)。name = 该会话的 wizard 名 (displayName, 与气泡头同源)。
 // 驱动的是真的 inbound 路由闭包, 只把 client / bridge 换成记录器。
@@ -20,7 +20,7 @@ bindTagLinker({ urlOf: () => undefined, resolve: () => undefined, nameOf: (t) =>
 
 const ack = createdAck("chat:room");
 assert.equal(ack, `${WIZARD_MARK} Nova created`, "room 口径: 唯一形态, 带身份名与记号");
-assert.doesNotMatch(ack, /^\[(mirror|wezard)\]/, "created 不带系统前缀 (前缀写法只留给 daemon 系统行那一处)");
+assert.doesNotMatch(ack, /^\[(mirror|corps)\]/, "created 不带系统前缀 (前缀写法只留给 daemon 系统行那一处)");
 // 名字拿不到也要有记号 —— 不出现空白身份。
 assert.equal(createdAck(undefined), `${WIZARD_MARK} created`);
 // 记号必须与气泡头同一个原子: tagHead 的头就是 `WIZARD_MARK name`, 这里用它做前缀原子。
@@ -117,18 +117,18 @@ NAMES = {};
   const s = session({ "chat:room": { speech: "strict" } }, async () => ({ ok: false, reason: "spawn denied" }));
   await s.send("group", "room", "/new");
   assert.equal(s.replies.length, 1);
-  assert.match(s.replies[0]!, /^\[agentteam\] \/new failed: spawn denied$/);
+  assert.match(s.replies[0]!, /^\[corps\] \/new failed: spawn denied$/);
 }
 
 // 5) 「不过门」的那批命令回执 (replyText → 直发 replyStream) 照常到人。
-for (const [command, pattern] of [["/pwd", /^\/repo\/current$/], ["/help", /\/new/], ["/id", /^\[agentteam\]|user:tester/]] as const) {
+for (const [command, pattern] of [["/pwd", /^\/repo\/current$/], ["/help", /\/new/], ["/id", /^\[corps\]|user:tester/]] as const) {
   const s = session({ "chat:room": { speech: "strict" } });
   await s.send("group", "room", command);
   assert.equal(s.replies.length, 1, `${command} 恰有一条回执`);
   assert.match(s.replies[0]!, pattern as RegExp, `${command} 的回执内容不变`);
 }
 
-// 6) /clear 的边界确认: room 口径统一裸 "cleared" (不再分群加 [agentteam] 前缀)。
+// 6) /clear 的边界确认: room 口径统一裸 "cleared" (不再分群加 [corps] 前缀)。
 //    /clear 的确认在 mirror 的 dispatch 闭包里 (无 live stream), 抽出来直接跑。
 {
   const mirror = readFileSync("daemon/mirror-bridge.ts", "utf8");
@@ -155,7 +155,7 @@ for (const [command, pattern] of [["/pwd", /^\/repo\/current$/], ["/help", /\/ne
 
 // 7) [mirror] 系统行本来就是白名单成员 (注入超时 / 代按 / 投递失败)。
 for (const line of ["[mirror] ✗ 注入超时 120s — tmux 无响应, 本轮已放弃。", "[mirror] 🚫 已拒绝 CLI 确认", "[mirror] ⚠️ 消息已发送,但目标会话似乎正忙或未响应"]) {
-  assert.match(line, /^\[(mirror|wezard)\]/, `${line.slice(0, 14)}… 走系统行白名单`);
+  assert.match(line, /^\[(mirror|corps)\]/, `${line.slice(0, 14)}… 走系统行白名单`);
 }
 
 console.log("room 口径会话边界回执: created/cleared 各只剩裸文案一种形态, daemon /new 零补发; 不过门的命令回执照常");

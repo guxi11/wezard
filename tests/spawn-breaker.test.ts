@@ -38,7 +38,7 @@ for (let i = 0; i < 10; i++) assert.equal(b.gate("c", i).allow, true);
 const g = ConfigSchema.parse({ bot: { botId: "b", secret: "s" } }).wrc.spawnGuard;
 assert.deepEqual(g, { maxRespawns: 4, windowMin: 10, hardMaxPanes: 120 });
 
-// retireShellPane (vm: 从 mirror-bridge 源码切出来): 只收带 @agentteam_managed (或旧 @wezard_managed) 且前台是 shell 的。
+// retireShellPane (vm: 从 mirror-bridge 源码切出来): 只收带 @corps_managed (或旧 @corps_managed) 且前台是 shell 的。
 const src = readFileSync(new URL("../daemon/mirror-bridge.ts", import.meta.url), "utf8");
 const at = src.indexOf("const retireShellPane = async");
 const code = ts.transpileModule(src.slice(at, src.indexOf("// Recover only an exact SessionStart", at)) + "\nreturn retireShellPane;", {

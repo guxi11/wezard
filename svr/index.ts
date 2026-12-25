@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// wezard svr — 独立的 detail 中转服务。部署到 chat + cli 都可达的网络机器上,
+// corps svr — 独立的 detail 中转服务。部署到 chat + cli 都可达的网络机器上,
 // cli/daemon 端把 tool/approval 详情 POST 过来, chat 用户点卡片链接直连本机浏览。
 //
 // 只有三条业务路由:
@@ -73,9 +73,9 @@ const buildDefaults = (): Args => {
       port: s.port || fallback.port,
       portSpan: s.portSpan ?? fallback.portSpan,
       stateDir: s.stateDir || fallback.stateDir,
-      // 账本目录跟着同一份配置里 daemon 的 stateDir 走 (以前写死 ~/.wezard/state/rooms, daemon 换了 stateDir 就读空)。
-      roomsDir: envOf("WEZARD_ROOMS_DIR") || s.roomsDir || roomsDirOf(config.daemon.stateDir),
-      statsDir: envOf("WEZARD_STATS_DIR") || s.statsDir || statsDirOf(config.daemon.stateDir),
+      // 账本目录跟着同一份配置里 daemon 的 stateDir 走 (以前写死 ~/.corps/state/rooms, daemon 换了 stateDir 就读空)。
+      roomsDir: envOf("CORPS_ROOMS_DIR") || s.roomsDir || roomsDirOf(config.daemon.stateDir),
+      statsDir: envOf("CORPS_STATS_DIR") || s.statsDir || statsDirOf(config.daemon.stateDir),
       tokenFile: s.tokenFile || fallback.tokenFile,
       token: s.token || undefined,
       logLevel: (s.logLevel as pino.Level) || fallback.logLevel,
@@ -110,17 +110,17 @@ const parseArgs = (argv: readonly string[]): Args => {
 
 const printHelp = (): void => {
   // eslint-disable-next-line no-console
-  console.log(`agentteam svr — standalone detail relay
+  console.log(`corps svr — standalone detail relay
 
-Defaults come from ~/.wezard/config.jsonc (svr.*) when present; CLI overrides.
+Defaults come from ~/.corps/config.jsonc (svr.*) when present; CLI overrides.
 
   --host <ip>        bind address (default 0.0.0.0)
   --port <n>         listen port  (default 17891)
   --port-span <n>    port taken → try +1 … +n (default ${DEFAULT_PORT_SPAN}); all taken → exit ${EXIT_CONFIG}
-  --state <dir>      state dir    (default ~/.wezard/svr)
+  --state <dir>      state dir    (default ~/.corps/svr)
   --rooms <dir>      daemon 的 room 账本 (只读, default <daemon.stateDir>/rooms)
   --token <t>        bearer token (default: generate + persist to --token-file)
-  --token-file <p>   token persist path (default ~/.wezard/svr-token)
+  --token-file <p>   token persist path (default ~/.corps/svr-token)
   --log-level <lvl>  pino level   (default info)
 `);
 };
@@ -185,7 +185,7 @@ const isDetailRecord = (v: unknown): v is DetailRecord => {
 
 const main = async (): Promise<void> => {
   const args = parseArgs(process.argv.slice(2));
-  const log = pino({ level: args.logLevel, name: "agentteam-svr" });
+  const log = pino({ level: args.logLevel, name: "corps-svr" });
   const stateDir = expandHome(args.stateDir);
   mkdirSync(stateDir, { recursive: true });
   const token = loadOrCreateSvrToken(args.tokenFile, args.token);
@@ -305,7 +305,7 @@ const main = async (): Promise<void> => {
   if (!r.ok) {
     const last = Math.min(65535, args.port + Math.max(0, args.portSpan));
     // eslint-disable-next-line no-console
-    console.error(`[agentteam-svr] cannot listen on ${args.host}:${args.port}${last > args.port ? `..${last}` : ""} (${r.code}: ${r.message}); free a port or change svr.port / svr.portSpan`);
+    console.error(`[corps-svr] cannot listen on ${args.host}:${args.port}${last > args.port ? `..${last}` : ""} (${r.code}: ${r.message}); free a port or change svr.port / svr.portSpan`);
     try { writePorts(portsFile, { svr: null }); } catch { /* 起不来时写不了也无妨 */ }
     process.exit(process.env.XPC_SERVICE_NAME && process.env.XPC_SERVICE_NAME !== "0" ? 0 : EXIT_CONFIG);
   }
@@ -317,13 +317,13 @@ const main = async (): Promise<void> => {
     const base = `http://${displayHost}:${port}`;
     if (port !== args.port) log.warn({ preferred: args.port, port }, "preferred port taken, listening on the next free one");
     // eslint-disable-next-line no-console
-    console.log(`[agentteam-svr] listening on ${args.host}:${port}`);
+    console.log(`[corps-svr] listening on ${args.host}:${port}`);
     // eslint-disable-next-line no-console
-    console.log(`[agentteam-svr] base URL: ${base}`);
+    console.log(`[corps-svr] base URL: ${base}`);
     // eslint-disable-next-line no-console
-    console.log(`[agentteam-svr] token:    ${token}`);
+    console.log(`[corps-svr] token:    ${token}`);
     // eslint-disable-next-line no-console
-    console.log(`\nAdd to ~/.wezard/config.jsonc on every daemon host:
+    console.log(`\nAdd to ~/.corps/config.jsonc on every daemon host:
   "daemon": {
     "detailRemoteBase":  "${base}",
     "detailRemoteToken": "${token}"
@@ -342,6 +342,6 @@ const main = async (): Promise<void> => {
 
 main().catch((e) => {
   // eslint-disable-next-line no-console
-  console.error("[agentteam-svr] fatal:", e);
+  console.error("[corps-svr] fatal:", e);
   process.exit(1);
 });

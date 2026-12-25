@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 迁移入口 (契约 §6): 只读源, 写 <stateDir>/rooms/*.jsonl 与 rooms/_archive/ —— 原文件一个字不改。
-//   node dist/cli/migrate-rooms.js [--dry-run] [--home <dir>]       缺省 home = ~/.wezard
+//   node dist/cli/migrate-rooms.js [--dry-run] [--home <dir>]       缺省 home = ~/.corps
 //
 // 账本目录与 daemon 同一处推导 (shared/room.ts roomsDirOf + loadConfig().daemon.stateDir);
 // --home 只挪旧源 (wizards.json / routes.jsonl / state/...), 不挪账本 —— 2026-11-19 切换
@@ -108,7 +108,7 @@ const configSteward = (): ((chat: string) => string | undefined) => {
 };
 
 export interface MigrateOptions {
-  /** wezard 的 home (缺省 ~/.agentteam): 旧源 (wizards.json / routes.jsonl / state/…) 的根。 */
+  /** corps 的 home (缺省 ~/.corps): 旧源 (wizards.json / routes.jsonl / state/…) 的根。 */
   home: string;
   /** 账本基目录: 迁移写 <stateDir>/rooms。缺省 = loadConfig().daemon.stateDir —— daemon 读哪儿迁移就写哪儿,
    *  两边是同一个 roomsDirOf 推导 (tests/room-ledger-dir.test.ts 钉住)。测试注入指向自己的临时目录。 */
@@ -188,7 +188,7 @@ if (entry && pathToFileURL(entry).href === import.meta.url) {
     main();
   } catch (e) {
     // eslint-disable-next-line no-console
-    console.error("[agentteam] migrate-rooms: " + (e as Error).message);
+    console.error("[corps] migrate-rooms: " + (e as Error).message);
     process.exit(1);
   }
 }

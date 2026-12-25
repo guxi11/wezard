@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { expandHome } from "./paths.js";
 import { DAY_MS, PAR_STEP, WINDOWS, buildLanes, buildParCoarse, buildParFine, buildView, dedupeRows, foldRows, mergeBuckets, parBucketOk, parseStatLines, rowTime, type Buckets, type LanesView, type ParBucket, type ParView, type StatRow, type StatsView, type WinName } from "./stats.js";
 
-// stateDir 常是 "~/.wezard/state" 原文: 不展开会在 daemon 的 cwd 下建出字面 "~" 目录, 实时行全写丢。
+// stateDir 常是 "~/.corps/state" 原文: 不展开会在 daemon 的 cwd 下建出字面 "~" 目录, 实时行全写丢。
 export const statsDirOf = (stateDir: string): string => join(expandHome(stateDir), "stats");
 
 /** 原始日文件留多少天; 更早的只剩 .agg.json。 */

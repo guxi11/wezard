@@ -80,7 +80,7 @@ assert.equal(pickerPolicy(mode, "codebuddy", dangerous, true).decision, "allow",
 mode.approval.mode = "danger";
 mode.approval.askRules = ["Bash(git push *)"];
 assert.equal(pickerPolicy(mode, "codebuddy", dangerous, true).decision, "manual");
-const self = parseConfirmContext(frame("unused", "mcp__wezard__set_model").replace('{"command":"unused"}', '{"scope":"default"}'));
+const self = parseConfirmContext(frame("unused", "mcp__corps__set_model").replace('{"command":"unused"}', '{"scope":"default"}'));
 assert.equal(self.complete, true);
 assert.ok(pickerPolicy(mode, "codebuddy", self, true).forceSingle);
 
@@ -120,7 +120,7 @@ const realCodebuddyPicker = `∴ Thought
    列出 memory 目录与两个工作区
 ────────────────────────────────────────────────────────────────────────────────
  Hook PreToolUse: Bash requires confirmation:
-   wezard: send_card_fail:invalid chatid, hint: [123]
+   corps: send_card_fail:invalid chatid, hint: [123]
  > 1. Yes
    2. Yes, and don't ask again for session (shift + tab)
    3. No, and tell CodeBuddy what to do differently (escape)`;

@@ -13,7 +13,7 @@ const urlOf = (t: string) => `https://own.test/base/role?id=ticket&role=${encode
 const resolve = (n: string) => known.find((t) => nameOf(t) === n);
 const trusted = (u: string) => footerTarget(u, "https://own.test/base/", () => worker, (t) => known.includes(t));
 bindTagLinker({ urlOf, nameOf, resolve, targetOfUrl: trusted, voiceOf: (t) => t === voice ? home : t });
-const cfg = ConfigSchema.parse({ bot: { botId: "test", secret: "test" }, chats: { wezard: home, other: foreignDefault } });
+const cfg = ConfigSchema.parse({ bot: { botId: "test", secret: "test" }, chats: { corps: home, other: foreignDefault } });
 const policy = responseFormatPolicy(cfg, { chatid: "admin" }, urlOf)!;
 const head = (t: string) => `[.${nameOf(t)}](${urlOf(t)}): `;
 const footer = ` [✦](${urlOf(home)})`;

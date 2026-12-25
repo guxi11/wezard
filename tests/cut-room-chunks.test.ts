@@ -1,4 +1,4 @@
-// P2-cut-room 返工: ① 帖子的文件只发一次 (fileRouteOf) ② 超长正文在中间件按页拆, 每页各带作者头 + footer (别的 wezard 机器人认「以 footer 收尾」丢机器人气泡)
+// P2-cut-room 返工: ① 帖子的文件只发一次 (fileRouteOf) ② 超长正文在中间件按页拆, 每页各带作者头 + footer (别的 corps 机器人认「以 footer 收尾」丢机器人气泡)
 //   ③ 企微适配器对空文本不发空 markdown / 空评论 (素材照发)
 // 运行: npx tsx tests/cut-room-chunks.test.ts
 import assert from "node:assert/strict";
@@ -16,7 +16,7 @@ import { createWecomTransport } from "../daemon/transport/wecom/index.js";
 import { FakeWecomClient } from "./support/fake-wecom-client.js";
 
 const log = pino({ level: "silent" });
-const cfg = ConfigSchema.parse({ bot: { botId: "aibTEST", secret: "s" }, daemon: { stateDir: join(mkdtempSync(join(tmpdir(), "cut-room-chunks-")), "state") }, chats: { wezard: "user:admin" } });
+const cfg = ConfigSchema.parse({ bot: { botId: "aibTEST", secret: "s" }, daemon: { stateDir: join(mkdtempSync(join(tmpdir(), "cut-room-chunks-")), "state") }, chats: { corps: "user:admin" } });
 const worker = "user:admin#worker";
 const urlOf = (t: string) => `https://own.test/base/role?id=ticket&role=${encodeURIComponent(t)}`;
 bindTagLinker({
@@ -58,7 +58,7 @@ const checkPages = (pages: string[], label: string): void => {
   const short = paginate(head + "短话", MAX, footer);
   assert.equal(short.length, 1);
   assert.equal(short[0], footer(head + "短话"), "放得下的消息与不分页同形");
-  assert.deepEqual(paginate("[agentteam] 无头系统行", MAX, footer), ["[agentteam] 无头系统行"], "无头正文不挂 footer 也不加页码");
+  assert.deepEqual(paginate("[corps] 无头系统行", MAX, footer), ["[corps] 无头系统行"], "无头正文不挂 footer 也不加页码");
 }
 {
   // 经 registry + 企微适配器: 每个真发出去的气泡 (群 markdown / 帖子评论) 都带头带尾

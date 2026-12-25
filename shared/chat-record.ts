@@ -2,7 +2,7 @@
 // 这里只有「怎么切一批上下文」与「怎么渲染」。
 //
 // 一行 = 一个聊天里的一句可见话: 人 (kind=human, author=userid) / wizard (裸名) /
-// 系统 ([agentteam]·[mirror] 通知、卡片)。`chat` 是稳定聊天键 (base principal, `chat:wr…` /
+// 系统 ([corps]·[mirror] 通知、卡片)。`chat` 是稳定聊天键 (base principal, `chat:wr…` /
 // `user:xxx` —— 与 chatPolicy / 信封 chat-key 同一键空间); `seq` 每聊天单调递增,
 // 是成员游标 (members.cursor) 与 chatlog 信封 from/to 的度量单位。
 
@@ -17,7 +17,7 @@ export interface ChatLine {
   at: number;
   /** 行 id: 人话 = 消息 msgid, 出站 = 流/终句 id, 系统 = 合成 id。全聊天唯一。 */
   id: string;
-  /** 人 = userid; wizard = 裸名 (不带记号); 系统 = "agentteam" (旧行 "wezard") / ""。 */
+  /** 人 = userid; wizard = 裸名 (不带记号); 系统 = "corps" (旧行 "agentteam" / "wezard") / ""。 */
   author: string;
   kind: "human" | "wizard" | "system";
   text: string;

@@ -14,7 +14,7 @@ const CHANNEL_VERSION = "2.4.9";
 const APP_ID = "bot";
 const clientVersion = (v: string): string =>
   String(v.split(".").map((p) => parseInt(p, 10) || 0).reduce((acc, n) => (acc << 8) | (n & 0xff), 0));
-const BOT_AGENT = "wezard/1.0";
+const BOT_AGENT = "corps/1.0";
 const BOT_TYPE = "3";
 
 export const LONG_POLL_MS = 35_000;
@@ -146,7 +146,7 @@ export const STALE_TOKEN = -14;
 export const getUpdates = (base: string, token: string, buf: string, timeoutMs: number, signal?: AbortSignal): Promise<Res<Updates>> =>
   post<Updates>(base, "ilink/bot/getupdates", token, { get_updates_buf: buf }, timeoutMs + 5_000, signal);
 
-export const mintClientId = (): string => `wezard-${randomBytes(8).toString("hex")}`;
+export const mintClientId = (): string => `corps-${randomBytes(8).toString("hex")}`;
 
 /** `clientId`: 超时重发同一条时传回上次的 —— 服务端可能已经收下了, 同一个 client_id 才认得出是重发。 */
 export const sendItems = (base: string, token: string, to: string, contextToken: string, items: MessageItem[], clientId = mintClientId()): Promise<Res<{ message_id?: string }>> =>

@@ -16,7 +16,7 @@ import {
   getWindowMeta,
 } from "./session-cache.js";
 import { SYSTEM_AUTHOR } from "../shared/brand-ids.js";
-import { evaluateAllow, isWezardMcpTool, ruleMatchesAny, alwaysAllowRulesFor, splitSegments, NEVER_RULE_ALLOW, type DenyReason } from "../shared/allow-rules.js";
+import { evaluateAllow, isCorpsMcpTool, ruleMatchesAny, alwaysAllowRulesFor, splitSegments, NEVER_RULE_ALLOW, type DenyReason } from "../shared/allow-rules.js";
 import { EXEC_SHELLS, shortToolOf } from "./exec-surface.js";
 import { replToolNames } from "../shared/repl-script.js";
 import { redact } from "./redact.js";
@@ -151,7 +151,7 @@ const SOURCE_MAX = 13;
 const buildSource = (danger?: string, who?: string): NonNullable<Card["from"]> => {
   const name = (who ?? "").trim().replace(/^[#.]/, "");
   return {
-    label: TRUNC(name ? `🧙 .${name}` : "🧙 agentteam", SOURCE_MAX),
+    label: TRUNC(name ? `🧙 .${name}` : "🧙 corps", SOURCE_MAX),
     tone: danger ? "alert" : "normal",
   };
 };
@@ -1057,7 +1057,7 @@ const handleExitPlanMode = async ({ cfg, log, cards, body, getMirrorTarget, flus
     return {
       decision: "deny",
       reason:
-        "✅ 用户已在企业微信批准此计划。这不是拒绝——ExitPlanMode 返回 deny 只是 agentteam 的远程批准信号。请视为计划已通过,立即开始执行计划内容,不要再次调用 ExitPlanMode,也不要重新规划。",
+        "✅ 用户已在企业微信批准此计划。这不是拒绝——ExitPlanMode 返回 deny 只是 corps 的远程批准信号。请视为计划已通过,立即开始执行计划内容,不要再次调用 ExitPlanMode,也不要重新规划。",
     };
   }
   if (raw === `${PLAN_PICKED_PREFIX}revise`) {
@@ -1762,7 +1762,7 @@ interface ApproveReq {
   agent_id?: string;
   agent_type?: string;
   /** hook 侧解析后的权限模式 (pre-tool-use.sh: payload 的 permission_mode, 继承语义值
-   *  已按父会话档案还原)。WEZARD_HONOR_AUTO_MODE=0 时不传。 */
+   *  已按父会话档案还原)。CORPS_HONOR_AUTO_MODE=0 时不传。 */
   permission_mode?: string;
 }
 
@@ -1930,20 +1930,20 @@ export const receptionCallerOf = (
   return callers.length ? { reception: name, principals: callers } : undefined;
 };
 
-/** 这一次调用是不是「只用 wezard 自家工具」: 直接调的 MCP 工具, 或 REPL 脚本里只调了
- *  wezard 工具 / 纯计算。这种维持现状 (不发卡) —— 否则接待 wizard 连 chat_reply 都交代不了。 */
-export const wezardOnlyCall = (toolName: string, toolInput: unknown): boolean => {
-  if (isWezardMcpTool(toolName)) return true;
+/** 这一次调用是不是「只用 corps 自家工具」: 直接调的 MCP 工具, 或 REPL 脚本里只调了
+ *  corps 工具 / 纯计算。这种维持现状 (不发卡) —— 否则接待 wizard 连 chat_reply 都交代不了。 */
+export const corpsOnlyCall = (toolName: string, toolInput: unknown): boolean => {
+  if (isCorpsMcpTool(toolName)) return true;
   if (!EXEC_SHELLS.has(shortToolOf(toolName))) return false;
   const code = toolInput && typeof toolInput === "object" ? (toolInput as { code?: unknown }).code : undefined;
   if (typeof code !== "string" || !code.trim()) return false;
-  return replToolNames(code).every((n) => isWezardMcpTool(n) || (n.startsWith("tools.") && isWezardMcpTool(n.slice(6))));
+  return replToolNames(code).every((n) => isCorpsMcpTool(n) || (n.startsWith("tools.") && isCorpsMcpTool(n.slice(6))));
 };
 
-/** 外部接待 wizard 的轮次: 除了 wezard 自家工具, matcher 拦下的一律发卡 (handler 里 forceCard 的唯一判据)。 */
+/** 外部接待 wizard 的轮次: 除了 corps 自家工具, matcher 拦下的一律发卡 (handler 里 forceCard 的唯一判据)。 */
 export const forceCardFor = (
   reception: { reception: string; principals: string[] } | undefined, toolName: string, toolInput: unknown,
-): boolean => !!reception && !wezardOnlyCall(toolName, toolInput);
+): boolean => !!reception && !corpsOnlyCall(toolName, toolInput);
 
 export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, getMirrorTarget, flushBeforeCard, nativeModal, externalPrincipals, cardRetryDelaysMs = CARD_RETRY_DELAYS_MS, sleep: wait = sleep }: ApprovalDeps): Handler => {
   const cards = resolveCardPort({ cards: port, client, cfg, log });
@@ -2015,7 +2015,7 @@ export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, 
     const cancelled = await nm.cancel(sessionId);
     // Esc 之后 TUI 要一拍才回到输入框; 注入本身还有 modal 守卫兜底(框没退就拒绝注入)。
     if (cancelled.ok) await new Promise((res) => setTimeout(res, 800));
-    const why = `⚠️ 刚才那步（写 \`${hit.path}\`）被 agentteam 取消了：`
+    const why = `⚠️ 刚才那步（写 \`${hit.path}\`）被 corps 取消了：`
       + `改动 \`.claude/**\` 会让 Claude Code 弹它自己的原生确认框，那个框不经过 PreToolUse hook、`
       + `企微端点不到，我这次也没能安全代按（${r.status}）。`
       + `请改用实体真实路径（例如把 skill 实体放在别处再软链回 \`.claude/skills/\`），`
@@ -2149,7 +2149,7 @@ export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, 
       json(res, 200, { decision: "ask", reason: "approval_disabled" } satisfies ApproveResp);
       return;
     }
-    // `wezard use cli`: 审批权已经交回本地 CLI, 这里再造一张卡就是「两处都能点」。
+    // `corps use cli`: 审批权已经交回本地 CLI, 这里再造一张卡就是「两处都能点」。
     // 回 ask 让 hook / codex 的 PermissionRequest 都走 CLI 自己的权限流程。
     if (readHookMode(cfg.daemon.stateDir) === "cli") {
       json(res, 200, { decision: "ask", reason: "hook_mode_cli" } satisfies ApproveResp);
@@ -2193,7 +2193,7 @@ export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, 
     // 指定优先, 没绑 = 现存默认会话) —— 指定的化身即使是 tagged 也 arm, 换绑后旧默认会话不再 arm。
     const owner = getMirrorTarget?.(sessionId);
     // 外部轮 (第 2 步 §2): 接待 wizard 的会话, matcher 拦下的调用一律发卡 —— 不走 allowRules /
-    // ⏱窗口 / 会话缓存 / skipAll。它手上一切不是 wezard 工具的动作都要人看一眼。
+    // ⏱窗口 / 会话缓存 / skipAll。它手上一切不是 corps 工具的动作都要人看一眼。
     const reception = owner ? receptionCallerOf(cfg, owner, externalPrincipals?.()) : undefined;
     const forceCard = forceCardFor(reception, toolName, toolInput);
     // 受限会话的工具面 (daemon/tool-face.ts 的声明式注册表): 引导化身 / monitor 等一律在这里拒,
@@ -2223,7 +2223,7 @@ export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, 
       }
     }
 
-    // wezard 自改配置的写 (见 selfConfigWriteOf): matcher 也放不掉它。
+    // corps 自改配置的写 (见 selfConfigWriteOf): matcher 也放不掉它。
     const selfWrite = selfConfigWriteOf(toolName, toolInput);
     // Matcher: only intercept matching tools — others pass.
     if (!nativePermission && !selfWrite && !new RegExp(cfg.approval.matcher).test(toolName)) {

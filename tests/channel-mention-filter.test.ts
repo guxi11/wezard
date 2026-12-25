@@ -1,7 +1,7 @@
 // 频道的非 @ 帖子 / 评论 (topic_event / topic_reply_event) 里 @ 了别人而非本机器人 → ingest 前丢弃。
 // 放行: 开头点 .name、艾特了本机器人 (内置名 + botNames)、只有路径 / 扩展名形状、代码里的 @、topic_at_bot 兜底行。
 // 不 fail-open: botNames 没配也拦; 只有 `${inline_mention}` 结构化标记 (正文被剥空) 也拦。
-// 帖级闩锁: 本帖出现过明确 @ 别人后, 之后没有明确 @ wezard 的消息都不进 monitor; 明确 @ wezard 才解除。
+// 帖级闩锁: 本帖出现过明确 @ 别人后, 之后没有明确 @ corps 的消息都不进 monitor; 明确 @ corps 才解除。
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -80,7 +80,7 @@ for (const kind of ["post", "reply"] as const) {
   assert.equal((await run(B, ["请 ${inline_mention:u1} 看下"], kind)).length, 0, kind + ": 只有结构化 @ 标记 → 丢弃");
   assert.equal((await run([], ["请 ${inline_mention:u1} 看下"], kind)).length, 0, kind + ": botNames 未配 + 只有结构化标记 → 丢弃");
   assert.equal((await run([], ["看下"], kind)).length, 1, kind + ": botNames 未配且无 @ → 放行");
-  assert.equal((await run([], ["@src/foo.ts 看下", "@wezard 看下"], kind)).length, 2, kind + ": botNames 未配, 只有路径 / 内置机器人名 → 放行");
+  assert.equal((await run([], ["@src/foo.ts 看下", "@corps 看下"], kind)).length, 2, kind + ": botNames 未配, 只有路径 / 内置机器人名 → 放行");
   // 结构化标记带 id: 点的是本机器人 (cfg.bot.botId) = 目标明确 → 直达 host, 不交给 perceptron。
   const self = await run(B, ["请 ${inline_mention:test} 看下"], kind);
   assert.equal(self.length, 1, kind + ": 结构化 @ 本机器人 → 放行");
@@ -92,14 +92,14 @@ for (const kind of ["post", "reply"] as const) {
   assert.equal((await run(B, ["@项目助手​/log", "@项目助手​/loh", "@项目助手​​/sync template"], kind)).length, 0,
     kind + ": 零宽分隔的艾特别人 + 斜杠命令 → 丢弃 (实录形态)");
   assert.equal((await run(B, ["@weSingapore​/log"], kind)).length, 1, kind + ": 零宽分隔的艾特本机器人 → 放行");
-  // 别的 wezard 机器人的回复 (出站收尾 `[✦](…/role?id=…)`) 不是人话 → 不激活任何 wizard。
-  assert.equal((await run(B, ["结论 [✦](https://bubble.top/role?id=x&role=chat%3AG%23x)"], kind)).length, 0, kind + ": 其他机器人回复 (wezard link) → 丢弃");
+  // 别的 corps 机器人的回复 (出站收尾 `[✦](…/role?id=…)`) 不是人话 → 不激活任何 wizard。
+  assert.equal((await run(B, ["结论 [✦](https://bubble.top/role?id=x&role=chat%3AG%23x)"], kind)).length, 0, kind + ": 其他机器人回复 (corps link) → 丢弃");
   assert.equal((await run([], ["结论 [✦](https://bubble.top/role?id=x&role=chat%3AG%23x)"], kind)).length, 0, kind + ": 其他机器人回复 → 丢弃 (botNames 未配也拦)");
 }
 
 // ── 帖级闩锁 ────────────────────────────────────────────────────────────
 // 2026-12-04 实录: 首条帖文 `@项目助手 当前频道的创建人是谁` 只 @ 了别的机器人, 后续消息也不该被感知。
-// 首条帖文 (结构化 @ 别人) → 闩上; 闩锁期内无 @ 的消息丢弃; 明确 @ wezard 解除, 之后恢复。
+// 首条帖文 (结构化 @ 别人) → 闩上; 闩锁期内无 @ 的消息丢弃; 明确 @ corps 解除, 之后恢复。
 assert.equal((await runSeq(B, [
   { kind: "post", content: "@张三 首帖" },
   { kind: "reply", content: "看下" },
@@ -115,9 +115,9 @@ assert.equal((await runSeq(B, [
 assert.equal((await runSeq(B, [
   { kind: "post", content: "@张三 首帖" },
   { kind: "reply", content: "看下" },
-  { kind: "reply", content: "@wezard 处理下" },
+  { kind: "reply", content: "@corps 处理下" },
   { kind: "reply", content: "补充" },
-])).length, 2, "明确 @ wezard → 解除闩锁, 之后普通消息放行");
+])).length, 2, "明确 @ corps → 解除闩锁, 之后普通消息放行");
 
 assert.equal((await runSeq(B, [
   { kind: "post", content: "请 ${inline_mention:aibOther0001} 看下" },
@@ -131,10 +131,10 @@ assert.equal((await runSeq(B, [
   { kind: "reply", content: "补充" },
 ])).length, 2, "@全员 = 明确点本机器人 → 解除");
 
-// .name 寻址闩锁期内照常放行, 但不算「明确 @ wezard」: 不解除, 后面的普通消息仍丢。
+// .name 寻址闩锁期内照常放行, 但不算「明确 @ corps」: 不解除, 后面的普通消息仍丢。
 assert.equal((await runSeq(B, [
   { kind: "post", content: "@张三 首帖" },
-  { kind: "reply", content: ".wezardd-53 看下" },
+  { kind: "reply", content: ".corpsd-53 看下" },
   { kind: "reply", content: "普通消息" },
 ])).length, 1, ".name 放行但不解除闩锁");
 

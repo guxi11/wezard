@@ -47,7 +47,7 @@ const internal = ConfigSchema.parse({ bot, models: { backends: {
   "claude-internal": { tiers: { hard: { model: "internal" } } },
 } } });
 assert.equal(tiersForBackend(internal, "claude-internal").hard.model, "internal");
-const dir = mkdtempSync(join(tmpdir(), "wezard-tiers-"));
+const dir = mkdtempSync(join(tmpdir(), "corps-tiers-"));
 try {
   const path = join(dir, "config.jsonc");
   writeFileSync(path, JSON.stringify({ bot }));

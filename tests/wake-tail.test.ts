@@ -3,7 +3,7 @@
 //  (b) 唤醒渲染里该人话行之后才挂 steward hint / 点名提示; 同伴触发的唤醒不挂; 账本与 pane 文本本身不含尾巴
 //  (c) openingOf (turn-opening) 对无信封的新形态唤醒读回 channel = 群 / speaker = user:<id>, dm / adhoc 读回私下
 //  (d) 老信封 transcript 仍读回原 channel / speaker
-//  (e) 老账本行带尾巴: 读侧 (room_read / 唤醒 render / rolepage 气泡 / 预览) 剥掉末尾的 wezard 提醒块, 不改写老行
+//  (e) 老账本行带尾巴: 读侧 (room_read / 唤醒 render / rolepage 气泡 / 预览) 剥掉末尾的 corps 提醒块, 不改写老行
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -97,16 +97,16 @@ assert.deepEqual(pasted[0]!.tail?.via, { human: { channel: room } }, "(b) via = 
 {
   const full = rendered(pasted[0]!);
   const at = (needle: string) => full.indexOf(needle);
-  assert.ok(at("让 .b 看下日志") >= 0 && at('agentteam="hint"') > at("让 .b 看下日志"), "(b) steward hint 挂在人话行之后");
-  assert.ok(at('agentteam="mention"') > at('agentteam="hint"'), "(b) 点名提示在 hint 之后 (TAIL_ORDER: hint → mention)");
-  assert.ok(at("job=\"查日志\"") > at('agentteam="mention"'));
-  assert.ok(!full.includes('agentteam="envelope"'), "(b) 没有人话信封");
+  assert.ok(at("让 .b 看下日志") >= 0 && at('corps="hint"') > at("让 .b 看下日志"), "(b) steward hint 挂在人话行之后");
+  assert.ok(at('corps="mention"') > at('corps="hint"'), "(b) 点名提示在 hint 之后 (TAIL_ORDER: hint → mention)");
+  assert.ok(at("job=\"查日志\"") > at('corps="mention"'));
+  assert.ok(!full.includes('corps="envelope"'), "(b) 没有人话信封");
 }
 // 非管家被点名的人话: 只挂点名提示, 不挂管家自查
 {
   const noSteward = humanWakeTail({ isSteward: () => false, mentionsOf: () => [mention], cwdOf: () => "" }, "chat:wrG#b", [store.get(room)!.msgs.at(-1)!]);
   const full = noSteward!.lead.map((p) => p(() => false).text).join("");
-  assert.ok(full.includes('agentteam="mention"') && !full.includes('agentteam="hint"'));
+  assert.ok(full.includes('corps="mention"') && !full.includes('corps="hint"'));
 }
 // 同伴触发的唤醒 (B → A 的 ask): 不挂 steward hint / 点名提示
 {
@@ -119,14 +119,14 @@ assert.deepEqual(pasted[0]!.tail?.via, { human: { channel: room } }, "(b) via = 
 // 老行 (尾巴里有 `.b`) 不被当成人在点名: 点名解析只看原话
 {
   const seen: string[] = [];
-  const old = { ...store.get(room)!.msgs[0]!, text: "你好\n<system-reminder wezard=\"roster\">\n- .b 查日志\n</system-reminder>" } as MsgRow;
+  const old = { ...store.get(room)!.msgs[0]!, text: "你好\n<system-reminder corps=\"roster\">\n- .b 查日志\n</system-reminder>" } as MsgRow;
   humanWakeTail({ isSteward: () => false, mentionsOf: (_w, t) => { seen.push(t); return []; }, cwdOf: () => "" }, "chat:wrG", [old]);
   assert.deepEqual(seen, ["你好"], "点名解析读 rowText");
 }
 // 点名了没人答应的 .x (解析不到) 不广告: 只有 hint
 {
   const t = humanWakeTail({ isSteward: () => true, mentionsOf: () => [], cwdOf: () => "" }, "chat:wrG", [store.get(room)!.msgs[0]!]);
-  assert.equal(t!.lead.map((p) => p(() => false).text).join("").includes('agentteam="mention"'), false);
+  assert.equal(t!.lead.map((p) => p(() => false).text).join("").includes('corps="mention"'), false);
 }
 
 // ── live 路径: 人话触发的唤醒带 channel / speaker (与 reload 后 turnOpening 同规则) ──────
@@ -173,9 +173,9 @@ const HOME = "chat:wrG";
 const opening = (content: string, home = HOME) => turnOpening(lastUserTurn(jsonl([userRow(content, "2026-11-22T10:00:00Z")])), home, () => undefined);
 {
   // 绑定群里人说话: channel = 群 (非 home), speaker = user:<id>; 唤醒前挂着宪章 preamble + 尾巴也不影响
-  const charter = '<system-reminder agentteam="charter">\n你是 wizard\n</system-reminder>\n';
+  const charter = '<system-reminder corps="charter">\n你是 wizard\n</system-reminder>\n';
   const wake = "【某群】(chat:wrOther)\n[wrOther.3] admin: 你好\n你要交代: wrOther.3 (human, 来自 admin) —— 用 chat_reply({re, text, status}) 交代。";
-  const o = opening(charter + pasteWrap(wake + renderReminder({ agentteam: "hint" }, ["管家自查"])));
+  const o = opening(charter + pasteWrap(wake + renderReminder({ corps: "hint" }, ["管家自查"])));
   assert.equal(o?.channel, "chat:wrOther", "(c) 人话唤醒头的 room = 群 → channel");
   assert.equal(o?.speaker, "user:admin", "(c) 触发行作者 = 人 → speaker");
   // home 群说话: channel = 群 base principal (== home, consumeChannel 会把它折回缺省)
@@ -188,32 +188,32 @@ const opening = (content: string, home = HOME) => turnOpening(lastUserTurn(jsonl
   const adhoc = opening(pasteWrap("【x, y】(adhoc:abc)\n[abc.2] admin: 来看看\n"));
   assert.deepEqual([adhoc?.channel, adhoc?.speaker], ["", "user:admin"], "(c) adhoc 里的人话 → 私下 channel");
   // 同伴 / 系统触发的 room 唤醒: 没有出处可读
-  assert.equal(opening("【g】(chat:wrG)\n[wrG.5] .b: 完成了\n[wrG.6] wezard: [agentteam] 提醒\n"), undefined);
+  assert.equal(opening("【g】(chat:wrG)\n[wrG.5] .b: 完成了\n[wrG.6] corps: [corps] 提醒\n"), undefined);
   // 多条: 取最后一条人话行
   const multi = opening("【g1】(chat:wrG)\n[a.1] admin: 一\n\n【g2】(chat:wrH)\n[b.1] .x: 二\n[b.2] carol: 三");
   assert.deepEqual([multi?.channel, multi?.speaker], ["chat:wrH", "user:carol"]);
 }
 {
   // (d) 老人话信封: home 群缺省 → home; 带 chat-key → 那个群; 速记 speaker 取 from
-  const envHome = opening("你好" + renderReminder({ agentteam: "envelope", kind: "human", from: "admin" } as never, []));
+  const envHome = opening("你好" + renderReminder({ corps: "envelope", kind: "human", from: "admin" } as never, []));
   assert.deepEqual([envHome?.channel, envHome?.speaker], [HOME, "user:admin"], "(d) 老 home 群信封 → home");
-  const envAway = opening("你好" + '\n<system-reminder agentteam="envelope" kind="human" from="admin" chat="某群" chat-key="chat:wrX">\n</system-reminder>');
+  const envAway = opening("你好" + '\n<system-reminder corps="envelope" kind="human" from="admin" chat="某群" chat-key="chat:wrX">\n</system-reminder>');
   assert.deepEqual([envAway?.channel, envAway?.speaker], ["chat:wrX", "user:admin"], "(d) 老带 chat-key 信封 → 原群");
   // 老信封 + 里面的老尾巴 + 老形态 room 唤醒 (人话行带尾巴): 信封优先
-  const oldWake = "【某群】(chat:wrX)\n[wrX.1] admin: 你好" + '\n<system-reminder agentteam="envelope" kind="human" from="admin" chat-key="chat:wrX">\n</system-reminder>\n<system-reminder agentteam="hint">\nx\n</system-reminder>';
+  const oldWake = "【某群】(chat:wrX)\n[wrX.1] admin: 你好" + '\n<system-reminder corps="envelope" kind="human" from="admin" chat-key="chat:wrX">\n</system-reminder>\n<system-reminder corps="hint">\nx\n</system-reminder>';
   assert.equal(opening(oldWake)?.channel, "chat:wrX");
   // 定时任务信封照旧
-  const task = opening("到点了" + renderReminder({ agentteam: "envelope", kind: "task", from: "t1", scope: "public", "chat-key": "chat:wrG" }, []));
+  const task = opening("到点了" + renderReminder({ corps: "envelope", kind: "task", from: "t1", scope: "public", "chat-key": "chat:wrG" }, []));
   assert.deepEqual([task?.channel, task?.from], ["chat:wrG", { kind: "task", taskId: "t1" }]);
   // 老私聊 (同伴) 信封 → channel ""
-  assert.equal(opening("x" + '\n<system-reminder agentteam="envelope" kind="peer" from=".b" scope="private">\n</system-reminder>')?.channel, "");
+  assert.equal(opening("x" + '\n<system-reminder corps="envelope" kind="peer" from=".b" scope="private">\n</system-reminder>')?.channel, "");
 }
 
 // ── (e) 老账本行带尾巴: 读侧剥掉, 不改写 ─────────────────────────────────────
 {
-  const legacyText = '你好\n<system-reminder agentteam="envelope" kind="human" from="admin">\n</system-reminder>\n<system-reminder agentteam="hint">\n管家自查\n</system-reminder>\n<system-reminder agentteam="roster">\n- x\n</system-reminder>';
+  const legacyText = '你好\n<system-reminder corps="envelope" kind="human" from="admin">\n</system-reminder>\n<system-reminder corps="hint">\n管家自查\n</system-reminder>\n<system-reminder corps="roster">\n- x\n</system-reminder>';
   const row = { op: "msg", at: 5, room, id: "wrG.99", seq: 99, author: human, ord: 0, speak: "human", kind: "say", text: legacyText, wake: [], origin: "inbound" } as unknown as MsgRow;
-  assert.equal(rowText(row), "你好", "(e) 读侧剥末尾 wezard 块");
+  assert.equal(rowText(row), "你好", "(e) 读侧剥末尾 corps 块");
   assert.equal(row.text, legacyText, "(e) 不改写老行");
   assert.ok(!renderMsgLine(row, names).includes(TAG), "(e) room_read / 唤醒渲染的行");
   assert.ok(renderMsgLine(row, names).endsWith(": 你好"));
@@ -221,7 +221,7 @@ const opening = (content: string, home = HOME) => turnOpening(lastUserTurn(jsonl
   // 图片 @path 行在尾巴之后 (index 先拼尾巴再续图): 路径保留
   assert.equal(stripLegacyTail(legacyText + "\n@/a/b.png"), "你好\n@/a/b.png");
   // 只剥末尾: 原话里引用的 reminder 字面量与非 inbound 行不动
-  const quoted = '看这段:\n<system-reminder agentteam="hint">\nfoo\n</system-reminder>\n然后呢';
+  const quoted = '看这段:\n<system-reminder corps="hint">\nfoo\n</system-reminder>\n然后呢';
   assert.equal(rowText({ text: quoted, origin: "inbound" }), quoted);
   assert.equal(rowText({ text: legacyText, origin: "tool" }), legacyText, "wizard 写的行不碰");
   // 预览 (room fact)

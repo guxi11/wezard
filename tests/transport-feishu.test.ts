@@ -201,7 +201,7 @@ const line = (over: Parameters<typeof messageEventFixture>[0] = {}, ctx = { botO
 }
 {
   const l = line({ message: { content: JSON.stringify({ text: "@_user_1 @_user_2 看下这个 @_all" }), mentions: [
-    { key: "@_user_1", id: { open_id: BOT_OPEN_ID }, name: "wezard" }, { key: "@_user_2", id: { open_id: "ou_bob" }, name: "Bob" },
+    { key: "@_user_1", id: { open_id: BOT_OPEN_ID }, name: "corps" }, { key: "@_user_2", id: { open_id: "ou_bob" }, name: "Bob" },
   ] } })!;
   assert.equal(l.text, "@Bob 看下这个 @所有人");
   assert.equal(l.mentionsBot, true);
@@ -209,7 +209,7 @@ const line = (over: Parameters<typeof messageEventFixture>[0] = {}, ctx = { botO
   const other = line({ message: { content: JSON.stringify({ text: "@_user_1 hi" }), mentions: [{ key: "@_user_1", id: { open_id: "ou_bob" }, name: "Bob" }] } })!;
   assert.equal(other.mentionsBot, false, "只 @ 了别人");
   assert.equal(line({ message: { content: JSON.stringify({ text: "x" }), mentions: [] } })!.mentionsBot, false);
-  const byName = humanLineOf(asMessageEvent(messageEventFixture({ message: { content: JSON.stringify({ text: "@_user_1 hi" }) } })), { botName: "wezard" })!;
+  const byName = humanLineOf(asMessageEvent(messageEventFixture({ message: { content: JSON.stringify({ text: "@_user_1 hi" }) } })), { botName: "corps" })!;
   assert.equal(byName.mentionsBot, true, "没取到 bot open_id 时退回 botName");
   ok("入站: mentions → mentionsBot / mentionsOthers, 占位替换");
 }
@@ -239,7 +239,7 @@ const line = (over: Parameters<typeof messageEventFixture>[0] = {}, ctx = { botO
   ok("入站: 话题 / 引用回复 (root_id / parent_id / thread_id)");
 }
 {
-  const post = line({ message: { message_type: "post", mentions: [{ key: "@_user_1", id: { open_id: BOT_OPEN_ID }, name: "wezard" }], content: JSON.stringify({
+  const post = line({ message: { message_type: "post", mentions: [{ key: "@_user_1", id: { open_id: BOT_OPEN_ID }, name: "corps" }], content: JSON.stringify({
     title: "标题",
     content: [
       [{ tag: "at", user_id: "@_user_1" }, { tag: "text", text: " 第一行 ", style: ["bold"] }, { tag: "a", text: "链接", href: "https://x.y" }],
@@ -285,7 +285,7 @@ const line = (over: Parameters<typeof messageEventFixture>[0] = {}, ctx = { botO
   assert.deepEqual(a.handle, { transport: "feishu", data: { cardId: "req1", messageId: "om_574d639e4a44e4dd646eaf628e200000", chatId: "oc_1" } });
   assert.deepEqual(JSON.parse(JSON.stringify(a.handle)), a.handle);
   assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: JSON.stringify(v) })), 7)!.key, "req1|allow", "value 是字符串化的 JSON 也认");
-  assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: { key: "value" } })), 7), undefined, "不是 wezard 的卡");
+  assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: { key: "value" } })), 7), undefined, "不是 corps 的卡");
   assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: undefined })), 7), undefined);
   assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: v, createTime: "1700000000123" })), 7)!.at, 1700000000123, "毫秒时间戳原样");
   assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: v, createTime: "" })), 7)!.at, 7, "取不到用 now");
@@ -478,7 +478,7 @@ const parse = (s: { content: string }): J => JSON.parse(s.content);
   await flaky.t.start(flaky.sink);
   assert.equal(flaky.t.status().up, true, "只是网络抖动: 带着 botName 兜底启动");
   assert.equal((flaky.t.status().detail as J).botOpenId, undefined);
-  const { fake, t, sink } = mk({ cfg: { ...CFG, botName: "wezard" } });
+  const { fake, t, sink } = mk({ cfg: { ...CFG, botName: "corps" } });
   await t.start(sink);
   const d = await t.download({ kind: "image", ref: "om_1/img_v2_1", data: { type: "image" }, name: "a b/c.png" });
   assert.ok(d.ok && d.path.startsWith("/tmp/fx-inbox/om_1_") && !d.path.includes("a b"), "落到 inboxDir, 文件名被清洗");

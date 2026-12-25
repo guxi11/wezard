@@ -116,10 +116,10 @@ for (const [label, panel] of [["桌面", { w: 575, h: 690 }], ["手机", { w: 39
 
   // 增量: 新开一个 3 人 adhoc room (两个已有 wizard + 一个新 wizard), 按刷新路径 reconcile + 加热 0.35 松弛到停帧
   const snap = new Map(g.nodes.map((p) => [p.id, [p.x, p.y]]));
-  const dev = WORLD.rooms.find((r) => r.title === "wezard dev");
+  const dev = WORLD.rooms.find((r) => r.title === "corps dev");
   const ppl = dev.members.filter((m) => m.who.kind === "wizard").slice(1, 3);
   const nid = "w" + "9".repeat(12);
-  const w2 = { ...WORLD, uidTargets: { ...WORLD.uidTargets, [nid]: "wezard:new" },
+  const w2 = { ...WORLD, uidTargets: { ...WORLD.uidTargets, [nid]: "corps:new" },
     rooms: [{ id: "adhoc:zz", kind: "adhoc", title: "新开的临时 room", members: [...ppl, { who: { kind: "wizard", id: nid }, name: "Newbie" }], openDuties: 1, last: { seq: 1, at: WORLD.at } }, ...WORLD.rooms] };
   L.W.rooms = w2.rooms; L.W.uidTargets = w2.uidTargets;
   const rec = L.reconcileGraph(model(L, w2));

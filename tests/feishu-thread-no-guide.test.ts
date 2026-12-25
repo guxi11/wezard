@@ -59,7 +59,7 @@ port.message(line({ msgId: "t2", addr: { kind: "thread", container: "oc_new", ro
 await settle();
 assert.deepEqual(guideCalls, [], "话题行不进引导化身");
 assert.ok(mds.every((m) => !m.includes("初始化")), "话题 room 没收到新群引导话术"); // 引导话术都带「初始化」; /help 走的是普通帮助
-assert.ok(mds.some((m) => m.includes("agentteam 命令")), "/help 在话题里照常答普通帮助");
+assert.ok(mds.some((m) => m.includes("corps 命令")), "/help 在话题里照常答普通帮助");
 
 // 对照: 同一容器的顶层群消息仍走引导
 port.message(line({ msgId: "g1", text: "群里一句" }));

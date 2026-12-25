@@ -74,7 +74,7 @@ const run = async (): Promise<void> => {
   const svrArgs = (port: number, span: number): string[] =>
     ["--import", "tsx", "svr/index.ts", "--host", HOST, "--port", String(port), "--port-span", String(span), "--state", svrState,
       "--rooms", join(tmp, "rooms"), "--token", "t", "--token-file", join(tmp, "svr-token"), "--log-level", "error"];
-  const env = { ...process.env, WEZARD_CONFIG: join(tmp, "no-config.jsonc") };
+  const env = { ...process.env, CORPS_CONFIG: join(tmp, "no-config.jsonc") };
   delete env.XPC_SERVICE_NAME;
   const code = await new Promise<number | null>((resolve) => {
     const c = spawn(process.execPath, svrArgs(Q, 2), { env, stdio: ["ignore", "ignore", "pipe"] });

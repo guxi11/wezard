@@ -1,8 +1,8 @@
-// wezard 的 MCP 也改成**按会话注入** —— 全机 settings.json / mcp.json 里不再有它。
+// corps 的 MCP 也改成**按会话注入** —— 全机 settings.json / mcp.json 里不再有它。
 //
 // 为什么: 全局注册会让每个人自己开的 CLI 会话都起一个 `node dist/mcp/server.js`,
-// 白付一次进程启动 (实测 initialize 往返约 119ms) 而那个会话根本不会用到 wezard 的工具。
-// wezard 自己 spawn 的 pane 在启动行上带 `--mcp-config <file>` (claude / claude-internal /
+// 白付一次进程启动 (实测 initialize 往返约 119ms) 而那个会话根本不会用到 corps 的工具。
+// corps 自己 spawn 的 pane 在启动行上带 `--mcp-config <file>` (claude / claude-internal /
 // codebuddy 都认这个参数, 见各 CLI --help), 工具面一个不少; codex 走它自己的 `-c`
 // 覆盖 (daemon/spawn-tmux.ts), 不用这里的产物。
 //
@@ -43,7 +43,7 @@ const mcpScript = (name: string): string => {
 export const mcpEntry = (transport: McpTransport): string => mcpScript(transport === "stdio" ? "server.js" : "relay.js");
 
 const configOf = (transport: McpTransport, socketPath: string): string => `${JSON.stringify({
-  mcpServers: { [MCP_SERVER]: { command: "node", args: [mcpEntry(transport)], env: envFor("WEZARD_DAEMON_SOCK", socketPath) } },
+  mcpServers: { [MCP_SERVER]: { command: "node", args: [mcpEntry(transport)], env: envFor("CORPS_DAEMON_SOCK", socketPath) } },
 }, null, 2)}\n`;
 
 /** 写产物并返回路径。写不出来直接抛: 没有 MCP 的 pane 会静默少掉整套协作工具,

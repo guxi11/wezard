@@ -1,4 +1,4 @@
-// hooks/stop.sh 端到端: 只把 daemon 回的完整 block 原样交给 CLI; 非 wezard 会话 / daemon 连不上 / 回包坏 → 零输出。
+// hooks/stop.sh 端到端: 只把 daemon 回的完整 block 原样交给 CLI; 非 corps 会话 / daemon 连不上 / 回包坏 → 零输出。
 // 运行: npx tsx tests/stop-hook.test.ts  (需要 bash / jq / curl)
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -27,14 +27,14 @@ const run = (env: Record<string, string>, input = JSON.stringify({ session_id: "
     p.on("close", (code) => done({ out, code }));
     p.stdin.end(input);
   });
-// WEZARD_DAEMON_URL 是旧 pane 启动行里残留的 TCP 地址: hook 不再读它, 一律走 socket。
-const env = { WEZARD_MANAGED: "1", WEZARD_DAEMON_SOCK: sock, WEZARD_DAEMON_URL: "http://127.0.0.1:9/approve" };
+// CORPS_DAEMON_URL 是旧 pane 启动行里残留的 TCP 地址: hook 不再读它, 一律走 socket。
+const env = { CORPS_MANAGED: "1", CORPS_DAEMON_SOCK: sock, CORPS_DAEMON_URL: "http://127.0.0.1:9/approve" };
 
 assert.equal(spawnSync("bash", ["-n", script]).status, 0, "语法");
-reply = JSON.stringify({ decision: "block", reason: "[agentteam] 先 chat_reply x.1" });
+reply = JSON.stringify({ decision: "block", reason: "[corps] 先 chat_reply x.1" });
 let r = await run(env);
 assert.equal(r.code, 0);
-assert.deepEqual(JSON.parse(r.out), { decision: "block", reason: "[agentteam] 先 chat_reply x.1" });
+assert.deepEqual(JSON.parse(r.out), { decision: "block", reason: "[corps] 先 chat_reply x.1" });
 assert.deepEqual(seen, { url: "/room/stop-check", body: { sessionId: "s1", tmuxPane: "%9", stopHookActive: false } });
 reply = "{}";
 r = await run(env);
@@ -43,13 +43,13 @@ reply = "<html>proxy</html>";
 r = await run(env);
 assert.equal(r.out, "", "回包坏 → 零输出");
 reply = JSON.stringify({ decision: "block", reason: "x" });
-r = await run({ WEZARD_DAEMON_SOCK: sock });
-assert.equal(r.out, "", "非 wezard 会话 → 零输出, 不碰 daemon");
+r = await run({ CORPS_DAEMON_SOCK: sock });
+assert.equal(r.out, "", "非 corps 会话 → 零输出, 不碰 daemon");
 server.close();
 r = await run(env);
 assert.equal(r.out, "", "daemon 连不上 → 零输出 (照常结束)");
 assert.equal(r.code, 0);
-r = await run({ ...env, WEZARD_DAEMON_SOCK: join(dir, "missing.sock") });
+r = await run({ ...env, CORPS_DAEMON_SOCK: join(dir, "missing.sock") });
 assert.equal(r.out, "", "socket 缺失 → 零输出");
 assert.equal(r.code, 0);
 rmSync(dir, { recursive: true, force: true });

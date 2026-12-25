@@ -133,7 +133,7 @@ const HEADER_RE = new RegExp(
   "u",
 );
 /** 反解一条出站气泡的 `.name:` 头,返回名字与剥头后的正文。
- *  `fromBot=false` 表示这不是 wezard 发的 (或是不带头的群默认 wizard),body 原样返回。
+ *  `fromBot=false` 表示这不是 corps 发的 (或是不带头的群默认 wizard),body 原样返回。
  *  只切掉头那一段; 正文里 linkNames 挂上的 `[.fix](url)` 还原成裸 `.fix` —— 引用
  *  内容要跟 transcript 尾部比对, 也可能被贴进 prompt, URL 两头都是噪声。 */
 export const parseTagHeader = (text: string): { fromBot: boolean; tag: string; body: string } => {

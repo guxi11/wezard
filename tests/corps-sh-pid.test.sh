@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# verify_new_pid / wait_new_pid 的桩测试: 不碰真 daemon, 只抽 cli/wezard.sh 里这两个函数, 桩掉 daemon_pid / probe。
+# verify_new_pid / wait_new_pid 的桩测试: 不碰真 daemon, 只抽 cli/corps.sh 里这两个函数, 桩掉 daemon_pid / probe。
 set -u
-SRC="$(cd "$(dirname "$0")/.." && pwd)/cli/wezard.sh"
+SRC="$(cd "$(dirname "$0")/.." && pwd)/cli/corps.sh"
 eval "$(awk '/^wait_new_pid\(\) \{/,/^}/' "$SRC")"
 eval "$(awk '/^verify_new_pid\(\) \{/,/^}/' "$SRC")"
 fail=0

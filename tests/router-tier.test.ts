@@ -79,7 +79,7 @@ assert(pick.ok);
 assert.equal(pick.model, "invocation");
 assert.equal(pick.effort, "low");
 
-const dir = mkdtempSync(join(tmpdir(), "wezard-router-tier-"));
+const dir = mkdtempSync(join(tmpdir(), "corps-router-tier-"));
 try {
   const file = join(dir, "config.jsonc");
   writeFileSync(file, '// keep this comment\n' + JSON.stringify({ bot, models: { steward: "light" }, other: 42 }));

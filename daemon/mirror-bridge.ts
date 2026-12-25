@@ -6,7 +6,7 @@ import { charterInContext, charterPreamble, charterToRearm } from "../shared/cha
 import { codexSessions, codexSessionForPane, recordCodexPaneSession } from "../shared/codex.js";
 import { codexHookLaunchArgs, codexHookCommand, inspectCodexHooks, trustCodexHookSet, type CodexHook } from "../shared/codex-hooks.js";
 import { fileURLToPath } from "node:url";
-import { PANE_MARK_FORMAT } from "../shared/brand-ids.js";
+import { PANE_MARK_FORMAT, systemHeadRe } from "../shared/brand-ids.js";
 import { envFor, envOf } from "../shared/home.js";
 // Mirror-mode bridge.
 //
@@ -69,7 +69,7 @@ import { prepareSessionHooks, sessionHookArgs } from "../shared/session-hooks.js
 import { prepareSessionSkills, sessionSkillArgs } from "../shared/session-skills.js";
 import { selectEffort, selectModel, type EffortSelectResult, type ModelScope, type ModelSelectResult } from "./model-select.js";
 import { parseEffort, type Effort } from "../shared/effort.js";
-import { hasRegistry, liveSessionPids, markTranscript, pidAlive, probeOf, readRegistry, registrySnapshot, sessionBySid, sessionOfPid, sessionOnPane, submittedSince, submittedEventSince, watchRegistry, type LiveSession, type TranscriptMark } from "./wezard-session.js";
+import { hasRegistry, liveSessionPids, markTranscript, pidAlive, probeOf, readRegistry, registrySnapshot, sessionBySid, sessionOfPid, sessionOnPane, submittedSince, submittedEventSince, watchRegistry, type LiveSession, type TranscriptMark } from "./corps-session.js";
 import { waitForIdle, type IdleResult } from "./wait-idle.js";
 import { manifestationOf, wizardStore } from "./wizard.js";
 import { startSubagentWatch, type SubagentItem, type SubagentWatchHandle } from "./subagent-tail.js";
@@ -1718,7 +1718,7 @@ const readPaneInput = async (target: string): Promise<{ cap: string; box: InputB
 };
 const readInputBox = async (target: string): Promise<InputBox> => (await readPaneInput(target)).box;
 
-// ── 注入门控的会话证人 (wezard-session) ──────────────────────────────
+// ── 注入门控的会话证人 (corps-session) ──────────────────────────────
 // 能从会话自己写的 json 读到的判据, 就不读 pane: 就绪看注册表的 status, 提交看
 // 注册表的 busy 翻转或 jsonl 里新落的那一行。输入框里「贴进去没有」是唯一只有
 // pane 知道的事 (未提交的输入不落任何盘), 那一段仍旧 capture。
@@ -1798,7 +1798,7 @@ const codebuddyEndpointOf = (homeDir: string, pid: number): string | undefined =
 const codebuddyLiveSid = async (endpoint: string): Promise<string | undefined> => {
   try {
     const res = await fetch(`${endpoint}/api/v1/sessions/live`, {
-      headers: { "x-codebuddy-request": "wezard" },
+      headers: { "x-codebuddy-request": "corps" },
       signal: AbortSignal.timeout(2000),
     });
     if (!res.ok) return undefined;
@@ -1835,7 +1835,7 @@ type PaneProbe = { state: PaneLiveness | "shell" | "session" };
  *  `unknown` 必须由调用方按「不知道」处理 —— 不许当 pane 死了去重生。 */
 /** A resume respawn whose transcript is gone can only die at the CLI's
  *  "No conversation found" — after opening a pane, which, as the shared
- *  session's lone window, takes the whole `wezard` session down with it. The
+ *  session's lone window, takes the whole `corps` session down with it. The
  *  binding is kept on purpose (f113e25: only a human /new replaces a session),
  *  so every retry would replay that; answer it here instead, non-retryable.
  *  Codex rollouts are prepared by its own app-server, not resumed by path. */
@@ -1857,7 +1857,7 @@ const probePane = async (paneId: string, jsonlPath: string): Promise<PaneProbe> 
 
 /** respawn 起来新 pane 之后收掉旧的: 旧 pane 的 CLI 已退回 shell (probe `shell`) 而绑定已改指
  *  新 pane, 没人再认领这具空壳 —— 不收的话每次重生泄漏一个 pty, 崩退循环里很快占满本机
- *  (僵尸回收要等 6h 空闲)。只收带 `@agentteam_managed` (或旧 `@wezard_managed`) 且前台仍是 shell 的: 用户手开的 pane、
+ *  (僵尸回收要等 6h 空闲)。只收带 `@corps_managed` (或旧代 `@agentteam_managed` / `@wezard_managed`) 且前台仍是 shell 的: 用户手开的 pane、
  *  又被人用起来的 pane 都不碰。 */
 const retireShellPane = async (pane: string): Promise<void> => {
   if (!pane) return;
@@ -2037,9 +2037,9 @@ const injectViaTmux = async (target: string, text: string, images: string[], log
   // image pump too — a C-v into a picker is just as destructive as a paste.
   // 必须在按后端分流之前: 每个后端都有自己的原生确认框, 往任何一个里打字都会
   // 替用户点掉框并吞掉这条消息。放到 codebuddy 早退之后就等于只保护了 claude。
-  // Escape hatch: WEZARD_MODAL_GUARD=0, in case a future TUI layout trips it.
+  // Escape hatch: CORPS_MODAL_GUARD=0, in case a future TUI layout trips it.
   // askq「聊聊这个」的 text 动作带 bypassModalGuard —— 贴入目标就是这只面板。
-  if (envOf("WEZARD_MODAL_GUARD") !== "0" && !bypassModalGuard) {
+  if (envOf("CORPS_MODAL_GUARD") !== "0" && !bypassModalGuard) {
     const modal = await detectModalPicker(target);
     if (modal.modal) {
       log.warn({ target, title: modal.title, backendName }, "mirror inject: modal picker on pane, refusing to inject");
@@ -2324,7 +2324,7 @@ const injectViaTmuxText = async (target: string, text: string, log: Logger, fres
   const sendEnter = async (): Promise<{ ok: boolean; reason?: string; transport?: boolean }> => {
     // A picker can open after the pre-paste gate, especially during a delayed
     // render. Check again before every Enter; askq text entry keeps its bypass.
-    if (envOf("WEZARD_MODAL_GUARD") !== "0" && !bypassModalGuard) {
+    if (envOf("CORPS_MODAL_GUARD") !== "0" && !bypassModalGuard) {
       const modal = await detectModalPicker(target);
       if (modal.modal || !modal.screen.trim())
         return { ok: false, reason: "native picker or unreadable pane before submission; refusing Enter" };
@@ -2475,7 +2475,7 @@ const injectViaSpawn = async (args: InjectArgs): Promise<InjectResult> => {
     try { return sessionHookArgs(backend.name, prepareSessionHooks(expandHome(cfg.daemon.stateDir), cfg.approval.hookTimeoutSec)); }
     catch (e) { log.warn({ err: (e as Error).message }, "mirror inject: session hook injection failed — falls back to the CLI's own permission flow"); return []; }
   })();
-  // 没有活 pane 的一次性注入也是 wezard 的会话: skill 同样按会话挂上, 不留全局痕迹。
+  // 没有活 pane 的一次性注入也是 corps 的会话: skill 同样按会话挂上, 不留全局痕迹。
   const skillArgs = (() => {
     if (backend.name === "codex") return [];
     try {
@@ -2505,15 +2505,15 @@ const injectViaSpawn = async (args: InjectArgs): Promise<InjectResult> => {
   return new Promise((resolve) => {
     const proc = spawn(bin, cliArgs, {
       cwd,
-      // headless 这条也是 wezard 发起的会话: 带上归属标记, 它的工具调用才走 IM
+      // headless 这条也是 corps 发起的会话: 带上归属标记, 它的工具调用才走 IM
       // 审批 (缺了它 hook 会当成别人的会话交回本地 CLI —— 而这里根本没有 TTY 可点)。
       env: {
         ...process.env, PATH: augmentedPath(process.env.PATH),
-        ...envFor("WEZARD_MANAGED", "1"),
-        ...envFor("WEZARD_DAEMON_SOCK", daemonSocketPath(cfg)),
-        ...envFor("WEZARD_STATE_DIR", expandHome(cfg.daemon.stateDir)),
-        ...envFor("WEZARD_HOOK_TIMEOUT", String(cfg.approval.hookTimeoutSec)),
-        // tclaude 的更新检查 / 提示只属于人手交互会话, wezard 的一次性注入不参与。
+        ...envFor("CORPS_MANAGED", "1"),
+        ...envFor("CORPS_DAEMON_SOCK", daemonSocketPath(cfg)),
+        ...envFor("CORPS_STATE_DIR", expandHome(cfg.daemon.stateDir)),
+        ...envFor("CORPS_HOOK_TIMEOUT", String(cfg.approval.hookTimeoutSec)),
+        // tclaude 的更新检查 / 提示只属于人手交互会话, corps 的一次性注入不参与。
         ...(backend.name === "tclaude" ? { TCLAUDE_SKIP_UPDATE: "1" } : {}),
       },
       stdio: ["ignore", "ignore", "pipe"],
@@ -2729,7 +2729,7 @@ export interface AttachArgs {
   target?: string; // optional override; falls back to cfg.wrc.mirror.pushChat || cfg.defaultChat
   /** tmux pane (e.g. `%5`); usually auto-discovered from caller's $TMUX_PANE. Empty → spawn-mode inject. */
   tmuxPane?: string;
-  /** tmux session name (e.g. `wezard-xxx`). Persisted so a reload can re-derive a fresh paneId for the same session. */
+  /** tmux session name (e.g. `corps-xxx`). Persisted so a reload can re-derive a fresh paneId for the same session. */
   tmuxSession?: string;
   /** Cwd the live pane is running in. Persisted so /pwd can show truth and
    *  /clear can detect mismatch. Empty → cfg.wrc.cwd. */
@@ -2800,7 +2800,7 @@ export interface MirrorBridge {
     expect?: { toolName: string; toolInput: unknown },
   ) => Promise<void>;
   /** Inject text into an attached mirror without an originating WeCom frame.
-   *  Used by `wezard init` to fire a demo prompt right after auto-spawn so
+   *  Used by `corps init` to fire a demo prompt right after auto-spawn so
    *  the user sees the full PreToolUse → approval card → assistant mirror
    *  loop end-to-end. Skips the live-stream/replyStream machinery — the tail
    *  pushes assistant output via the standalone path. */
@@ -3163,7 +3163,7 @@ interface AttachState {
   muteUntilInject?: boolean;
   /** 待发的宪章 preamble: claude/codebuddy 的 spawn 不再 --append-system-prompt
    *  (冷启动实测 +1.4s), 宪章改由这个 pane 的**首条注入**顶在最前面带进去
-   *  (`<system-reminder agentteam="charter">…</system-reminder>`, 见 charterPreamble)。
+   *  (`<system-reminder corps="charter">…</system-reminder>`, 见 charterPreamble)。
    *  挂上它的时机 = 一切「pane 里住进了一个还没读过宪章的会话」的时刻: newSession、
    *  死 pane 重生、/clear 与压缩后的重挂 (armCharter), 以及 reload 后按 transcript
    *  判据重建绑定 (attach → shared/charter-rearm.ts)。注入确认 ok 后由注入方清除;
@@ -3600,10 +3600,10 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       ? buildChatUrl(publicBaseOf(cfg.daemon), cfg.daemon.host, cfg.daemon.port, turnId, roleUniq(target), target)
       : undefined;
 
-  // `[mirror]` / `[agentteam]` (旧 `[wezard]`) 系统提示不是答给谁的话, 不标方向。
+  // `[mirror]` / `[corps]` (旧代 `[agentteam]` / `[wezard]`) 系统提示不是答给谁的话, 不标方向。
   const withLinkedTag = (a: AttachState, content: string, seq?: string, turnId?: string): string =>
     withLinkedTagHeader(a.target, content, chatTurnUrl(a.target, turnId ?? a.briefTurnId), seq,
-      /^\[(mirror|agentteam|wezard)\]/.test(content.trim()) ? undefined : a.replyTo);
+      systemHeadRe("mirror").test(content.trim()) ? undefined : a.replyTo);
 
   // 空正文一票否决 (近源拦截): 剥掉可能存在的路由头 (`.name:` / `[.name](url):`)
   // 后没有可见内容就不发。中央 chat-gate (last-response 的 SDK 包装) 是最后一道
@@ -3613,11 +3613,11 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
 
   // 推到本轮的频道 (人从别的群叫它 → 回那个群)。私聊轮的正文 brief 下在上游
   // turnSilent 已被拦下; 非 brief 的逐条推送在这里兜一道 —— 只放 `[mirror]` /
-  // `[agentteam]` 系统提示 (它们回 home)。
+  // `[corps]` 系统提示 (它们回 home)。
   const sendStandalone = (a: AttachState, content: string, stillWanted?: () => boolean): void => {
     const eventId = a.activeEventId;
     if (!hasVisibleBody(content) || !eventOwned(eventId)) return;
-    if (isPrivate(a) && !/^\[(mirror|agentteam|wezard)\]/.test(content.trim())) return;
+    if (isPrivate(a) && !systemHeadRe("mirror").test(content.trim())) return;
     // P7-S2 严格群: 系统提示照放, 模型正文一律走 chat_reply / chat_say。
     const chatId = replyChatId(a);
     const room = roomOfPrincipal(a.channel || a.target);
@@ -3653,7 +3653,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     if (externalImportNoticed.has(key)) return;
     externalImportNoticed.add(key);
     const text = "[mirror] ⚠ pane 停在「Allow external CLAUDE.md file imports?」确认框, 需要回 CLI 手动点 Yes 才会继续"
-      + " —— agentteam 未代按: 该 cwd 的外部导入没有全部落进 wrc.externalImports.allow。";
+      + " —— corps 未代按: 该 cwd 的外部导入没有全部落进 wrc.externalImports.allow。";
     if (a) sendStandalone(a, text);
     else log.warn({ target, blocked }, "external imports prompt waiting for a human (无附着, 只落日志)");
   };
@@ -5303,8 +5303,8 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     });
     // 绑定补存窗口名 + pid (2026-11-19): attach 是同步的, 异步补查一次 (见 refreshPaneIdentity)。
     if (a.tmuxPane) refreshPaneIdentity(target, a.tmuxPane, jsonlPath);
-    // 这个 pane 现在归 wezard 管 (spawn / reload 恢复 / switch 认下的人自己开的终端):
-    // 打上归属标记, 它的 hook 才走 IM 审批。spawn 出来的进程本身带 WEZARD_MANAGED,
+    // 这个 pane 现在归 corps 管 (spawn / reload 恢复 / switch 认下的人自己开的终端):
+    // 打上归属标记, 它的 hook 才走 IM 审批。spawn 出来的进程本身带 CORPS_MANAGED,
     // 这一下是给「升级前就在跑的 pane」和「switch 绑进来的外部会话」补的。
     void markManagedPane(a.tmuxPane);
     log.info({ sessionId, jsonlPath, target, tmuxSession: a.tmuxSession, runningCwd: a.runningCwd, pendingCwd: a.pendingCwd, mirrors: bySessionId.size }, "mirror attached");
@@ -5470,7 +5470,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     // Prefer the stored pane id and validate via display-message. Pane ids
     // (`%N`) are monotonic per tmux server lifetime, so they're stable across
     // daemon reloads as long as the tmux server didn't restart. With the
-    // shared `wezard` session hosting many chats, listing panes by session
+    // shared `corps` session hosting many chats, listing panes by session
     // name would mis-route to whichever window happens to be first — never
     // do that. If the stored pane is dead, leave tmuxPane empty and let
     // dispatch's respawn check reincarnate via `claude --resume <sid>`.
@@ -6516,7 +6516,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       // transcript 复制成新文件。所以必须先说一句话, 分身才会有自己的 sid —— 这句话
       // 顺便就是它的开场白 (「你是谁、继承了什么、准备接什么」)。
       const hello = args.bootstrap?.trim()
-        || "（agentteam 分身初始化）用一句话说明: 你是谁、从谁那里继承了哪些上下文、准备接什么活。不要复述这条指令。";
+        || "（corps 分身初始化）用一句话说明: 你是谁、从谁那里继承了哪些上下文、准备接什么活。不要复述这条指令。";
       // 子宪章随开场白一起进 pane (此刻还没有附着, 不走 charterPending): 分叉继承了
       // 父亲转录里父亲的 preamble, 子宪章必须声明取代那份继承来的身份。codex 例外 ——
       // 它的宪章仍在 developer_instructions 里。
@@ -7438,12 +7438,12 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   //   - denyRules 命中 → 拒绝; 未知参数 / askRules / 强制审批不吃窗口;
   //   - 其它 → 把框转成标准审批卡发到本 chat (runMirrorPickerFlow), 点击后代按
   //     对应选项; 本地先按掉则 moot 作废卡。代按/发卡都发 chat 回执留痕。
-  // WEZARD_PICKER_SENTINEL=0 整体关闭。
+  // CORPS_PICKER_SENTINEL=0 整体关闭。
   const pickerOne = async (a: AttachState, pane: string, sid: string, gen: number, signal: AbortSignal): Promise<void> => {
-    // `wezard use cli` 同一票否决: 本地原生框是给人的, daemon 代按就等于审批没回退。
+    // `corps use cli` 同一票否决: 本地原生框是给人的, daemon 代按就等于审批没回退。
     const guard = () => maintenanceValid(a, pane, sid, gen, signal)
       && (cliOf(a) === "codex" || (cfg.approval.enabled && readHookMode(cfg.daemon.stateDir) === "wecom"))
-      && envOf("WEZARD_PICKER_SENTINEL") !== "0";
+      && envOf("CORPS_PICKER_SENTINEL") !== "0";
     if (!guard()) return;
     await withPaneInput(pane, async (live) => {
       const valid = () => guard() && live();
@@ -7578,7 +7578,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     }, { guard });
   };
   const pickerTick = (): void => {
-    if (envOf("WEZARD_PICKER_SENTINEL") === "0") return;
+    if (envOf("CORPS_PICKER_SENTINEL") === "0") return;
     for (const a of byTarget.values()) {
       if (!a.tmuxPane || (cliOf(a) !== "codex" && (!cfg.approval.enabled || readHookMode(cfg.daemon.stateDir) === "cli"))) continue;
       const pane = a.tmuxPane, sid = a.sessionId, gen = a.injectGen ?? 0;
@@ -7844,7 +7844,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
             if (!panes.ok) return undefined;
             for (const candidate of panes.stdout.split("\n").map((s) => s.trim()).filter(Boolean)) {
               const [tag, session] = await Promise.all([
-                runTmux(["show-options", "-p", "-t", candidate, "-v", "@wezard_handoff_id"]),
+                runTmux(["show-options", "-p", "-t", candidate, "-v", "@corps_handoff_id"]),
                 Promise.resolve(codexSessionForPane(candidate)),
               ]);
               if (tag.ok && tag.stdout.trim() === spawnSid && session?.sessionId) return session;
@@ -7919,7 +7919,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
           submitted(transaction);
           const actualRollout = () => codexSessions(expandHome(backend.projectsDir), expandHome(a.runningCwd)).find((s) => s.sessionId === nextSid);
           // 空 thread 不会先写 rollout; /rename 原生持久化当前 thread, 不发模型消息、不另起 thread。
-          if (!actualRollout() && !(await command(`/rename ${displayName(target).replace(/[\r\n]/gu, " ") || "wezard"}`))) return { ok: false, reason: "Codex /rename persistence unconfirmed; thread preserved" };
+          if (!actualRollout() && !(await command(`/rename ${displayName(target).replace(/[\r\n]/gu, " ") || "corps"}`))) return { ok: false, reason: "Codex /rename persistence unconfirmed; thread preserved" };
           let rollout = actualRollout();
           for (const end = Date.now() + 5000; !rollout && Date.now() < end; await sleep(100)) rollout = actualRollout();
           // rename 和 metadata 扫描之间仍可能有人原生切 thread; 最后再读当前 ID, 不绑错现场。
@@ -8522,7 +8522,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       if (!(await tmuxPaneAlive(pane))) return { ok: false, reason: "tmux pane no longer alive — the session needs /new or a respawn" };
       // Only clients already attached to the pane's OWN session are candidates:
       // switching a client that sits on an unrelated session would yank the
-      // user's other terminal window into wezard. Most-recently-active wins —
+      // user's other terminal window into corps. Most-recently-active wins —
       // switch-client with no -c is ambiguous under multiple clients.
       const s = await runTmux(["display-message", "-p", "-t", pane, "#{session_name}"]);
       const sess = s.stdout.trim() || cfg.wrc.tmuxPrefix;
@@ -8629,7 +8629,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       // claude session instead of getting "not attached".
       const a = await boundOrRestored(principal);
       if (!a) {
-        await replyOnInbound(inbound, inRoom, withTagHeader(principal, "[agentteam] 本聊天还没有会话 — 发 `/new` 开一个"));
+        await replyOnInbound(inbound, inRoom, withTagHeader(principal, "[corps] 本聊天还没有会话 — 发 `/new` 开一个"));
         return;
       }
       // 人说的普通消息不再问「你现在忙不忙」: 忙就贴进去, 顺序交给 CLI 自己的输入队列 ——
@@ -8921,7 +8921,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         // Inject "succeeded" but the input box never cleared — the target
         // session may be busy / not consuming input (long task, full context).
         // Hint the user once so a silently-dropped message isn't mistaken for a
-        // wezard bug. Skip on the /clear path (armMigration), which has its
+        // corps bug. Skip on the /clear path (armMigration), which has its
         // own "cleared" feedback below.
         //
         // OFF by default: the clear-check has a structural false-positive (the
@@ -8930,8 +8930,8 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         // case this fires on essentially every message even though it landed
         // fine — pure noise. A genuinely dropped message still surfaces as the
         // `[mirror] ✗` hard failure above. Opt back in with
-        // WEZARD_WARN_UNCERTAIN_INJECT=1 if you want the (noisy) heads-up.
-        if (r.uncertain && !armMigration && envOf("WEZARD_WARN_UNCERTAIN_INJECT") === "1") {
+        // CORPS_WARN_UNCERTAIN_INJECT=1 if you want the (noisy) heads-up.
+        if (r.uncertain && !armMigration && envOf("CORPS_WARN_UNCERTAIN_INJECT") === "1") {
           sendStandalone(a, `[mirror] ⚠️ 消息已发送,但目标会话似乎正忙或未响应(输入框未清空),可能未被处理。可稍后重试,或用 \`/sessions\` 切到其它会话。`);
         }
         // Follow a user-initiated same-dir fork (/clear or manual restart in the
@@ -8956,7 +8956,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         // feedback (the skip-stream path otherwise leaves WeCom silent).
         if (armMigration) {
           // room 口径: 出站门已废, 确认就是一条普通 standalone (裸 "cleared"),
-          // 不再加 [agentteam] 前缀 —— 系统行前缀的写法只留 daemon 系统行那一处。
+          // 不再加 [corps] 前缀 —— 系统行前缀的写法只留 daemon 系统行那一处。
           sendStandalone(a, "cleared");
           a.clearRebind = { baseline: preClearBaseline! };
           startMigrationWatcher(a, preClearBaseline!, jsonlIsPostClearChild, 0, true);

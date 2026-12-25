@@ -159,8 +159,9 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = "http://127.0.0.1:" + server.address().port;
 
 // 本机的 Chrome 就够 (不为了这一条验收去下载 playwright 配对的 Chromium)。
-// 无桌面机器缺的系统库: scripts/shot-setup.sh 解在 ~/.cache/wezard-shot-libs, 存在就挂进 LD_LIBRARY_PATH (与 shot.mjs 同口径)。
-const shotLibs = join(process.env.HOME ?? "", ".cache", "wezard-shot-libs", "root", "usr", "lib", "x86_64-linux-gnu");
+// 无桌面机器缺的系统库: scripts/shot-setup.sh 解在 ~/.cache/corps-shot-libs, 存在就挂进 LD_LIBRARY_PATH (与 shot.mjs 同口径)。
+const shotLibsOf = (brand) => join(process.env.HOME ?? "", ".cache", `${brand}-shot-libs`, "root", "usr", "lib", "x86_64-linux-gnu");
+const shotLibs = ["corps", "agentteam", "wezard"].map(shotLibsOf).find(existsSync) ?? shotLibsOf("corps");
 const launchOpts = existsSync(shotLibs)
   ? { env: { ...process.env, LD_LIBRARY_PATH: [shotLibs, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") }, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] }
   : {};
@@ -206,7 +207,7 @@ try {
   const all = await page.evaluate(() => ({
     items: [...document.querySelectorAll(".rv-list .ci")].map((b) => b.getAttribute("data-room")),
     label: document.querySelector(".rv-list .sp[data-dd=win] .sp-btn").textContent.trim(),
-    saved: localStorage.getItem("wezard.role.winMin"),
+    saved: localStorage.getItem("corps.role.winMin"),
   }));
   assert.deepEqual(all.items, [G, OLD, DM], "「全部」= 整本账 (群聊组 G/OLD, 会话组 DM): " + JSON.stringify(all));
   assert.equal(all.label, "全部");
@@ -770,7 +771,7 @@ try {
   const graphOf = async (extra, win, role) => {
     globalThis.__extraRooms = extra.rooms || []; globalThis.__extraNodes = extra.nodes || [];
     const pg = await browser.newPage({ viewport: { width: 1100, height: 800 } });
-    await pg.addInitScript((w) => { localStorage.setItem("wezard.role.side", "graph"); if (w !== undefined) localStorage.setItem("wezard.role.winMin", String(w)); }, win);
+    await pg.addInitScript((w) => { localStorage.setItem("corps.role.side", "graph"); if (w !== undefined) localStorage.setItem("corps.role.winMin", String(w)); }, win);
     await pg.goto(base + "/role?id=t-ticket" + (role ? "&role=" + encodeURIComponent(role) : "") + "&room=", { waitUntil: "load" });
     await pg.waitForSelector(".rv-person", { timeout: 5000 });
     await pg.waitForTimeout(300);
@@ -847,7 +848,7 @@ try {
   const polyRoom = roomFact("adhoc:poly1", "adhoc", polyNodes.map((n, i) => ({ who: who("wizard", n.uid), name: n.name, via: "invite", since: 50 + i, ord: i + 1, host: i === 0 })), who("wizard", polyNodes[0].uid));
   globalThis.__extraRooms = [polyRoom]; globalThis.__extraNodes = polyNodes;
   const polyPg = await browser.newPage({ viewport: { width: 1100, height: 800 } });
-  await polyPg.addInitScript(() => localStorage.setItem("wezard.role.side", "graph"));
+  await polyPg.addInitScript(() => localStorage.setItem("corps.role.side", "graph"));
   await polyPg.goto(base + "/role?id=t-ticket&room=", { waitUntil: "load" });
   await polyPg.waitForSelector(".rv-person", { timeout: 5000 });
   await polyPg.waitForTimeout(300);
@@ -899,7 +900,7 @@ try {
   const unreadRecent = { ...unreadMine, last: { seq: 9, at: Date.now() - 60_000 } };   // 图只画窗口内有消息的 room, 红点要在窗口内的 room 上看
   globalThis.__extraRooms = [unreadRecent, dutyRoom]; globalThis.__extraNodes = [];
   const pgD = await browser.newPage({ viewport: { width: 1100, height: 800 } });
-  await pgD.addInitScript(() => localStorage.setItem("wezard.role.side", "graph"));
+  await pgD.addInitScript(() => localStorage.setItem("corps.role.side", "graph"));
   await pgD.goto(base + "/role?id=t-ticket&room=", { waitUntil: "load" });
   await pgD.waitForSelector(".rv-room", { timeout: 5000 });
   await pgD.waitForTimeout(300);
@@ -930,7 +931,7 @@ try {
     ], who("wizard", B))];
     globalThis.__extraNodes = [];
     const pg = await browser.newPage({ viewport: { width: 1100, height: 800 } });
-    await pg.addInitScript(() => localStorage.setItem("wezard.role.side", "graph"));
+    await pg.addInitScript(() => localStorage.setItem("corps.role.side", "graph"));
     await pg.goto(base + "/role?id=t-ticket&room=", { waitUntil: "load" });
     await pg.waitForSelector('.rv-room[data-room="' + ZZ + '"]', { timeout: 5000 });
     await pg.waitForTimeout(300);
@@ -972,7 +973,7 @@ try {
     globalThis.__channels = [{ id: "CiCMchan", name: "研发频道" }];
     globalThis.__extraNodes = [{ target: "chat:CiCMchan#monitor", kind: "wizard", uid: MU, name: "mon", label: "mon", base: CH, tag: "monitor", chat: "", busy: false, alive: true, lastTs: T0 + 5000, rels: [] }];
     const pg = await browser.newPage({ viewport: { width: 1100, height: 800 } });
-    await pg.addInitScript(() => { localStorage.setItem("wezard.role.side", "graph"); });
+    await pg.addInitScript(() => { localStorage.setItem("corps.role.side", "graph"); });
     await pg.goto(base + "/role?id=t-ticket&room=", { waitUntil: "load" });
     await pg.waitForSelector(".rv-room", { timeout: 5000 });
     await pg.waitForTimeout(400);
@@ -1020,7 +1021,7 @@ try {
     globalThis.__world = { uidTargets: demo.uidTargets, chatNames: demo.chatNames, names: demo.names, humanNames: demo.humanNames };
     for (const [label, viewport] of [["桌面", { width: 1100, height: 800 }], ["窄屏", { width: 390, height: 844 }]]) {
       const pg = await browser.newPage({ viewport });
-      await pg.addInitScript(() => { localStorage.setItem("wezard.role.side", "graph"); localStorage.setItem("wezard.role.winMin", "0"); });
+      await pg.addInitScript(() => { localStorage.setItem("corps.role.side", "graph"); localStorage.setItem("corps.role.winMin", "0"); });
       await pg.goto(base + "/role?id=t-ticket&room=", { waitUntil: "load" });
       await pg.waitForSelector(".rv-frame", { state: "attached", timeout: 5000 });
       // 窄屏深链进来直接是 detail (.reading), 先点 ‹ 回到图那一页。
