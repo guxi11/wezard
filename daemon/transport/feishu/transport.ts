@@ -10,7 +10,7 @@
 //   threads / createThread true    reply_in_thread; 群里发一条顶层消息, 之后对它 reply_in_thread 就是一个话题
 //   replyToId true                 入站带 parent_id 真消息 id
 //   media "upload-then-send"       先 /im/v1/images|files 换 key, 再发消息
-//   history true                   GET /im/v1/messages (container_id_type=chat)
+//   history true                   GET /im/v1/messages (container_id_type=chat 拉整个群; =thread 拉一个话题 —— 话题 room 用它)
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Logger } from "pino";
@@ -25,7 +25,7 @@ import { createLarkClient } from "./sdk.js";
 import type { Api, FeishuClient, Receiver } from "./client.js";
 import { bodyOf, humanLineOf, type InboundCtx } from "./inbound.js";
 import { chunkMd, postContent, quoteBlock, toLarkMd } from "./md.js";
-import type { LarkHistoryItem } from "./types.js";
+import { isTopicChatInfo, type LarkHistoryItem } from "./types.js";
 
 export type FeishuCfg = NonNullable<Config["transports"]["feishu"]>;
 
@@ -126,6 +126,15 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
   let up = false;
   let ctx: InboundCtx = { ...(cfg.botName ? { botName: cfg.botName } : {}) };
   const seenMsg = seenSet(2000);
+  // 话题类群 (容器) 与话题的 thread_id: 事件里白送的先记下 (chat_type=topic_group / thread_id), 其余按需问一次 API 再缓存。
+  // 容器没有 room, daemon 只拿它的 room id (`feishu:chat:<C>`) 来问「这是话题群吗」(isContainer)。
+  const topicChats = new Map<string, boolean>();
+  const threadIds = new Map<string, string>(); // `<chat>/<root>` → thread_id (omt_…)
+  const remember1 = <V>(m: Map<string, V>, k: string, v: V): void => {
+    m.delete(k);
+    m.set(k, v);
+    if (m.size > 2000) m.delete(m.keys().next().value as string);
+  };
   const seenAction = seenSet(500);
   // 已发出的卡: id → 地址 + 消息 id。回调只带 open_message_id, 要靠它补回 CardAction.addr; 进程重启后丢失 (只影响 addr, 改卡仍靠消息 id)
   const cards = new Map<string, { addr: Addr; msgId: string }>();
@@ -244,6 +253,9 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
     const id = ev.message?.message_id;
     if (!id || seenMsg.has(id)) return;
     seenMsg.add(id);
+    const m = ev.message;
+    if (m.chat_type === "topic_group") remember1(topicChats, m.chat_id, true);
+    if (m.thread_id) remember1(threadIds, `${m.chat_id}/${m.root_id || m.message_id}`, m.thread_id);
     const l: HumanLine | undefined = humanLineOf(ev, ctx, now());
     if (l) sink?.message(l);
   };
@@ -270,12 +282,45 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
     return r.ok ? { ok: true, path: r.path } : { ok: false, reason: r.reason };
   };
 
+  /** 容器 / 话题 room 引用 → 拉哪段历史: `feishu:chat:<C>` / `<C>` = 整个群; `feishu:thread:<C>/<R>` / `<C>/<R>` = 一个话题 (用 thread_id)。 */
+  const scopeOf = (ref: string): { chat: string; root?: string } => {
+    const bare = ref.replace(/^feishu:(?:chat|thread):/, "");
+    const i = bare.indexOf("/");
+    return i < 0 ? { chat: bare } : { chat: bare.slice(0, i), root: bare.slice(i + 1) };
+  };
+
+  const threadIdOf = async (chat: string, root: string): Promise<string | undefined> => {
+    const key = `${chat}/${root}`;
+    const hit = threadIds.get(key);
+    if (hit) return hit;
+    const r = await api.threadOf(root);
+    if (!r.ok || !r.threadId) return undefined;
+    remember1(threadIds, key, r.threadId);
+    return r.threadId;
+  };
+
   const history = async (container: string, q: HistoryQuery): Promise<string> => {
+    const { chat, root } = scopeOf(container);
+    // 话题 room 的历史走 container_id_type=thread (只含这个话题的消息); 拿不到 thread_id (根消息不属于任何话题) 才退成按群拉
+    const tid = root ? await threadIdOf(chat, root) : undefined;
     const r = await api.list({
-      chatId: container, limit: Math.min(50, q.limit ?? 20),
+      container: tid ? { type: "thread", id: tid } : { type: "chat", id: chat }, limit: Math.min(50, q.limit ?? 20),
       ...(q.since ? { startSec: Math.floor(q.since / 1000) } : {}), ...(q.until ? { endSec: Math.floor(q.until / 1000) } : {}),
     });
     return r.ok ? renderHistory(r.items, q, ctx) : `(读取历史失败: ${r.reason})`;
+  };
+
+  /** 这个 room id 是不是话题类群 (容器): 它自己没有 room, 只是「开新话题」的虚地址。别的传输 / 不认识的群 = false; 查不到按否 (退回普通群发送)。 */
+  const isContainer = async (room: string): Promise<boolean> => {
+    const a = addrOf(room);
+    if (!a || a.kind !== "group") return false;
+    const hit = topicChats.get(a.chat);
+    if (hit !== undefined) return hit;
+    const r = await api.chatInfo(a.chat);
+    if (!r.ok) return false;
+    const v = isTopicChatInfo(r.info);
+    remember1(topicChats, a.chat, v);
+    return v;
   };
 
   const t: Transport = {
@@ -315,6 +360,7 @@ export const createFeishuTransport = (opts: FeishuOpts): Transport => {
     updateCard,
     download,
     history,
+    isContainer,
     resolveName: async (id) => {
       const r = await api.userName(openIdOf(id));
       return r.ok ? r.name : undefined;

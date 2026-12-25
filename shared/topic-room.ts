@@ -36,4 +36,36 @@ export const parseTopicRoomIdWith = (id: string, channels: readonly string[]): T
 
 /** topic room 的显示名: 「频道名 · 帖 xxxxxx」(频道没起名用 id 前 8 位; 帖用 post_id 末 6 位区分)。 */
 export const topicRoomLabel = (ref: TopicRoomRef, channelName: string): string =>
-  (channelName || ref.channel.slice(0, 8)) + " · 帖 " + ref.post.slice(-6);
+  (channelName || ref.channel.replace(/^(feishu|slack):chat:/, "").slice(0, 8)) + " · 帖 " + ref.post.slice(-6);
+
+// ── 外传输 (飞书 / Slack) 的话题 room ───────────────────────────────────────────
+// 「容器 + 每个话题一个 room」是传输无关的概念: 企微频道 = `topic:<T>/<P>`, 飞书话题群 / Slack 线程 = `<ns>:thread:<C>/<root>`
+// (传输自己的命名空间 id; 不复用 `topic:` —— transportOfRoomId 会把它判给企微适配器)。
+// 容器自己没有 room: 它的「频道键」(管家绑定表 wrc.channel.steward 的键 / 引导状态键 / 开新话题的虚地址) 就是容器的 room id
+// (`feishu:chat:<C>`), 与企微的 `chat:<topic_id>` 同一角色。
+// parseTopicRoomId 仍只认企微 `topic:` —— 出站规划 (planOutbound / registryRoomOf) 靠它把「企微帖子」与「外传输话题」分开走。
+const FOREIGN_NS = /^(feishu|slack):/;
+const FOREIGN_THREAD = /^(feishu|slack):thread:([^/#]+)\/([^#]+)(?:#.*)?$/;
+
+/** 带传输命名空间的 id (`feishu:…` / `slack:…`)。 */
+export const isForeignId = (id: string): boolean => FOREIGN_NS.test(id);
+
+/** `feishu:thread:<C>/<R>` → {channel: `feishu:chat:<C>` (容器的频道键), post: R}; 不是 = undefined。 */
+export const parseForeignThreadId = (id: string): TopicRoomRef | undefined => {
+  const m = FOREIGN_THREAD.exec(id);
+  return m ? { channel: `${m[1]}:chat:${m[2]}`, post: m[3]! } : undefined;
+};
+
+/** 任一传输的话题 room (企微 `topic:` 或外传输 `<ns>:thread:`) → {频道键/topic_id, 帖}。 */
+export const parseThreadRoomId = (id: string): TopicRoomRef | undefined => parseTopicRoomId(id) ?? parseForeignThreadId(id);
+
+/** 「频道」的 base (频道管家 / 引导 / 开新帖的键): 企微裸 topic_id → `chat:<T>`; 外传输的频道键本身就是容器 room id, 原样。 */
+export const channelBaseOf = (topic: string): string => (isForeignId(topic) ? topic : "chat:" + topic);
+
+/** channelBaseOf 的逆: 外传输的容器 id 原样, `chat:<T>` → 裸 T; 都不是 = ""。 */
+export const topicOfChannelBase = (base: string): string =>
+  isForeignId(base) ? base : base.startsWith("chat:") ? base.slice("chat:".length) : "";
+
+/** 外传输话题 room 的容器 chat id 与根消息 id (传输适配器内部寻址用)。 */
+export const foreignThreadRoomId = (containerKey: string, root: string): string =>
+  containerKey.replace(/^(feishu|slack):chat:/, "$1:thread:") + "/" + root;

@@ -315,8 +315,12 @@ export interface Transport {
   updateCard(on: CardAction | CardRef, c: Card): Promise<boolean>;
   /** 取入站附件到本地。不抛: 失败 = {ok:false, reason}。 */
   download(ref: MediaRef): Promise<DownloadResult>;
-  /** 拉容器历史 (caps.history 为 true 才有); 返回可直接给模型看的纯文本。 */
+  /** 拉容器历史 (caps.history 为 true 才有); 返回可直接给模型看的纯文本。
+   *  container 是传输自己认的引用: 容器 room id (整个容器) 或话题 room id (只这一个话题; 传输有按话题拉的接口就该用它)。 */
   history?(container: string, q: HistoryQuery): Promise<string>;
+  /** 这个 room id 是不是「容器」(话题群 / 频道): 它自己没有 room, 只是开新话题的虚地址 —— `chat_say` 到它 = createThread。
+   *  与 group 同形的 id 要查传输才分得出 (飞书: chat_mode / group_message_type), 所以是 async; 查不到 = false (退回普通群发送)。 */
+  isContainer?(room: string): Promise<boolean>;
   /** 人名解析 (可选)。 */
   resolveName?(id: string): Promise<string | undefined>;
 }

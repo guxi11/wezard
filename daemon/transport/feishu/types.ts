@@ -14,7 +14,8 @@ export interface LarkMessage {
   create_time?: string;
   chat_id: string;
   thread_id?: string;
-  chat_type: "p2p" | "group" | string;
+  /** p2p 单聊 / group 群聊 / topic_group 话题群 (文档: 接收消息事件 chat_type)。 */
+  chat_type: "p2p" | "group" | "topic_group" | string;
   message_type: string;
   content: string;
   mentions?: LarkMention[];
@@ -61,4 +62,12 @@ export interface LarkHistoryItem {
   body?: { content?: string };
   sender?: { id?: string; sender_type?: string };
   mentions?: LarkMention[];
+  thread_id?: string;
 }
+
+/** 获取群信息 (GET /im/v1/chats/:chat_id) 里分辨话题群要用的字段。
+ *  chat_mode: group 群 / topic 话题群 (老式) / p2p; group_message_type: chat 会话消息 / thread 话题消息 (新式「话题模式」的群, chat_mode 仍是 group)。 */
+export interface LarkChatInfo { chat_mode?: string; group_message_type?: string; chat_type?: string; name?: string }
+
+/** 是话题类群 (容器): 老式话题群 (chat_mode=topic) 或话题模式的群 (chat_mode=group 且 group_message_type=thread)。 */
+export const isTopicChatInfo = (c: LarkChatInfo): boolean => c.chat_mode === "topic" || c.group_message_type === "thread";

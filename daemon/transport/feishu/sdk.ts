@@ -10,7 +10,7 @@ import { Client, Domain, EventDispatcher, LoggerLevel, WSClient } from "@larksui
 import type { Logger } from "pino";
 import type { Config } from "../../../shared/config.js";
 import { failOf, type Api, type ApiFail, type FeishuApi, type FeishuClient, type FeishuHandlers } from "./client.js";
-import { flattenEvent, type LarkCardEvent, type LarkHistoryItem, type LarkMessageEvent } from "./types.js";
+import { flattenEvent, type LarkCardEvent, type LarkChatInfo, type LarkHistoryItem, type LarkMessageEvent } from "./types.js";
 
 type FeishuCfg = NonNullable<Config["transports"]["feishu"]>;
 
@@ -87,11 +87,19 @@ const makeApi = (c: Client): FeishuApi => ({
     }
   },
 
-  list: ({ chatId, limit, startSec, endSec }) =>
+  list: ({ container, limit, startSec, endSec }) =>
     call(
-      () => c.im.message.list({ params: { container_id_type: "chat", container_id: chatId, sort_type: "ByCreateTimeDesc", page_size: Math.min(50, Math.max(1, limit)), ...(startSec ? { start_time: String(startSec) } : {}), ...(endSec ? { end_time: String(endSec) } : {}) } }),
+      () => c.im.message.list({ params: { container_id_type: container.type, container_id: container.id, sort_type: "ByCreateTimeDesc", page_size: Math.min(50, Math.max(1, limit)), ...(startSec ? { start_time: String(startSec) } : {}), ...(endSec ? { end_time: String(endSec) } : {}) } }),
       (b) => ({ items: ((b.data as { items?: LarkHistoryItem[] } | undefined)?.items ?? []).slice().reverse() }),
     ),
+
+  chatInfo: (chatId) =>
+    call(() => c.im.chat.get({ path: { chat_id: chatId } }), (b) => ({ info: (b.data ?? {}) as LarkChatInfo })),
+
+  threadOf: (messageId) =>
+    call(() => c.im.message.get({ path: { message_id: messageId } }), (b) => ({
+      threadId: String(((b.data as { items?: Array<{ thread_id?: string }> } | undefined)?.items ?? [])[0]?.thread_id ?? ""),
+    })),
 
   userName: (openId) =>
     call(() => c.contact.user.get({ path: { user_id: openId }, params: { user_id_type: "open_id" } }), (b) => ({

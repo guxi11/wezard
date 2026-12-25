@@ -154,6 +154,8 @@ interface Transport {
 
 规则从 id 前缀挪到 kind 表上: `bound` (镜像 msg 行)、无点名人话交给 host / perceptron、是否 onboarding、host 类按容器绑定 (`wrc.channel.steward.<container>`) 再每帖一实例 —— 这些今天散在 `isBoundRoom` / `roomMark` / `ensureTopicRoom` 的 if 里, 改成查表。入站选 room 收成一个 `resolveInboundRoom(HumanLine)`: bind > 已有 thread room > 适配器遗留钩子 (企微 `opk` 配对) > 新 id。
 
+飞书话题群 (落地 · CHANGELOG [Unreleased]): 话题 room 沿用 `feishu:thread:<chat>/<root>` (不用 `topic:` —— 它归企微适配器); 容器没有 room, 它的频道键就是自己的 room id `feishu:chat:<chat>`, 由 `shared/topic-room.ts` 一处认两种形状; 判容器靠传输的可选 `isContainer(room)` (`chat_type=topic_group` / `chat_mode=topic` / `group_message_type=thread`); `chat_say` 到容器 = `registry.createThread`; 话题历史走 `container_id_type=thread`。
+
 三家能力 (飞书 / Slack 一栏在适配器节点开工前用官方文档核实):
 
 | | 企微 aibot | 微信 ilink | 飞书 (长连接) | Slack (Socket Mode) |

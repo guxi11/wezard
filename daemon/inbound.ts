@@ -1,4 +1,5 @@
 // Inbound text router. Hands the message off to the mirror bridge.
+import { parseForeignThreadId } from "../shared/topic-room.js";
 import type { WSClient, WsFrame, TextMessage, ImageMessage, MixedMessage, FileMessage, VideoMessage, VoiceMessage, BaseMessage, QuoteContent } from "@wecom/aibot-node-sdk";
 import { attachmentLine, inboxName, saveToInbox, sniffExt } from "./media.js";
 import type { Logger } from "pino";
@@ -89,10 +90,11 @@ export const resolveName = (base: string, name: string): string => {
 // Auth principals: any-of test against allowFrom. Tiered — allowing a user
 // grants them access in any chat; allowing a group grants every member of
 // that group access. DMs collapse to just the sender.
-const authPrincipals = (msg: BaseMessage): string[] => {
+export const authPrincipals = (msg: BaseMessage): string[] => {
   // 命名空间 id (feishu:ou_x) 已是完整 principal, 不再套 `user:` / `chat:`。
   const user = isNamespaced(msg.from.userid) ? msg.from.userid : `user:${msg.from.userid}`;
-  if (isNamespaced(msg.chatid)) return [msg.chatid, user];
+  // 话题 room (feishu:thread:<C>/<R>) 的准入也认它的容器 (feishu:chat:<C>): 群放行了, 群里的话题就不必再逐个放行。
+  if (isNamespaced(msg.chatid)) return [msg.chatid, ...(parseForeignThreadId(msg.chatid) ? [parseForeignThreadId(msg.chatid)!.channel] : []), user];
   if (msg.chattype === "group" && msg.chatid) return [`chat:${msg.chatid}`, user];
   return [user];
 };
@@ -105,10 +107,11 @@ const renderIds = (msg: BaseMessage, allow: readonly string[]): string => {
   const mark = (id: string): string =>
     allowed.has("all") || allowed.has(id) ? "✅ 已授权" : "❌ 未授权";
   // 与 authPrincipals 同一份 id: 提示里给的、人照抄进 allowFrom 的, 必须正是准入判的那个 (飞书 / Slack 的命名空间 id 不再套 chat: / user:)。
-  const [chat, sender] = authPrincipals(msg).length === 2 ? authPrincipals(msg) as [string, string] : [undefined, authPrincipals(msg)[0]!];
-  if (chat) {
+  const ps = authPrincipals(msg);
+  const [chats, sender] = [ps.slice(0, -1), ps[ps.length - 1]!];
+  if (chats.length) {
     return [
-      `群: \`${chat}\` ${mark(chat)}`,
+      ...chats.map((chat) => `${chat === chats[0] ? "群" : "所属群"}: \`${chat}\` ${mark(chat)}`),
       `发送者: \`${sender}\` ${mark(sender)}`,
       `(allowFrom 任一通过即可)`,
     ].join("\n");
