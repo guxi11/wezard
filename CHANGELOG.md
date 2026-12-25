@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-26
+
 ### Fixed
 - **飞书点了确认 / 审批 / 提问卡后 UI 不刷新, 人以为没点上又点一次 (admin 点确认卡 1e7e5e26: 第一次点击 3ms 内 `confirm event resolved ok:true`, 4s 后重复点 → ok:false)** — 根因: `card.action.trigger` 的长连接处理器一直 `return undefined` (`sdk.ts`), 回调响应是空的, 卡只靠事后 `PATCH /im/v1/messages/:id` 改; 飞书官方要求卡片交互回调在 **3 秒内**的响应体 `{toast?, card?:{type:"raw", data}}` 里直接带新卡 (https://open.feishu.cn/document/feishu-cards/card-callback-communication), SDK 长连接下会把处理器返回值 base64 回给飞书 (`node-sdk lib/index.js handleEventData`), 客户端拿不到响应里的卡就只能等异步 PATCH 推送。现在: ① 点击事件开一个「回调响应槽」(`transport.ts` `clickSlots`, 按事件 id), 各处理器对这次点击的**第一次 `updateCard`** 把那张卡 (2.0 raw, 与 PATCH 同一份 `renderLarkCard`) 直接作回调响应返回, 之后同一点击的 `updateCard` 与 PATCH 兜底照旧 (先回响应再 PATCH, 官方说并行 / 抢先的异步更新会被回调响应盖回去); ② 处理器全收口没人改卡 (展开完整命令等) 立刻回空响应, 不拖; 处理器慢 > 2s 也先回空 (飞书 3s 超时留 1s 余量), 卡靠 PATCH 追上; ③ `InboundSink.action` 可返回 promise (= 各处理器收口), `daemon/index.ts` `onCardAction` 返回三路 `Promise.all`, 企微 / 微信 / Slack 忽略返回值, 行为不变; ④ 新计时日志 `feishu card click: callback response` (`respondMs`, `response: card|idle|timeout`) 与 `feishu card click: patch done` (`patchMs`, `offeredToCallback`); ⑤ 点击 handle 带 `clickId` (事件 id)。审批卡 / askq / 计划 / 确认 / picker (codex hook 审查) 都经同一个 `updateCard`, 一并覆盖。「处理中」占位卡 (`markdownCardJson`) 本就带 `config.update_multi:true`, PATCH 前提已满足, 无需改。
   - 取舍 / 遗留: 回调响应拿到的卡与 PATCH 是同一张, 飞书若拒收响应 (200672/200673) 仍靠 PATCH; 真机未验证 (本机无法点飞书卡) —— 见交付说明的检查点清单。
@@ -72,6 +74,7 @@
 - **`wezard update` / `uninstall` 跟上 npm 包名 `corps-cli`, 并迁走旧全局包** — `cli/wezard.sh update` 的 `npm view` / `npm root -g` 下的目录 / `npm i -g` / 各条提示全部改为 `corps-cli` (命令名 `agentteam` / `wezard*`、状态目录、插件与 marketplace 名 `wezard@wezard-local` 不变); `uninstall` 末尾提示、重装提示、帮助行同步。机器上全局装的还是旧包 `wezard` (或占位包 `agentcorps` / `squadchat`) 时, 它们与 corps-cli 提供同名 bin, 直接 `npm i -g corps-cli` 会 `EEXIST`: 现在「已是最新」只按 corps-cli 的全局目录判, 有旧包 (哪怕 corps-cli 已最新) 一律算需要更新, 并**先 `npm uninstall -g` 旧包 (有 corps-cli 则一并卸, 让重装重建 bin 链), 再 `npm i -g corps-cli@<ver>`**, 不用 `--force` —— 实测先 `--force` 装新包、再卸旧包会把新包的 `agentteam` / `wezard` bin 链一并删掉。update 本身可能就跑在旧包目录里的脚本上: bash 已把整段 `case` 解析进内存、被 unlink 的文件靠已打开的 fd 照读, 之后只 `exec` 新副本的 `__update-finish`; 装新包失败则尽力把原先那个包装回去并退出非 0。`__update-finish` 认得 daemon 的 unit / plist 仍指向 `…/node_modules/{wezard,agentcorps,squadchat}`, 打印专门提示并 repoint 到新目录 (这类路径不再可能被误判成 dev 检出); 若 Claude 的 `wezard-local` marketplace (目录源, 绝对路径) 仍指向旧包目录, 打印重新注册的命令 (只提示不自动改)。`scripts/postinstall.sh` / `install.sh` / `uninstall.sh` 不含包名或全局目录名依赖, 未改。
   - 测试: `tests/update-pkg-migrate.test.ts` (新: 假 `npm` 放进 PATH 驱动真的 `wezard.sh update`, 断言 npm 调用及顺序 —— 只装旧 `wezard` / 已是最新 corps-cli / 旧版 corps-cli, 另含脚本跑在被卸的旧包目录里、装新包失败回装、corps-cli 旁残留旧包、`__update-finish` 认旧目录)。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/guxi11/wezard/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/guxi11/wezard/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/guxi11/wezard/releases/tag/v0.1.0
