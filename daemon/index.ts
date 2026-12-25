@@ -392,11 +392,9 @@ const main = async (): Promise<void> => {
   if (cfg.transports.feishu) registry.register(createFeishuTransport({ cfg: cfg.transports.feishu, log: log.child({ mod: "feishu" }), inboxDir }));
   if (cfg.transports.slack) registry.register(createSlackTransport({ cfg: cfg.transports.slack, log: log.child({ mod: "slack" }), inboxDir }));
   // 命名账号 (cfg.transports.accounts): 同一平台可多个 bot, 按 kind 起适配器实例, 日志 child 带 account。
-  // TODO(N2) 合并后删断言: 适配器的 opts.account 由 N2 加。
   for (const [account, acct] of Object.entries(cfg.transports.accounts)) {
-    const { kind, ...cred } = acct;
-    const opts = { cfg: cred, log: log.child({ mod: kind, account }), inboxDir, account } as never;
-    registry.register(kind === "feishu" ? createFeishuTransport(opts) : createSlackTransport(opts));
+    const o = { log: log.child({ mod: acct.kind, account }), inboxDir, account };
+    registry.register(acct.kind === "feishu" ? createFeishuTransport({ ...o, cfg: acct }) : createSlackTransport({ ...o, cfg: acct }));
   }
   /** 卡片出入口 (发卡 / 改卡 / 回话 / 可达): approval / ask / mirror 共用, 经 registry 选传输。 */
   const cardPort = cardPortOfRegistry(registry);
