@@ -219,7 +219,7 @@ assert.deepEqual(ours.slice(-2), wxMenu.slice(-2), "菜单行 + 作答提示与 
 {
   const base = { bot: { botId: "b", secret: "s" } };
   const none = ConfigSchema.parse(base);
-  assert.deepEqual(none.transports, {}, "缺省 = 谁都不启用");
+  assert.deepEqual(none.transports, { accounts: {} }, "缺省 = 谁都不启用 (accounts 默认空表)");
   assert.equal(none.bot.botId, "b", "bot.* 原样");
   assert.ok(none.weixin.baseUrl, "weixin.* 原样");
   const full = ConfigSchema.parse({

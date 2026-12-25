@@ -6,6 +6,7 @@
 //  - 出站中间件: `use({name, before?, after?})`。before 依序改写 / 丢弃一条出站 (今天 installResponseTracker 的 footer / 空消息 gate),
 //    after 看结果 (记账); 对所有传输一视同仁。本节点不挂任何中间件, 只留挂点。
 //  - 入站: `start(sink)` 把每个传输的 sink 汇成同一个: 下游只订阅一处, 不必知道有几个传输。
+import { instanceKey } from "../shared/account-ns.js";
 import { isBoundId } from "../shared/room-kind.js";
 import type { Addr, Card, CardAction, HumanLine, InboundSink, OutMsg, SendResult, Transport, TransportId, TransportStatus } from "../shared/transport.js";
 
@@ -26,14 +27,18 @@ export interface OutboundMiddleware {
 const isDrop = (v: BeforeVerdict): v is { drop: string } => typeof (v as { drop?: unknown }).drop === "string";
 const asList = (v: OutMsg | readonly OutMsg[]): readonly OutMsg[] => (Array.isArray(v) ? v : [v as OutMsg]);
 
-/** 只起 / 排除哪几个传输 (缺省 = 全部): 分两段起 —— 企微要早订阅 (WS 事件没人听就丢), 微信 / 飞书 / Slack 等路由与 room 块都就绪后再开收。 */
-export interface StartSel { only?: readonly TransportId[]; except?: readonly TransportId[] }
+/** 只起 / 排除哪几个传输 (缺省 = 全部): 分两段起 —— 企微要早订阅 (WS 事件没人听就丢), 微信 / 飞书 / Slack 等路由与 room 块都就绪后再开收。
+ *  每一项既可写 kind (整类, 含它所有账号: `feishu`) 也可写 instanceKey (单个实例: `feishu#sales`)。 */
+export interface StartSel { only?: readonly string[]; except?: readonly string[] }
 
 export interface TransportRegistry {
   register(t: Transport): void;
   /** 这个 room 归哪个传输; 找不到 = undefined。 */
   of(room: string): Transport | undefined;
-  byId(id: TransportId): Transport | undefined;
+  /** 按 (种类, 账号) 找实例; 账号缺省 = default。 */
+  byId(id: TransportId, account?: string): Transport | undefined;
+  /** 按注册键 (`instanceKey`: `feishu` / `feishu#sales`) 找实例。 */
+  byKey(key: string): Transport | undefined;
   all(): readonly Transport[];
   use(mw: OutboundMiddleware): void;
   /** room 里的入站行该落哪个 room: 适配器遗留钩子 > roomOf(addr)。 */
@@ -46,18 +51,26 @@ export interface TransportRegistry {
   start(sink: InboundSink, sel?: StartSel): Promise<void>;
   /** 各传输并行停, 每个最多等 timeoutMs (缺省 1500): 某个传输的断连卡住 (Slack disconnect 等) 不拖住关机。 */
   stop(timeoutMs?: number): Promise<void>;
+  /** 键 = instanceKey (默认实例 = 种类本身, 与老版本一字不变)。 */
   status(): Record<string, TransportStatus>;
 }
+
+/** 一个实例的注册键。 */
+const keyOf = (t: Transport): string => instanceKey(t.id, t.account);
+/** start 的 only / except 项是否点中这个实例: 整类 (kind) 或单实例 (instanceKey)。 */
+const selects = (t: Transport, items: readonly string[]): boolean => items.includes(t.id) || items.includes(keyOf(t));
 
 const noTransport = (room: string): SendResult => ({ ok: false, reason: `no transport for room ${room}`, retryable: false });
 
 export const createTransportRegistry = (): TransportRegistry => {
   const transports: Transport[] = [];
   const middleware: OutboundMiddleware[] = [];
-  const byId = (id: TransportId): Transport | undefined => transports.find((t) => t.id === id);
+  const byKey = (key: string): Transport | undefined => transports.find((t) => keyOf(t) === key);
+  const byId = (id: TransportId, account?: string): Transport | undefined => byKey(instanceKey(id, account));
 
   const of = (room: string): Transport | undefined => {
     if (!isBoundId(room)) return undefined;
+    // owns 由适配器按「前缀 + 账号段」判, 同 kind 不同账号互斥, 所以先到先得不会串号
     return transports.filter((t) => t.id !== "wecom").find((t) => t.owns(room)) ?? byId("wecom");
   };
 
@@ -149,25 +162,26 @@ export const createTransportRegistry = (): TransportRegistry => {
 
   return {
     register: (t) => {
-      if (byId(t.id)) throw new Error(`transport already registered: ${t.id}`);
+      if (byKey(keyOf(t))) throw new Error(`transport already registered: ${keyOf(t)}`);
       transports.push(t);
     },
     of,
     byId,
+    byKey,
     all: () => transports,
     use: (mw) => { middleware.push(mw); },
     roomOfLine: (l) => {
-      const t = byId(l.transport);
+      const t = byId(l.transport, l.account);
       return t ? (t.inboundRoom?.(l) ?? t.roomOf(l.addr)) : undefined;
     },
     send,
     createThread,
     sendCard,
     start: async (sink, sel = {}) => {
-      const picked = transports.filter((t) => (!sel.only || sel.only.includes(t.id)) && !sel.except?.includes(t.id));
+      const picked = transports.filter((t) => (!sel.only || selects(t, sel.only)) && !(sel.except && selects(t, sel.except)));
       await Promise.all(picked.map(async (t) => {
         try { await t.start(merged(sink)); }
-        catch (e) { sink.lifecycle({ transport: t.id, state: "fatal", reason: (e as Error).message }); }
+        catch (e) { sink.lifecycle({ transport: t.id, ...(t.account ? { account: t.account } : {}), state: "fatal", reason: (e as Error).message }); }
       }));
     },
     stop: async (timeoutMs = 1500) => {
@@ -177,6 +191,6 @@ export const createTransportRegistry = (): TransportRegistry => {
         finally { clearTimeout(timer); }
       }));
     },
-    status: () => Object.fromEntries(transports.map((t) => [t.id, t.status()])),
+    status: () => Object.fromEntries(transports.map((t) => [keyOf(t), t.status()])),
   };
 };
