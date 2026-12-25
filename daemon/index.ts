@@ -167,6 +167,7 @@ import { faceRefusal } from "./tool-face.js";
 import { activeRows, bindNoticeBox, createNoticeBox, createSeenRing, gcSeen, chatAudience, hears, type Notice, type Subject, type Part, type SeenRow, type TimedSnapRow, type Via } from "./notices.js";
 import { cacheTouchMs, cacheTtlSec, contextMaterials, firstStamp, lastContextTokens, lastExchange, lastModel, recentAsks } from "./peers.js";
 import { expandHome } from "../shared/paths.js";
+import { linkLegacyProjects } from "../shared/project-links.js";
 import { expandTask, TemplateError, type ExpandedTask } from "../shared/task-template.js";
 import { loadJsonMap } from "../shared/json-map-store.js";
 import { loadPlans, PlanError } from "./plans.js";
@@ -268,6 +269,13 @@ const main = async (): Promise<void> => {
   const { primary, backends } = bindCliBackends({ ...cfg.wrc, projectsDirOverride: cfg.wrc.mirror.projectsDir });
   bindCodexStateDir(cfg.daemon.stateDir);
   log.info({ primary: primary.name, bin: primary.bin, backends: backends.map((b) => b.name) }, "cli backends bound");
+  // 状态目录迁到 ~/.corps 后, 放在里面的 workspace 真实路径变了, 各 CLI 按真实路径编码的转录目录名跟着变 —— 给旧目录补新名软链,
+  // 否则 --resume 旧 sid 找不到转录。每次启动都跑 (cli/corps.sh 可能先迁过); 幂等, 失败只打一行, 不挡启动。codex 的转录不按 cwd 分目录, 不在此列。
+  try {
+    const r = linkLegacyProjects(backends.filter((b) => b.name !== "codex").map((b) => ({ root: expandHome(b.projectsDir), encode: b.encodeProjectDir })));
+    if (r.status === "done" && r.linked.length) log.info({ linked: r.linked.length, sample: r.linked.slice(0, 3).map((l) => l.name) }, "legacy project dirs linked (state dir migration)");
+    if (r.status === "done" && r.failed.length) log.warn({ failed: r.failed.length, first: r.failed[0] }, "legacy project dir links failed (旧 workspace 的会话可能 --resume 不到)");
+  } catch (e) { log.warn({ err: (e as Error).message }, "legacy project dir links skipped"); }
 
   // A killed-on-timeout tmux call is the ONLY externally visible symptom of a
   // wedged tmux server, and the exec helper has no logger of its own. Wire it

@@ -12,6 +12,7 @@
 // are identity; codebuddy does the schema adapter work.
 
 import { normalizeCodex } from "./codex.js";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { expandHome } from "./paths.js";
 
@@ -495,4 +496,14 @@ export const projectDirsFor = (absCwd: string): Array<{ backend: CliBackend; dir
 export const projectDirFor = (refPath: string, absCwd: string): string => {
   const b = backendForPath(refPath);
   return join(expandHome(b.projectsDir), b.encodeProjectDir(absCwd));
+};
+
+/**
+ * 两个项目目录是不是同一个: 字符串相等, 或 realpath 相等。状态目录迁移后 (shared/project-links.ts) 同一份转录有两个名字
+ * (`-home-u--agentteam-x` 与指向它的 `-home-u--corps-x`), pane 的 cwd 编出来的是新名、绑定的 jsonl 在旧名下 ——
+ * 只比字符串会把每个这样的 pane 当成「漂移」。任一边不存在就只比字符串。
+ */
+export const sameProjectDir = (a: string, b: string): boolean => {
+  if (a === b) return true;
+  try { return realpathSync(a) === realpathSync(b); } catch { return false; }
 };
