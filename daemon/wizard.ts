@@ -1236,7 +1236,7 @@ export const renderCharter = (a: CharterArgs): string => {
       "`wizard_whoami` ctx / 分身 · `wizard_identity` 改名 / 职责 · `wizard_remember` 跨会话记忆",
       "`handoff` 交接自己 · `set_workspace` 换后须 handoff · `set_model` 换模型 / effort",
       "`schedule_task` / `list_tasks` / `cancel_task` 定时活",
-      "`config_get` 看配置 · `config_set` 改它 (`dryRun`; 放权项推卡)",
+      "`config_get` 看配置 · `config_set` 改它 (`dryRun`; 放权项推卡) · 人要把本群 (含飞书话题群的话题) 绑给某个管家类: `config_set chatPolicy.<本 room 的全 id>.steward = 类名` (类名查 `wizard_roster`; 话题群 daemon 自动落到频道表并把话题 room 的 host 换过去), 别回人「没法绑」",
     ]),
     "",
     "## 话是怎么到你这儿的",

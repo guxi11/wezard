@@ -58,6 +58,56 @@ export interface ChannelRebindResult {
   rooms: ChannelRebindSeat[];
 }
 
+interface SeatDeps {
+  store: WizardStore;
+  stateOf: (room: string) => RoomState | undefined;
+  write: (room: string, ops: RoomOp[]) => void;
+  now: () => number;
+}
+
+/** 让身份 `identity` 在本 room 的实例坐到最前面当 host (旧 host 不离开)。幂等: 已在座 = 一个字节都不写。 */
+const seatFront = (d: SeatDeps, room: string, identity: string): ChannelRebindSeat => {
+  const s = d.stateOf(room);
+  if (!s) return { room, seat: "", host: "", note: "没有 room 账本" };
+  const seat = localManifestation(d.store, room, identity);
+  const rec = seat ? d.store.get(seat) : undefined;
+  if (!seat || !rec?.uid) return { room, seat: "", host: "", note: "新实例没落成" };
+  const who = { kind: "wizard" as const, id: rec.uid };
+  const host0 = roomHost(s);
+  if (s.members.has(whoKey(who))) {
+    return { room, seat, host: host0?.id ?? "", ...(sameWho(host0, who) ? {} : { note: "这个实例已在座, 但不是 host (座位没动)" }) };
+  }
+  // 坐到最前面: 1 号空着就用 1 号, 否则取现有最小 ord 再往前一格。
+  const used = new Set([...s.members.values()].map((m) => m.ord));
+  let ord = 1;
+  while (used.has(ord)) ord -= 1;
+  const cur = structuredClone(s);
+  const ops: RoomOp[] = [{ op: "join", at: d.now(), room, who, ord, via: "invite", by: DAEMON }];
+  ops.forEach((o) => applyOp(cur, o));
+  d.write(room, ops);
+  return { room, seat, host: roomHost(cur)?.id ?? "" };
+};
+
+/** 频道管家表里 `<key>` 这一项被写时 (config_set wrc.channel.steward.<key>): 该频道每个 topic room 的 host 换成新绑身份
+ *  在本 room 的实例。不是这条路径 / 值空 (unset) / 认不出身份 = 空数组。只补座位, 不碰 config。 */
+export const reseatChannelHosts = (a: {
+  cfg: Config;
+  store: WizardStore;
+  stateOf: (room: string) => RoomState | undefined;
+  roomIds: () => readonly string[];
+  write: (room: string, ops: RoomOp[]) => void;
+  path: readonly string[];
+  now?: () => number;
+}): ChannelRebindSeat[] => {
+  const [wrc, channel, steward, ...rest] = a.path;
+  const topicId = rest.join(".");
+  if (wrc !== "wrc" || channel !== "channel" || steward !== "steward" || !topicId) return [];
+  const identity = stewardIdentityOf(a.cfg, a.store, channelBaseOf(topicId));
+  if (!identity) return [];
+  const d: SeatDeps = { store: a.store, stateOf: a.stateOf, write: a.write, now: a.now ?? (() => Date.now()) };
+  return topicRoomsOf(a.cfg, topicId, a.roomIds()).map((room) => seatFront(d, room, identity));
+};
+
 /** 把一个频道绑到 `workspace` 的管家类, 并让每个 room 的 host 换成本 room 的新实例。 */
 export const rebindChannel = (a: ChannelRebindArgs): ChannelRebindResult => {
   const now = a.now ?? (() => Date.now());
@@ -112,31 +162,6 @@ export const rebindChannel = (a: ChannelRebindArgs): ChannelRebindResult => {
     bindChannelSteward(a.cfg, a.sourcePath, topicId, cls.name, [base, ...rooms].filter((b) => !!appointedSteward(a.cfg, b)));
   }
 
-  const seats: ChannelRebindSeat[] = [];
-  for (const room of rooms) {
-    const s = a.stateOf(room);
-    if (!s) { seats.push({ room, seat: "", host: "", note: "没有 room 账本" }); continue; }
-    const seat = localManifestation(a.store, room, cls.id);
-    const rec = seat ? a.store.get(seat) : undefined;
-    if (!seat || !rec?.uid) { seats.push({ room, seat: "", host: "", note: "新实例没落成" }); continue; }
-    const who = { kind: "wizard" as const, id: rec.uid };
-    const host0 = roomHost(s);
-    if (s.members.has(whoKey(who))) {
-      seats.push({
-        room, seat, host: host0?.id ?? "",
-        ...(sameWho(host0, who) ? {} : { note: "这个实例已在座, 但不是 host (座位没动)" }),
-      });
-      continue;
-    }
-    // 坐到最前面: 1 号空着就用 1 号, 否则取现有最小 ord 再往前一格。
-    const used = new Set([...s.members.values()].map((m) => m.ord));
-    let ord = 1;
-    while (used.has(ord)) ord -= 1;
-    const cur = structuredClone(s);
-    const ops: RoomOp[] = [{ op: "join", at: now(), room, who, ord, via: "invite", by: DAEMON }];
-    ops.forEach((o) => applyOp(cur, o));
-    a.write(room, ops);
-    seats.push({ room, seat, host: roomHost(cur)?.id ?? "" });
-  }
+  const seats = rooms.map((room) => seatFront({ store: a.store, stateOf: a.stateOf, write: a.write, now }, room, cls!.id));
   return { ok: true, topicId, className: cls.name, classId: cls.id, createdClass, rooms: seats };
 };
