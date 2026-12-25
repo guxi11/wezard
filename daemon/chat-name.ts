@@ -9,6 +9,7 @@
 // 让旧往来仍可辨认; 不再增长、不再改写、不再作为寻址的推荐路径 (chatBaseOf 仍能把
 // 存量名解析回 principal —— 兼容旧参数, 仅此而已)。表里的键原样留在 config.jsonc。
 import { ChatPolicy, type Config, type TierName } from "../shared/config.js";
+import { stripNs } from "../shared/account-ns.js";
 import { baseOfKey, isInternalKey, tagOfKey } from "../shared/session-label.js";
 import { settleName, wizardStore } from "./wizard.js";
 
@@ -47,8 +48,8 @@ export const chatBaseOf = (cfg: Config, ref: string): string => {
   const r = normChatName(ref ?? "");
   if (!r) return "";
   // 传输命名空间前缀 (feishu: / slack:) 可选: `feishu:chat:oc_…` 与 `chat:wr…` 同为 base principal。
-  if (/^(?:(?:feishu|slack):)?(?:chat|user|group|external_user):[^#/]+(?:#[^#/]+)?$/.test(r)) return baseOfKey(r);
-  if (/^(?:(?:feishu|slack):)?(?:chat|user|group|external_user):/.test(r) || /[#/]/.test(r)) return "";
+  if (/^(?:chat|user|group|external_user):[^#/]+(?:#[^#/]+)?$/.test(stripNs(r))) return baseOfKey(r);
+  if (/^(?:chat|user|group|external_user):/.test(stripNs(r)) || /[#/]/.test(r)) return "";
   const f = fold(r);
   return entries(cfg).find(([n]) => fold(n) === f)?.[1] ?? "";
 };

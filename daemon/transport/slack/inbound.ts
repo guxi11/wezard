@@ -5,7 +5,7 @@
 // file_share 子类型已不再下发 (docs: "This event is no longer served"), 带文件的消息就是普通 message + files[]; 这里仍兼容旧值。
 import type { Addr, HumanLine, MediaKind, MediaRef } from "../../../shared/transport.js";
 import { fromMrkdwn, mentionIds } from "./mrkdwn.js";
-import { whoOf } from "./addr.js";
+import { makeSlackAddr } from "./addr.js";
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === "object" ? (v as Rec) : {});
@@ -19,6 +19,8 @@ export interface InboundCtx {
   botUserId: string;
   /** 配置的显示名 (transports.slack.botName): 文本里还有 `@名字` 字面量 (非结构化提及) 时也算 @机器人并剥掉。 */
   botName?: string;
+  /** 本实例的账号名; 缺 = 默认账号 (人 id 前缀 / 句柄 / 入站行据此盖章)。 */
+  account?: string;
 }
 
 /** message 与 app_mention 同一条的去重键。 */
@@ -64,6 +66,8 @@ export const humanLineOf = (event: unknown, ctx: InboundCtx): HumanLine | undefi
   const ts = str(e.ts);
   if (!user || !channel || !ts || e.bot_id || user === ctx.botUserId) return undefined;
 
+  const { whoOf } = makeSlackAddr(ctx.account);
+  const acct = ctx.account ? { account: ctx.account } : {};
   const raw = typeof e.text === "string" ? e.text : "";
   const isDm = e.channel_type === "im" || channel.startsWith("D");
   const threadTs = str(e.thread_ts);
@@ -81,6 +85,7 @@ export const humanLineOf = (event: unknown, ctx: InboundCtx): HumanLine | undefi
 
   return {
     transport: "slack",
+    ...acct,
     addr, isDm,
     sender: { id: whoOf(user) },
     msgId: ts,
@@ -91,7 +96,7 @@ export const humanLineOf = (event: unknown, ctx: InboundCtx): HumanLine | undefi
     mentionsBot: e.type === "app_mention" || mentioned.includes(ctx.botUserId) || named,
     mentionsOthers: mentioned.filter((id) => id !== ctx.botUserId).map(whoOf),
     // 句柄只放 JSON 安全的原始事实 (无 undefined 值): 占位 / 回复靠它回到同一个 channel + 话题
-    handle: { transport: "slack", data: { channel, ts, ...(inThread ? { thread_ts: threadTs } : {}) } },
+    handle: { transport: "slack", ...acct, data: { channel, ts, ...(inThread ? { thread_ts: threadTs } : {}) } },
     raw: event,
   };
 };

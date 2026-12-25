@@ -140,13 +140,15 @@ export interface SendResult {
 }
 
 /** 可序列化的回复句柄 (落盘过 reload), 内容只有适配器懂 —— 取代今天持久化的企微入站帧。 */
-export interface ReplyHandle { transport: TransportId; data: unknown }
+export interface ReplyHandle { transport: TransportId; /** 缺 = 默认账号。 */ account?: string; data: unknown }
 
 // ── 入站 ────────────────────────────────────────────────────────────────────
 
 /** 入站人话, 归一化后进 room 层; 下游不再见企微帧。 */
 export interface HumanLine {
   transport: TransportId;
+  /** 哪个账号收到的 (缺 = 默认账号); registry.roomOfLine 据此挑实例。 */
+  account?: string;
   addr: Addr;
   /** 单聊 (首次接入 / claim 判单聊用)。 */
   isDm: boolean;
@@ -230,6 +232,8 @@ export interface Selection { question: string; ids: string[] }
 /** 点击事件, 取代今天 4 个 `event.template_card_event` 监听器各自拆的企微帧。 */
 export interface CardAction {
   transport: TransportId;
+  /** 缺 = 默认账号。 */
+  account?: string;
   /** = Card.id (今天的 task_id)。 */
   card: string;
   /** = 按钮 / 提交键 / 菜单项的 key (今天的 event_key)。 */
@@ -260,7 +264,7 @@ export type LifecycleState = "up" | "down" | "kicked" | "fatal";
 export interface InboundSink {
   message(l: HumanLine): void;
   action(a: CardAction): void;
-  lifecycle(e: { transport: TransportId; state: LifecycleState; reason?: string }): void;
+  lifecycle(e: { transport: TransportId; account?: string; state: LifecycleState; reason?: string }): void;
 }
 
 export interface TransportStatus { up: boolean; detail?: Record<string, unknown> }
@@ -283,7 +287,10 @@ export interface Placeholder {
 export interface HistoryQuery { query?: string; limit?: number; since?: number; until?: number }
 
 export interface Transport {
+  /** 传输种类 (不是实例): 同一种类可有多个账号。 */
   readonly id: TransportId;
+  /** 账号名 (shared/account-ns.ts); 缺 = 默认账号。registry 键 = instanceKey(id, account)。 */
+  readonly account?: string;
   readonly caps: TransportCaps;
 
   /** 这个 room id 归不归我。 */

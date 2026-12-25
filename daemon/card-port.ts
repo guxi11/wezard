@@ -7,7 +7,9 @@
 //     接线完成后这条路随旧 patch 栈一起删。
 import type { WSClient } from "@wecom/aibot-node-sdk";
 import pino, { type Logger } from "pino";
+import { parseNs } from "../shared/account-ns.js";
 import { ConfigSchema, type Config } from "../shared/config.js";
+import { approversOf } from "../shared/instance-policy.js";
 import type { Addr, Card, CardAction, OutMsg, SendResult } from "../shared/transport.js";
 import { reachable } from "./reach.js";
 import type { TransportRegistry } from "./transports.js";
@@ -31,9 +33,9 @@ const noAddr: SendResult = { ok: false, reason: "no_addr", retryable: false };
 export const cardPortOfRegistry = (reg: Pick<TransportRegistry, "of" | "byId" | "send" | "sendCard">): CardPort => ({
   sendCard: (room, c, asker) => reg.sendCard(room, c, asker),
   send: (room, m) => reg.send(room, m),
-  updateCard: async (on, c) => (await reg.byId(on.transport)?.updateCard(on, c)) ?? false,
+  updateCard: async (on, c) => (await reg.byId(on.transport, on.account)?.updateCard(on, c)) ?? false,
   replyAt: async (on, m) => {
-    const t = reg.byId(on.transport);
+    const t = reg.byId(on.transport, on.account);
     return t && on.addr ? t.send(on.addr, m) : noAddr;
   },
   reachable: (room) => reg.of(room)?.reachable(room) ?? false,
@@ -89,6 +91,8 @@ export const resolveCardPort = (o: { cards?: CardPort; client?: WSClient; cfg?: 
  *  `#slot` 与副机器人后缀 `~bN` 剥掉; 其余 `chat:` / `topic:` 这类是发卡去处 (pickApprover 会拿 approvers[0] 当目的地), 不是人 → undefined。 */
 export const principalOf = (s: string): string | undefined => {
   const v = (s.trim().split("#")[0] ?? "").replace(/~b\d+$/, "");
+  // 命名账号 (`feishu@sales:ou_x`) 带账号段, 原样是规范形 —— 老 `feishu:ou_x` 与它不是同一个人 (open_id 是应用级的)。
+  if (parseNs(v)?.rest) return v;
   const m = /^([a-z]+):(.+)$/.exec(v);
   const [ns, id] = m ? [m[1]!, m[2]!] : ["", v];
   if (!id) return undefined;
@@ -110,11 +114,12 @@ const NOTICE_CAP = 200;
 /** 点击闸: 通过 = true; 不在名单 = 点击不生效 (调用方直接 return, 卡不变), 并往点击所在的地址回一句可见的拒绝
  *  (同卡同人 30s 只回一次, 免得连点刷屏)。名单每次现读 (热配置)。 */
 export const makeClickGuard = (
-  cfg: Pick<Config, "approval">, cards: Pick<CardPort, "replyAt">, log: Logger, now: () => number = Date.now,
+  cfg: Pick<Config, "approval"> & { transports?: Config["transports"] }, cards: Pick<CardPort, "replyAt">, log: Logger, now: () => number = Date.now,
 ): ((a: CardAction) => Promise<boolean>) => {
   const told = new Map<string, number>();
   return async (a) => {
-    if (approverAllowed(cfg.approval.approvers, a.actor)) return true;
+    // 名单按点击来自的实例取 (实例 approvers, 缺省回落全局): 企微 / 微信没有实例配置 = 全局。
+    if (approverAllowed(approversOf(cfg, a.transport, a.account), a.actor)) return true;
     log.warn({ actor: a.actor, card: a.card, key: a.key, transport: a.transport }, "card click rejected: actor not in approval.approvers");
     const t = now();
     const k = `${a.card}|${a.actor}`;

@@ -10,7 +10,8 @@ import type {
   Addr, Card, CardAction, CardRef, DownloadResult, InboundSink, MediaRef, OutMsg, Placeholder, ReplyHandle, SendResult, Transport, TransportCaps,
 } from "../../../shared/transport.js";
 import { INBOX_MAX_BYTES, inboxName, saveToInbox, sniffExt } from "../../media.js";
-import { addrOfRoom, isTs, ownsRoom, roomOfAddr, userIdOf } from "./addr.js";
+import { DEFAULT_ACCOUNT, validAccountName } from "../../../shared/account-ns.js";
+import { isTs, makeSlackAddr } from "./addr.js";
 import { SlackApiError, isSlackFileUrl, type SlackApi, type SocketHandlers } from "./api.js";
 import { MAX_CARD_ID, clickOf, renderBlocks } from "./blocks.js";
 import { dedupKey, humanLineOf } from "./inbound.js";
@@ -39,6 +40,8 @@ export const SLACK_CAPS: TransportCaps = {
 export interface SlackTransportOpts {
   cfg: SlackConfig;
   log: Logger;
+  /** 账号名 (shared/account-ns.ts); 缺 / `default` = 默认账号 (老前缀 `slack:`), 命名账号前缀 `slack@<name>:`。 */
+  account?: string;
   /** 注入假 client (测试); 缺省 start() 时按 cfg 建真 SDK client。 */
   client?: SlackApi;
   /** 入站附件落盘目录; 缺省 `<home>/inbox` (同企微)。 */
@@ -63,7 +66,13 @@ const quotePrefix = (text: string): string => text.split("\n").map((l) => `> ${l
 interface Target { channel: string; thread?: string }
 
 export const createSlackTransport = (opts: SlackTransportOpts): Transport => {
-  const { cfg, log } = opts;
+  const { cfg } = opts;
+  if (opts.account && opts.account !== DEFAULT_ACCOUNT && !validAccountName(opts.account)) throw new Error(`slack: 非法账号名 ${JSON.stringify(opts.account)}`);
+  // 默认账号不盖 account (与老版本一字不变); 命名账号所有出入站对象都盖
+  const account = opts.account && opts.account !== DEFAULT_ACCOUNT ? opts.account : undefined;
+  const acct = account ? { account } : {};
+  const { addrOfRoom, ownsRoom, roomOfAddr, userIdOf } = makeSlackAddr(account);
+  const log = account ? opts.log.child({ account }) : opts.log;
   const inboxDir = opts.inboxDir ?? join(homePath(), "inbox");
   let api: SlackApi | undefined = opts.client;
   let sink: InboundSink | undefined;
@@ -136,7 +145,7 @@ export const createSlackTransport = (opts: SlackTransportOpts): Transport => {
       if (!at || !api) return undefined;
       try {
         const r = await api.postMessage({ channel: at.channel, text: PLACEHOLDER_TEXT, ...(at.thread_ts ? { thread_ts: at.thread_ts } : {}) });
-        return { transport: "slack", data: { channel: r.channel, ts: r.ts, placeholder: true, ...(at.thread_ts ? { thread_ts: at.thread_ts } : {}) } };
+        return { transport: "slack", ...acct, data: { channel: r.channel, ts: r.ts, placeholder: true, ...(at.thread_ts ? { thread_ts: at.thread_ts } : {}) } };
       } catch (e) {
         log.warn({ err: (e as Error).message }, "slack placeholder open failed");
         return undefined;
@@ -235,7 +244,7 @@ export const createSlackTransport = (opts: SlackTransportOpts): Transport => {
       if (type !== "message" && type !== "app_mention") return;
       try {
         const key = dedupKey(event);
-        const line = humanLineOf(event, { botUserId, ...(cfg.botName ? { botName: cfg.botName } : {}) });
+        const line = humanLineOf(event, { botUserId, ...(cfg.botName ? { botName: cfg.botName } : {}), ...acct });
         if (!line || !key || !remember(key)) return;
         if (line.addr.kind === "direct" && (event as { channel?: string }).channel) dmChannels.set(line.addr.chat, (event as { channel: string }).channel);
         sink?.message(line);
@@ -246,21 +255,22 @@ export const createSlackTransport = (opts: SlackTransportOpts): Transport => {
     onInteractive: (payload, ack) => {
       void ack().catch((e: Error) => log.warn({ err: e.message }, "slack ack failed"));
       try {
-        const c = clickOf(payload);
+        const c = clickOf(payload, Date.now(), account);
         if (c.kind === "ignore") return log.debug({ reason: c.reason }, "slack interactive ignored");
-        sink?.action({ ...c.action, transport: "slack", handle: { transport: "slack", data: c.at } });
+        sink?.action({ ...c.action, transport: "slack", ...acct, handle: { transport: "slack", ...acct, data: c.at } });
       } catch (e) {
         log.error({ err: (e as Error).message }, "slack interactive failed");
       }
     },
     onState: (state, reason) => {
       up = state === "connected";
-      sink?.lifecycle({ transport: "slack", state: up ? "up" : "down", ...(reason ? { reason } : {}) });
+      sink?.lifecycle({ transport: "slack", ...acct, state: up ? "up" : "down", ...(reason ? { reason } : {}) });
     },
   };
 
   const t: Transport = {
     id: "slack",
+    ...acct,
     caps: SLACK_CAPS,
     owns: ownsRoom,
     addrOf: addrOfRoom,
@@ -279,10 +289,10 @@ export const createSlackTransport = (opts: SlackTransportOpts): Transport => {
     stop: async () => {
       up = false;
       await api?.disconnect().catch(() => undefined);
-      sink?.lifecycle({ transport: "slack", state: "down" });
+      sink?.lifecycle({ transport: "slack", ...acct, state: "down" });
       sink = undefined;
     },
-    status: () => ({ up, detail: { botUserId, ...(team ? { team } : {}), dmCached: dmChannels.size } }),
+    status: () => ({ up, detail: { ...acct, botUserId, ...(team ? { team } : {}), dmCached: dmChannels.size } }),
     reachable: (room) => up && ownsRoom(room) && !!addrOfRoom(room),
 
     send,
