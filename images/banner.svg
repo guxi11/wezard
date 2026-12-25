@@ -4,20 +4,22 @@
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0F2A1E"/><stop offset="1" stop-color="#0A1812"/>
     </linearGradient>
-    <path id="h" d="M-110 0 L-26 -218 C-16 -248 22 -260 62 -240 C34 -232 26 -212 24 -186 L110 0 Z"/>
   </defs>
   <rect x="2" y="2" width="1276" height="316" rx="36" fill="url(#bg)" stroke="#1F6B46" stroke-width="3"/>
   <g transform="translate(64 64)">
     <rect width="192" height="192" rx="42" fill="#07C160"/>
     <g transform="scale(.375)">
-      <use href="#h" transform="translate(244 372) scale(1.1)" fill="#fff"/>
-      <rect x="84" y="364" width="344" height="56" rx="28" fill="#fff"/>
-      <path d="M210 236 L250 272 L210 308" fill="none" stroke="#07C160" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M270 312 H322" fill="none" stroke="#07C160" stroke-width="24" stroke-linecap="round"/>
-      <circle cx="414" cy="130" r="14" fill="#fff" opacity=".9"/>
+      <path d="M104 468 C104 388 168 346 256 346 C344 346 408 388 408 468 Z" fill="#fff"/>
+      <circle cx="256" cy="282" r="82" fill="#fff"/>
+      <g stroke="#07C160" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M142 228 L166 128 C206 100 306 100 346 128 L370 228 Z" fill="#fff"/>
+        <path d="M142 228 C142 262 194 276 256 276 C318 276 370 262 370 228 Z" fill="#fff"/>
+      </g>
+      <path d="M158 196 H354" stroke="#07C160" stroke-width="12" stroke-linecap="round"/>
+      <circle cx="256" cy="156" r="17" fill="#07C160"/>
     </g>
   </g>
-  <text x="304" y="178" font-family="Inter, 'SF Pro Display', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="108" font-weight="800" letter-spacing="-2" fill="#fff">we<tspan fill="#07C160">z</tspan>ard</text>
+  <text x="304" y="178" font-family="Inter, 'SF Pro Display', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="108" font-weight="800" letter-spacing="-2" fill="#fff">c<tspan fill="#07C160">o</tspan>rps</text>
   <text x="308" y="236" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'Hiragino Sans GB', sans-serif" font-size="30" fill="#BFE6D2">在企业微信里指挥一群 AI 编程 wizard</text>
   <g opacity=".95">
     <g transform="translate(1020 70)">
