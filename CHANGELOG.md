@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed
+- **飞书点了确认 / 审批 / 提问卡后 UI 不刷新, 人以为没点上又点一次 (admin 点确认卡 1e7e5e26: 第一次点击 3ms 内 `confirm event resolved ok:true`, 4s 后重复点 → ok:false)** — 根因: `card.action.trigger` 的长连接处理器一直 `return undefined` (`sdk.ts`), 回调响应是空的, 卡只靠事后 `PATCH /im/v1/messages/:id` 改; 飞书官方要求卡片交互回调在 **3 秒内**的响应体 `{toast?, card?:{type:"raw", data}}` 里直接带新卡 (https://open.feishu.cn/document/feishu-cards/card-callback-communication), SDK 长连接下会把处理器返回值 base64 回给飞书 (`node-sdk lib/index.js handleEventData`), 客户端拿不到响应里的卡就只能等异步 PATCH 推送。现在: ① 点击事件开一个「回调响应槽」(`transport.ts` `clickSlots`, 按事件 id), 各处理器对这次点击的**第一次 `updateCard`** 把那张卡 (2.0 raw, 与 PATCH 同一份 `renderLarkCard`) 直接作回调响应返回, 之后同一点击的 `updateCard` 与 PATCH 兜底照旧 (先回响应再 PATCH, 官方说并行 / 抢先的异步更新会被回调响应盖回去); ② 处理器全收口没人改卡 (展开完整命令等) 立刻回空响应, 不拖; 处理器慢 > 2s 也先回空 (飞书 3s 超时留 1s 余量), 卡靠 PATCH 追上; ③ `InboundSink.action` 可返回 promise (= 各处理器收口), `daemon/index.ts` `onCardAction` 返回三路 `Promise.all`, 企微 / 微信 / Slack 忽略返回值, 行为不变; ④ 新计时日志 `feishu card click: callback response` (`respondMs`, `response: card|idle|timeout`) 与 `feishu card click: patch done` (`patchMs`, `offeredToCallback`); ⑤ 点击 handle 带 `clickId` (事件 id)。审批卡 / askq / 计划 / 确认 / picker (codex hook 审查) 都经同一个 `updateCard`, 一并覆盖。「处理中」占位卡 (`markdownCardJson`) 本就带 `config.update_multi:true`, PATCH 前提已满足, 无需改。
+  - 取舍 / 遗留: 回调响应拿到的卡与 PATCH 是同一张, 飞书若拒收响应 (200672/200673) 仍靠 PATCH; 真机未验证 (本机无法点飞书卡) —— 见交付说明的检查点清单。
+  - 测试: `tests/feishu-card-response.test.ts` (新: 回调响应取第一张卡 / PATCH 在响应后兜底 / 没人改卡立刻空响应 / 无 promise 的 sink 2s 上限 / 慢处理器 / 重复事件 / 计时日志 / 端到端 registry + 真 approval 处理器 + requestConfirm); `tests/transport-feishu.test.ts` handle 断言带 clickId。
+
 ## [0.1.1] - 2026-12-26
 
 ### Added

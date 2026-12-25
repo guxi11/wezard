@@ -1,6 +1,6 @@
 // 飞书适配器的 IO 缝: 适配器逻辑只认这里的接口, 真实现 (sdk.ts) 是唯一 import @larksuiteoapi/node-sdk 的地方,
 // 测试注入假 client —— 所以适配器测试不联网。
-import type { LarkCardEvent, LarkChatInfo, LarkHistoryItem, LarkMessageEvent } from "./types.js";
+import type { LarkCardEvent, LarkCardResponse, LarkChatInfo, LarkHistoryItem, LarkMessageEvent } from "./types.js";
 
 export interface ApiFail { ok: false; reason: string; code?: number; retryable: boolean }
 export type Api<T extends object = object> = ({ ok: true } & T) | ApiFail;
@@ -38,8 +38,8 @@ export interface FeishuApi {
 export interface FeishuHandlers {
   /** im.message.receive_v1 (已拍平); 须同步 / 很快返回 —— 长连接要求 3 秒内处理完。 */
   message(ev: LarkMessageEvent): void;
-  /** card.action.trigger (已拍平)。 */
-  card(ev: LarkCardEvent): void;
+  /** card.action.trigger (已拍平)。返回值 = 回调响应: 长连接下由 SDK 回给飞书, 要 3 秒内 resolve (适配器自己有 2 秒上限); undefined = 卡原样不动。 */
+  card(ev: LarkCardEvent): Promise<LarkCardResponse | undefined> | LarkCardResponse | undefined;
   lifecycle(state: "up" | "down" | "fatal", reason?: string): void;
 }
 

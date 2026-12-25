@@ -282,7 +282,7 @@ const line = (over: Parameters<typeof messageEventFixture>[0] = {}, ctx = { botO
   assert.deepEqual(a.selections, []);
   assert.equal(a.actor, "feishu:ou_alice");
   assert.equal(a.at, 1603977298000, "微秒 → 毫秒");
-  assert.deepEqual(a.handle, { transport: "feishu", data: { cardId: "req1", messageId: "om_574d639e4a44e4dd646eaf628e200000", chatId: "oc_1" } });
+  assert.deepEqual(a.handle, { transport: "feishu", data: { cardId: "req1", clickId: "f7984f25108f8137722bb63c00000001", messageId: "om_574d639e4a44e4dd646eaf628e200000", chatId: "oc_1" } });
   assert.deepEqual(JSON.parse(JSON.stringify(a.handle)), a.handle);
   assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: JSON.stringify(v) })), 7)!.key, "req1|allow", "value 是字符串化的 JSON 也认");
   assert.equal(actionOfCallback(asCardEvent(cardEventFixture({ value: { key: "value" } })), 7), undefined, "不是 corps 的卡");

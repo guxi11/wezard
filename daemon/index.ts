@@ -603,11 +603,14 @@ const main = async (): Promise<void> => {
   // 三条用同一个 cfg 对象 (approvers 名单每次现读, 热配置改一处三处同时生效)。
   const approvalAction = makeApprovalActionHandler({ cards: cardPort, log: log.child({ mod: "approval" }), cfg, onApproved });
   const askAction = makeAskActionHandler({ cards: cardPort, log: log.child({ mod: "ask" }), cfg });
-  const onCardAction = (a: CardAction): void => {
+  // 返回 promise = 三路都收口 (失败已各自记日志, 不外抛): 飞书靠它判断「没人要改卡」好早点回空响应; 企微 / 微信 / Slack 忽略返回值, 行为不变。
+  const onCardAction = (a: CardAction): Promise<void> => {
     log.info({ mod: "transport", transport: a.transport, ...(a.account ? { account: a.account } : {}), card: a.card, key: a.key, actor: a.actor }, "card action");
-    void approvalAction(a).catch((e: unknown) => log.warn({ mod: "approval", err: errText(e) }, "card action handler failed"));
-    void askAction(a).catch((e: unknown) => log.warn({ mod: "ask", err: errText(e) }, "ask action handler failed"));
-    void bridge.onCardAction(a).catch((e: unknown) => log.warn({ mod: "mirror", err: errText(e), key: a.key }, "mirror card action failed"));
+    return Promise.all([
+      approvalAction(a).catch((e: unknown) => log.warn({ mod: "approval", err: errText(e) }, "card action handler failed")),
+      askAction(a).catch((e: unknown) => log.warn({ mod: "ask", err: errText(e) }, "ask action handler failed")),
+      bridge.onCardAction(a).catch((e: unknown) => log.warn({ mod: "mirror", err: errText(e), key: a.key }, "mirror card action failed")),
+    ]).then(() => undefined);
   };
   const inboundSink: InboundSink = {
     message: (l) => inboundPort.message(l),
