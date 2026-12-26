@@ -64,7 +64,7 @@ const pairLines = (root: string, refsOf?: RefsOf) => (f: string): string[] => {
 };
 
 export const stewardPrompt = (root: string, files: readonly string[], refsOf?: RefsOf): string => [
-  "整理 corps 的共享记忆。下面每一行是一对 收件箱 → 记忆 md; 收件箱一行一条别的 wizard 提交的提议 (json: at 时刻, by 提议者, note 要记住的一句, forget 要删掉的那条里的一个子串):",
+  "整理 corps 的共享记忆。下面每一行是一对 收件箱 → 记忆 md; 收件箱一行一条别的成员提交的提议 (json: at 时刻, by 提议者, note 要记住的一句, forget 要删掉的那条里的一个子串):",
   ...files.flatMap(pairLines(root, refsOf)),
   "",
   "md 不存在就新建。对每一对:",
@@ -78,7 +78,7 @@ export const stewardPrompt = (root: string, files: readonly string[], refsOf?: R
 /** 私聊信封: 这一轮不属于任何群, 回复哪儿也不发。 */
 export const stewardEnvelope = (channel: string): string =>
   renderReminder(envelopeAttrs.task(STEWARD_ID, channel), [
-    "这一轮是守护进程内建的共享记忆整理放进来的, 不属于任何 room、没有人在等 —— 照常执行, 回复只留在 rolepage, 不要 notify 或给任何 wizard 开 duty。",
+    "这一轮是守护进程内建的共享记忆整理放进来的, 不属于任何 room、没有人在等 —— 照常执行, 回复只留在 rolepage, 不要 notify 或给任何成员开 duty。",
   ]);
 
 // ── 边界 IO ────────────────────────────────────────────────────────
