@@ -1502,6 +1502,39 @@
   var ST_CLS = { done: 'ok', passed: 'ok', canceled: 'warn', need: 'ask', progress: 'go', error: 'bad' };
   var KIND_TAG = { ask: '问', task: '派', reply: '答', file: '文件', 'join-req': '申请入群', system: '系统', trigger: '定时' };
 
+  // ── 账的两端互指 + 过程摘要条 ──
+  // 派活行说「开着 / 已交代」, 回复行说「交代了哪件事」: 数据是服务端从 duty 事实读出来挂在消息上的 (m.duties / m.closed), 不进账本。
+  // 过程摘要 (m.dg) 是一行人话: 几次调用 / 改了哪些文件 / commit / 耗时 —— 收起态就看得出做了什么, 点开才是原始日志。
+  var DT_ICON = { done: '✓', passed: '✓', canceled: '⊘' };
+  var DT_WORD = { done: '已交代', passed: 'passed', canceled: '已取消' };
+  var dtChip = function (cls, text, title, attrs) {
+    return '<' + (attrs ? 'button type="button"' : 'span') + ' class="rv-chip dt ' + cls + '" title="' + esc(title) + '"' + (attrs || '') + '>' + esc(text) + '</' + (attrs ? 'button' : 'span') + '>';
+  };
+  var dutyTail = function (m) {
+    var out = '', ds = m.duties || [], now = srvNow();
+    var open = ds.filter(function (d) { return d.open; }), closed = ds.filter(function (d) { return !d.open; });
+    var nm = function (d) { return safeName(d.holderName || '?'); };
+    if (ds.length === 1) {
+      var d = ds[0];
+      out += d.open
+        ? dtChip('open' + (now - d.at > 3600000 ? ' late' : ''), '○ 欠 ' + nm(d) + ' · 已 ' + bdDur(now - d.at), '这条账还开着: ' + nm(d) + ' 还没交代')
+        : dtChip(d.status === 'done' || d.status === 'passed' ? 'ok' : 'warn', (DT_ICON[d.status] || '✓') + ' ' + nm(d) + ' ' + (DT_WORD[d.status] || d.status) + ' · 用时 ' + bdDur((d.closedAt || d.at) - d.at), '这条账已关: ' + nm(d) + ' ' + (DT_WORD[d.status] || d.status));
+    } else if (ds.length > 1) {
+      if (closed.length) out += dtChip('ok', '✓ ' + closed.length + '/' + ds.length + ' 已交代', closed.map(nm).join(', ') + ' 已交代');
+      if (open.length) out += dtChip('open' + (now - Math.min.apply(null, open.map(function (d) { return d.at; })) > 3600000 ? ' late' : ''),
+        '○ 欠 ' + open.slice(0, 2).map(nm).join(', ') + (open.length > 2 ? ' 等 ' + open.length + ' 人' : ''), open.map(nm).join(', ') + ' 还没交代');
+    }
+    (m.closed || []).forEach(function (c) {
+      var ok = c.status === 'done' || c.status === 'passed';
+      out += dtChip((ok ? 'ok' : 'warn') + ' dt-jump', (ok ? '✓ 交代' : '⊘ 取消') + (c.title ? ' ← ' + clipText(c.title, 22) : '') + ' · 用时 ' + bdDur(c.closedAt - c.at),
+        '关掉的是 ' + (c.askerName || '?') + ' 派的这件事 · 点击跳到派活那一行', ' data-qid="' + esc(c.ask) + '" data-qroom="' + esc(m.room || '') + '"');
+    });
+    return out;
+  };
+  var dgLine = function (m) {
+    return m.dg && m.turn ? '<button type="button" class="rv-open rv-dg" data-turn="' + esc(m.turn) + '" aria-expanded="false" title="展开 / 收起这一轮的过程"><span class="rv-dgt">' + esc(m.dg) + '</span><i class="rv-och" aria-hidden="true"></i></button>' : '';
+  };
+
   // 右栏头只管「这是哪个窗口」: detail = f(选中的 room, 当前 role)。
   //   只有 role   → 「<role 名> 的全部聊天记录」;
   //   选中 room   → room 名; 有 role 时同一行写成「room 名 × 👁 role 名」: × 夹在两者之间, 语义是「消除前者」(只清掉 room、保留 role), 淡色「👁 role 名」是视角的体现 (不另起副行);
@@ -1652,7 +1685,7 @@
     var qs = m.reQuote;
     if (!qs || !qs.length) return '';
     var rest = qs.slice(1);
-    return '<div class="rv-quote">' + quoteItem(qs[0]) +
+    return '<div class="rv-quote' + (m.closed && m.closed.length ? ' one' : '') + '">' + quoteItem(qs[0]) +
       (rest.length ? '<button type="button" class="rq-more" aria-expanded="false" title="还引用了另外 ' + rest.length + ' 条">+' + rest.length + '</button>' : '') +
       (rest.length ? '<div class="rq-rest" hidden>' + rest.map(quoteItem).join('') + '</div>' : '') + '</div>';
   };
@@ -1694,15 +1727,15 @@
     // 有引用块时不再画裸 id 小标 (↩ 166); 没有 reQuote (老回包) 才退回。
     var re = m.reQuote ? '' : (m.re || []).map(function (id) { return chip('↩ ' + String(id).split('.').pop(), 're'); }).join('');
     var room = ctx && m.roomLabel ? roomTagOf(m.room, m.roomLabel) : '';
-    var turn = m.turn ? '<button class="rv-open" data-turn="' + esc(m.turn) + '" aria-expanded="false" title="展开 / 收起这一轮的过程">过程<i class="rv-och" aria-hidden="true"></i></button>' : '';
+    var turn = m.turn && !m.dg ? '<button class="rv-open" data-turn="' + esc(m.turn) + '" aria-expanded="false" title="展开 / 收起这一轮的过程">过程<i class="rv-och" aria-hidden="true"></i></button>' : '';
     var bub = bubbleHTML(m) || '<div class="rv-bub"><p class="rv-empty">(无正文)</p></div>';
     return '<article class="rv-msg ' + (me ? 'me' : 'them') + ' k-' + esc(m.kind) + '" data-id="' + esc(m.id) + '">' +
       // 过程发生在这句话之前: 过程框排在头与气泡之上 (框 → 头 → 气泡), 与一轮里「先过程、后回复」的时间顺序一致。
-      '<div class="rv-box" hidden></div>' +
+      '<div class="rv-box" hidden></div>' + dgLine(m) +
       routeHead({
         au: '<span class="rv-au ' + esc(m.author.kind) + '" data-node="' + esc(author) + '">' + esc(m.authorName) + '</span>',
         room: room, to: to,
-        tail: '<time>' + esc(fmtDay(m.at)) + '</time>' + turn + kindStatusTail(m) + re + verdictTail(m)
+        tail: '<time>' + esc(fmtDay(m.at)) + '</time>' + turn + kindStatusTail(m) + dutyTail(m) + re + verdictTail(m)
       }) + bub +
       '</article>';
   };
@@ -1744,7 +1777,7 @@
       var to = whoTags(recipientsOf(m)) || toTagOf(f);
       var head = routeHead({
         cls: 'rv-smh', au: auOf(f), room: roomTagOf(m.room, m.roomLabel || m.room), to: to,
-        tail: kindStatusTail(m) +
+        tail: kindStatusTail(m) + dutyTail(m) +
           '<time>' + esc(fmtDay(m.at)) + '</time>' + (i === 0 && f.meta ? '<span class="mstat">' + f.meta + '</span>' : '')
       });
       return '<div class="rv-spk" data-said="' + esc(m.id) + '">' + head + (bubbleHTML(m) || '<div class="rv-bub"><p class="rv-empty">(无正文)</p></div>') + '</div>';
@@ -1946,6 +1979,15 @@
   // 开着的 (含超时) 无论多久都在, 开账早于范围起点的标「跨期」。
   // 范围缺省只看当前 role 相关 (它是 asker 或 holder), 一键切「全部」。冷归档 room 服务端不载入, 页脚只报个数。
   var BD_REFRESH_MS = 15000;
+  // 有在跑的节点 (「正在: …」实时行) 时快一点; 页面不可见时 tick 本来就不取。取的是同一个 /api/duties, 整棵树一次回包, 不逐节点打接口。
+  var BD_LIVE_MS = 6000;
+  var bdHasLive = function () {
+    var d = B.data;
+    if (!d) return false;
+    var walk = function (n) { return !!n.card.live || n.children.some(walk); };
+    return !!(d.tree && d.tree.roots.some(walk)) || Object.keys(d.columns || {}).some(function (k) { return d.columns[k].cards.some(function (c) { return !!c.live; }); });
+  };
+  var bdRefreshMs = function () { return bdHasLive() ? BD_LIVE_MS : BD_REFRESH_MS; };
   var BD_COLS = [
     ['overdue', '已超时', '开着, 且距最后一次活动超过催办阈值 (与 daemon 的催办同口径)'],
     ['open', '开着', '开着, 没到超时'],
@@ -1999,6 +2041,24 @@
       ? (c.blocker === 'done' ? '✓ ' : '✕ ') + esc((BD_CLOSE[c.closeStatus] || c.closeStatus || '') + ' ' + fmtDay(c.closedAt)) + ' · 用时 ' + esc(bdDur(c.closedAt - c.openedAt))
       : '开了 ' + esc(bdDur(now - c.openedAt)) + (c.idleMs >= 60000 ? ' · 静默 ' + esc(bdDur(c.idleMs)) : '');
   };
+  // 三段卡的后两段: 「做」= 过程摘要 (在跑的账换成「正在: 工具 对象 · 多久前」), 「交代」= 关账行说了什么 + commit / 产物。服务端一次随看板给齐, 不逐节点取。
+  var bdBase = function (p) { return String(p).split('/').pop(); };
+  var bdDo = function (c) {
+    if (c.live) return '<span class="bt-do live"><i class="bt-pulse" aria-hidden="true"></i>正在 <b>' + esc(c.live.tool) + '</b>' + (c.live.target ? ' <code>' + esc(c.live.target) + '</code>' : '') + ' · ' + esc(fmtAgo(c.live.at)) + (c.dg ? ' · ' + esc(c.dg) : '') + '</span>';
+    return c.dg ? '<span class="bt-do"><em>做</em>' + esc(c.dg) + '</span>' : '';
+  };
+  var bdFin = function (c) {
+    var b = c.brief;
+    if (!c.closedAt || !b || !(b.line || (b.commits || []).length || (b.artifacts || []).length)) return '';
+    return '<span class="bt-fin ' + (c.blocker === 'done' ? 'ok' : 'drop') + '"><em>交代</em>' + (b.line ? esc(b.line) : '') +
+      (b.commits || []).filter(function (h) { return (b.line || '').indexOf(h) < 0; }).map(function (h) { return ' <code class="bt-sha">' + esc(h) + '</code>'; }).join('') +
+      (b.artifacts || []).map(function (a) { return ' <span class="bt-art" title="' + esc(a) + '">📎 ' + esc(bdBase(a)) + '</span>'; }).join('') + '</span>';
+  };
+  // 派的材料: 带了几个附件 / 要等几项前置账交代才开工 (只给个数, 点节点跳到派活那一行看原文)。
+  var bdMat = function (c) {
+    return (c.files ? '<span class="rv-chip" title="派活时带了 ' + c.files + ' 个附件">📎 ' + c.files + '</span>' : '') +
+      (c.after ? '<span class="rv-chip" title="要等 ' + c.after + ' 项前置账交代后才开工">⏳ 等 ' + c.after + ' 项</span>' : '');
+  };
   var bdWho2 = function (c) { return esc(safeName(c.askerName || '?')) + ' <span class="bd-arr">→</span> ' + esc(safeName(c.holderName || '?')); };
   var bkTag = function (b) { var k = BK[b]; return k ? '<span class="bd-bk" style="--bk:' + k[1] + '" title="' + esc(k[2]) + '">' + k[0] + '</span>' : ''; };
   var bdCard = function (c, now) {
@@ -2006,9 +2066,10 @@
     var when = bdWhen(c, now);
     var tip = '#' + c.seq + ' · ' + (DUTY_KIND[c.kind] || c.kind) + ' · 开于 ' + fmtDay(c.openedAt) + ' · ' + c.roomLabel + ' · 点击跳到这条消息';
     return '<button type="button" class="bd-card ' + c.column + '" data-room="' + esc(c.room) + '" data-msg="' + esc(c.msg) + '" title="' + esc(tip) + '">' +
-      '<span class="bd-t">' + (esc(c.summary) || '<i>(无正文)</i>') + '</span>' +
+      '<span class="bd-t">' + (esc(c.title || c.summary) || '<i>(无正文)</i>') + '</span>' +
       '<span class="bd-who">' + who + '<span class="bd-kind">' + esc(DUTY_KIND[c.kind] || c.kind) + '</span></span>' +
-      '<span class="bd-meta">' + (c.closedAt ? '' : bkTag(c.blocker)) + '<span class="rv-chip">' + esc(c.roomLabel) + '</span>' +
+      bdDo(c) + bdFin(c) +
+      '<span class="bd-meta">' + (c.closedAt ? '' : bkTag(c.blocker)) + bdMat(c) + '<span class="rv-chip">' + esc(c.roomLabel) + '</span>' +
       (c.channel ? '<span class="rv-chip go">' + esc(c.channel.name) + '</span>' : '') +
       (c.carried ? '<span class="rv-chip warn" title="开账早于所选时间范围, 只因还开着才在 (开着的账不受时间范围约束)">跨期</span>' : '') +
       '<span class="bd-age' + (c.column === 'overdue' ? ' bad' : '') + '">' + when + '</span></span></button>';
@@ -2064,9 +2125,10 @@
     return '<li class="bt-li">' +
       '<button type="button" class="bt-n' + st + (bkMatch(c) ? ' hit' : '') + (root ? ' root' : '') + '" style="--bk:' + k0[1] + '" data-room="' + esc(c.room) + '" data-msg="' + esc(c.msg) + '" title="' + esc(tip) + '">' +
         '<span class="bt-dot"></span>' +
-        '<span class="bt-body"><span class="bt-t">' + (esc(c.summary) || '<i>(无正文)</i>') + '</span>' +
-        '<span class="bt-meta">' + bdWho2(c) + '<span class="bd-kind">' + esc(DUTY_KIND[c.kind] || c.kind) + '</span>' + bkTag(c.blocker) + sum +
-        '<span class="rv-chip">' + esc(c.roomLabel) + '</span><span class="bd-age' + (c.column === 'overdue' ? ' bad' : '') + '">' + bdWhen(c, now) + '</span></span></span></button>' +
+        '<span class="bt-body"><span class="bt-t">' + (esc(c.title || c.summary) || '<i>(无正文)</i>') + '</span>' +
+        '<span class="bt-meta">' + bdWho2(c) + '<span class="bd-kind">' + esc(DUTY_KIND[c.kind] || c.kind) + '</span>' + bkTag(c.blocker) + sum + bdMat(c) +
+        '<span class="rv-chip">' + esc(c.roomLabel) + '</span><span class="bd-age' + (c.column === 'overdue' ? ' bad' : '') + '">' + bdWhen(c, now) + '</span></span>' +
+        bdDo(c) + bdFin(c) + '</span></button>' +
       (kids.length ? '<ul class="bt-ul">' + kids.map(function (k) { return btNode(k, now, false); }).join('') + '</ul>' : '') +
       (folded ? '<div class="bt-fold">+' + folded + ' 条陈年已折叠</div>' : '') + '</li>';
   };
@@ -2157,7 +2219,7 @@
     // 名片 (D.uid) 比第一次取数晚到: 当事人变了就按新的取, 不拿「全部」冒充「仅我相关」。
     if ((B.scope === 'role' ? bdWho() : '') !== B.who || B.win !== WIN) bdRefetch();
     else if (!B.data && !B.loading) loadBoard();
-    else if (Date.now() - B.at > BD_REFRESH_MS) loadBoard(true);
+    else if (Date.now() - B.at > bdRefreshMs()) loadBoard(true);
   };
 
   // ══ 统计视图 ══════════════════════════════════════════════════════
@@ -2984,6 +3046,22 @@
     var hr = w.chatId ? roomById(w.chatId) : null, nm = hr ? roomNameOf(hr, w.chat) : w.chat;
     return nm ? fact('🏠', '主群 ' + nm, '主群: ' + nm + ' (这个成员常驻的聊天; ' + (w.chatId || '') + ')') : '';
   };
+  // 名片底部三行: 现在在做什么 (只在跑时有) / 它欠谁什么 / 谁欠它什么 —— 数据随名片来 (debts / doing), 点一条跳到开这笔账的那一行。
+  var WZ_SHOW = 3;
+  var wzDebts = function (label, cls, items, total, arrow) {
+    if (!total) return '';
+    var now = srvNow();
+    return '<div class="wz-row ' + cls + '"><span class="wz-h">' + label + ' <b>' + total + '</b></span>' + items.slice(0, WZ_SHOW).map(function (x) {
+      return '<button type="button" class="wz-d" data-room="' + esc(x.room) + '" data-msg="' + esc(x.msg) + '" title="' + esc(x.roomLabel + ' · 点击跳到这条消息') + '"><span class="wz-t">' + esc(clipText(x.title, 26)) + '</span>' +
+        '<span class="wz-o">' + arrow + ' ' + esc(clipText(safeName(x.other || '?'), 18)) + ' · ' + esc(bdDur(now - x.at)) + '</span></button>';
+    }).join('') + (total > WZ_SHOW ? '<span class="wz-more">另 ' + (total - WZ_SHOW) + ' 条 · 看板里看全部</span>' : '') + '</div>';
+  };
+  var wzNow = function () {
+    var d = D.doing, ds = D.debts;
+    var doing = d ? '<div class="wz-row live"><i class="bt-pulse" aria-hidden="true"></i><span>正在 <b>' + esc(d.tool) + '</b>' + (d.target ? ' <code>' + esc(d.target) + '</code>' : '') + ' · ' + esc(fmtAgo(d.at)) + (d.dg ? ' · ' + esc(d.dg) : '') + '</span></div>' : '';
+    var debts = ds ? wzDebts('欠', 'owes', ds.owes, ds.owesTotal, '→') + wzDebts('被欠', 'owed', ds.owed, ds.owedTotal, '←') : '';
+    return doing || debts ? '<div class="wz-now">' + doing + debts + '</div>' : '';
+  };
   var rolebar = function () {
     var el = $('#rb-who');
     if (!el) return;
@@ -3024,7 +3102,8 @@
       '<span class="nl"><span class="cp" title="' + esc('点击复制 ' + (w.name || w.id)) + '"><span class="nm">' + esc(w.name || w.id) + '</span></span>' +
       '<span id="rb-st">' + st + '</span><span id="rb-sp">' + sess + '</span></span>' +
       (facts ? '<span class="facts">' + facts + '</span>' : '') +
-      '</span></div>' + (w.description ? '<p class="job">' + esc(w.description) + '</p>' : '');
+      '</span></div>' + (w.description ? '<p class="job">' + esc(w.description) + '</p>' : '') + wzNow();
+    el.querySelectorAll('.wz-d').forEach(function (b) { b.onclick = function () { jumpRow({ id: b.getAttribute('data-msg'), room: b.getAttribute('data-room') }); }; });
     var jb = el.querySelector('.job');
     if (jb) {
       if (jb.scrollHeight > jb.clientHeight + 1) { jb.classList.add('more'); jb.title = '点击展开 / 收起'; }
@@ -3157,6 +3236,7 @@
   var applyCard = function (r) {
     D.wizard = r.role; D.uid = r.uid || ''; D.ledger = r.ledger !== false;
     D.plans = r.plans || []; D.schedules = r.schedules || []; D.charterBrief = r.charter || null; D.stats = r.stats || null;
+    D.debts = r.debts || null; D.doing = r.doing || null;
     D.sessions = r.sessions || []; D.at = r.at; D.recvAt = Date.now(); D.cardRole = D.role; S.cardAt = Date.now();
   };
   var loadCard = function () {
@@ -3630,7 +3710,7 @@
     if (j) { goRoom(j.getAttribute('data-jump-room')); return; }
     var qm = t.closest('.rq-more');
     if (qm) { var qr = qm.parentNode.querySelector('.rq-rest'); if (qr) { qr.hidden = !qr.hidden; qm.setAttribute('aria-expanded', qr.hidden ? 'false' : 'true'); qm.classList.toggle('on', !qr.hidden); } return; }
-    var qi = t.closest('.rq-it');
+    var qi = t.closest('.rq-it, .dt-jump');
     if (qi) {
       if (qi.getAttribute('data-qgone')) return;
       var qid = qi.getAttribute('data-qid'), qroom = qi.getAttribute('data-qroom') || D.roomId;
@@ -3668,7 +3748,7 @@
   var tick = function () {
     if (document.hidden || Date.now() - scrollAt < 1200) return;
     if (S.pane === 'stats') { if ((ST.win === '6h' || ST.win === '24h') && Date.now() - ST.at > ST_REFRESH_MS) loadStats(); return; }
-    if (S.pane === 'board') { if (Date.now() - (B.at || 0) > BD_REFRESH_MS || (B.scope === 'role' ? bdWho() : '') !== B.who) renderBoardPane(); return; }
+    if (S.pane === 'board') { if (Date.now() - (B.at || 0) > bdRefreshMs() || (B.scope === 'role' ? bdWho() : '') !== B.who) renderBoardPane(); return; }
     // 轮询只取最新 60 条 (固定大小, 别随已加载条数涨成每拍重传一份长历史): 被挤掉的旧头由 keepPrevHead 接回来。
     if (D.mode === 'room') loadRoom(D.roomId, 60, false, true);
     else if (D.mode === 'wizard' && !S.wizBusy) loadWizard(D.role, true, true);

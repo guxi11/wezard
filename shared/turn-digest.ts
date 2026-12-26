@@ -20,6 +20,8 @@ export interface TurnDigest {
   filesMore: number;
   /** 从 git 输出里认出的提交 (短 sha, 去重); 认不出 = 空 (`git commit -q` 什么都不打)。 */
   commits: string[];
+  /** 跑过 `git commit` 且没报错, 但输出里认不出 sha (`-q`): 只能说「已提交」。 */
+  committed: boolean;
   pushed: boolean;
   /** 首尾两条调用之间的毫秒; 只有一条 = 0。 */
   ms: number;
@@ -50,19 +52,27 @@ const COMMIT_OUT = /^\[[^\]\n]*?\s([0-9a-f]{7,40})\]/gm;
 // `git push` 的输出: `   791e18e..928a114  corps -> corps`
 const PUSH_OUT = /\b[0-9a-f]{7,40}\.\.[0-9a-f]{7,40}\s+\S+\s+->\s+\S+/;
 
+// `git diff --stat` / `git commit` 的文件行: ` README.md | 4 +-` —— 用 Bash 改文件 (sed -i / python 脚本) 的执行者只有这里露得出改了哪些。
+const STAT_LINE = /^\s*(\S+)\s+\|\s+\d+/gm;
+const GIT_COMMIT = /\bgit\b[^\n&;|]*?\bcommit\b/;
+const COMMIT_FAILED = /nothing (?:added )?to commit|^\s*(?:error|fatal):/m;
+
 const shaIn = (re: RegExp, s: string): string[] => [...s.matchAll(re)].map((m) => m[1]!.slice(0, 7));
 const uniq = <T>(xs: readonly T[]): T[] => [...new Set(xs)];
 
 export const digestEvents = (events: readonly ToolEvent[]): TurnDigest => {
-  const paths = uniq(events.map(editedPath).filter(Boolean).map(shortPath));
   const bash = events.filter((e) => isBash(e.name));
+  const gitBash = bash.filter((e) => /\bgit\b/.test(str(asRecord(e.input).command)));
+  const statted = gitBash.flatMap((e) => [...(e.result ?? "").matchAll(STAT_LINE)].map((m) => m[1]!));
+  const paths = uniq([...events.map(editedPath).filter(Boolean), ...statted].map(shortPath));
   const commits = uniq(bash.flatMap((e) => shaIn(COMMIT_OUT, e.result ?? "")));
+  const committed = bash.some((e) => GIT_COMMIT.test(str(asRecord(e.input).command)) && !COMMIT_FAILED.test(e.result ?? ""));
   const pushed = bash.some((e) => PUSH_OUT.test(e.result ?? ""));
   const ts = events.map((e) => e.ts);
   return {
     calls: events.length,
     files: paths.slice(0, FILES_MAX), filesMore: Math.max(0, paths.length - FILES_MAX),
-    commits, pushed,
+    commits, committed, pushed,
     ms: ts.length > 1 ? Math.max(...ts) - Math.min(...ts) : 0,
   };
 };
@@ -105,7 +115,7 @@ const fmtMs = (ms: number): string => {
 export const digestLine = (d: TurnDigest): string => [
   d.calls ? `${d.calls} 次工具调用` : "",
   d.files.length ? `改 ${d.files.join(" ")}${d.filesMore ? ` +${d.filesMore}` : ""}` : "",
-  d.commits.length ? `commit ${d.commits.join(" ")}` : "",
+  d.commits.length ? `commit ${d.commits.join(" ")}` : d.committed ? "已提交" : "",
   d.pushed ? "已推" : "",
   d.ms >= 1000 ? fmtMs(d.ms) : "",
 ].filter(Boolean).join(" · ");

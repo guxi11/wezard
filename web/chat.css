@@ -941,3 +941,52 @@ span.av.go:hover { background: var(--av-hot); box-shadow: 0 0 0 3px var(--av-hot
 .st-dep:hover polygon { fill-opacity: 1 }
 .bd-seg button:disabled { opacity: .38; cursor: not-allowed }
 .bd-seg button:disabled:hover { color: var(--mute) }
+
+/* ══ 派 → 做 → 交代: 一条账的三段 ══════════════════════════════════════
+   派 = 标题 + 谁派给谁 (+材料); 做 = 过程摘要 / 「正在: …」; 交代 = 关账行说了什么 + commit / 产物。
+   树节点、看板卡、房里的派活 / 回复行、wizard 名片共用这套小件。 */
+.bt-do, .bt-fin { display: block; font-size: 11.5px; line-height: 1.5; color: var(--mute); overflow-wrap: anywhere }
+.bt-do em, .bt-fin em { font-style: normal; font-size: 10.5px; color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-right: 6px }
+.bt-do code, .wz-row code, .bd-card code { font: 11px/1.4 ui-monospace, monospace; background: #0000000a; border-radius: 4px; padding: 0 4px; color: var(--ink) }
+.bt-do.live { color: var(--ink) }
+.bt-do.live b { font-weight: 600 }
+.bt-pulse { display: inline-block; width: 7px; height: 7px; margin: 0 6px 1px 0; border-radius: 50%; background: #2da44e; animation: pulse 1.4s ease-in-out infinite; vertical-align: middle }
+.bt-fin.ok em { color: #1a7f3c; border-color: #b8dfc7 }
+.bt-fin.drop em { color: #9a5b10; border-color: #ecd2a8 }
+.bt-sha { color: #1a7f3c !important; background: #e8f5ee !important }
+.bt-art { display: inline-block; max-width: 100%; font-size: 11px; color: var(--accent); vertical-align: bottom; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+/* 已交代的节点不再整体发灰到读不清: 交代一行是这张卡的结论, 要看得见。 */
+.bt-n.closed { opacity: .8 }
+.bt-n.closed .bt-t { -webkit-line-clamp: 2 }
+.bt-n.closed .bt-do, .bt-n.closed .bt-fin { font-size: 11px }
+.bd-card .bt-do, .bd-card .bt-fin { margin-top: 2px }
+
+/* 房里: 过程摘要条 (收起态一行, 点开才是原始日志) + 派活 / 回复行的状态小标。 */
+.rv-msg > .rv-dg { display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box; margin: 4px 0 2px; padding: 4px 10px; border: 1px dashed var(--line); border-radius: 8px; background: transparent; color: var(--mute); font-size: 11.5px; line-height: 1.5; text-align: left; cursor: pointer }
+.rv-msg > .rv-dg .rv-dgt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.rv-msg > .rv-dg:hover { color: var(--accent); border-color: var(--accent) }
+.rv-msg > .rv-dg.on { background: var(--mine); color: var(--accent); border-color: var(--accent); font-weight: 400 }
+.rv-chip.dt { gap: 3px; border: 0; font: inherit; font-size: 11px; line-height: 17px }
+.rv-chip.dt.open { background: var(--them-soft); color: var(--ink) }
+.rv-chip.dt.open.late { background: #fdf1e3; color: #9a5b10 }
+.rv-chip.dt.ok { background: #e8f5ee; color: #1a7f3c }
+.rv-chip.dt.warn { background: #fdf1e3; color: #9a5b10 }
+.rv-chip.dt-jump { cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis }
+.rv-chip.dt-jump:hover { filter: brightness(.95); text-decoration: underline }
+/* 关账的那条回复: 引用块缩成一行 (派活的是谁、说了什么由「✓ 交代 ← …」说, 不再抄半屏原文)。 */
+.rv-quote.one .rq-it { flex-direction: row; align-items: baseline; gap: 8px; white-space: nowrap }
+.rv-quote.one .rq-who { flex: none; max-width: 40% }
+.rv-quote.one .rq-tx { flex: 1; min-width: 0 }
+
+/* wizard 名片: 现在在做什么 / 欠谁 / 谁欠它。 */
+.wz-now { margin: 6px 0 2px; padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--card) 70%, var(--them)); font-size: 11.5px; line-height: 1.5; color: var(--mute); display: flex; flex-direction: column; gap: 4px }
+.wz-row { min-width: 0 }
+.wz-row.live { color: var(--ink); overflow-wrap: anywhere }
+.wz-h { display: block; font-size: 11px; color: var(--faint); letter-spacing: .02em }
+.wz-row.owes .wz-h b { color: #b42318 }
+.wz-row.owed .wz-h b { color: #0969da }
+.wz-d { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; width: 100%; text-align: left; border: 0; background: none; padding: 1px 0; font: inherit; color: var(--ink); cursor: pointer }
+.wz-d:hover .wz-t { color: var(--accent); text-decoration: underline }
+.wz-t { min-width: 0; overflow-wrap: anywhere }
+.wz-o { font-size: 11px; color: var(--faint) }
+.wz-more { display: block; font-size: 11px; color: var(--faint) }

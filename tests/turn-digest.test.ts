@@ -54,6 +54,24 @@ const items: TurnItem[] = [
 // 没回包的调用 (还在跑) 也计数; 大小写不敏感的 bash
 assert.equal(digestTurn(use("bash", { command: "ls" }, 0)).calls, 1);
 
+
+// Bash 里改的文件 (sed -i / 脚本) 只能从 git 的 stat 行认: `git diff --cached --stat && git commit -q` → 文件 + 「已提交」
+{
+  const d = digestTurn([
+    ...use("Bash", { command: "sed -i 's/a/b/' README.md" }, 0, ""),
+    ...use("Bash", { command: "git add README.md CHANGELOG.md && git diff --cached --stat && git commit -q -m x" }, 5000, " README.md    | 4 ++--\n CHANGELOG.md | 3 +++\n 2 files changed, 5 insertions(+), 2 deletions(-)"),
+  ]);
+  assert.deepEqual(d.files, ["README.md", "CHANGELOG.md"]);
+  assert.deepEqual(d.commits, []); assert.equal(d.committed, true);
+  assert.equal(digestLine(d), "2 次工具调用 · 改 README.md CHANGELOG.md · 已提交 · 5s");
+  // 提交失败 / 什么都没提交: 不说已提交; 非 git 命令里的表格不算文件
+  assert.equal(digestTurn(use("Bash", { command: "git commit -m x" }, 0, "nothing to commit, working tree clean")).committed, false);
+  assert.equal(digestTurn(use("Bash", { command: "git commit -m x" }, 0, "error: pathspec")).committed, false);
+  assert.deepEqual(digestTurn(use("Bash", { command: "cat t.txt" }, 0, " a.md | 3")).files, []);
+  // 有 sha 就说 sha, 不再说「已提交」
+  assert.equal(digestLine(digestTurn(use("Bash", { command: "git commit -m x" }, 0, "[main abc1234] x"))), "1 次工具调用 · commit abc1234");
+}
+
 // ── liveLineOf: 最后一次调用 ──
 assert.equal(liveLineOf([]), undefined);
 assert.deepEqual(liveLineOf(use("Edit", { file_path: "/p/site/index.html" }, 5 * S)), { tool: "Edit", target: "site/index.html", at: 5 * S });
