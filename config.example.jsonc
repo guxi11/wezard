@@ -15,6 +15,55 @@
   // Format: "user:<userid>" | "chat:<chatid>" | "group:<groupid>"
   "defaultChat": "",
 
+  // ── 接入更多平台 (飞书 / Slack / 个人微信) ─────────────────────────
+  // 企微 (上面的 bot) 是必配的主入口; 飞书 / Slack / 微信是在它之外**追加**的, `corps init` 目前只配企微,
+  // 这几块要手写。写了就启用, 没写就不启用; 整个 transports 节改完要 `corps reload`, config_set 动不了它。
+  // 用户文档: README「接入平台与多账号」· docs/transports.md。
+  //
+  // 个人微信 (ClawBot): enabled 默认 false; 开了之后在任一聊天发 `/wx bind` 扫码绑定 (每个微信号 = 一个聊天)。
+  // 凭据不在这里 (在 ~/.corps/weixin.json, 0600)。这一项是放权项: 对成员说「开微信通道」会推确认卡。
+  "weixin": { "enabled": false },
+
+  // 飞书 / Slack: 取消注释启用。**凭据不要写在这个文件里** —— 放 ~/.corps/secrets.json, 与本文件按键深合并
+  // (对象递归合并, 数组整体替换, 空串 "" 被忽略), 所以 config.jsonc 能放进 dotfiles 仓库。凭据缺项 = 整份配置校验失败, daemon 起不来。
+  // 下面注释里的 <…> 与 cli_0123456789abcdef 全是占位符 (飞书 App ID 形如 cli_ + 16 位十六进制, 不合这个形状适配器启动时就拒)。
+  //
+  //   "transports": {
+  //     // 默认账号: id 前缀与老版本一字不变 (`feishu:` / `slack:`)。
+  //     "feishu": { "domain": "feishu" },        // 国际版 Lark 写 "lark"; 可选 botName / approvers / allowFrom
+  //     "slack": { "botName": "" },              // 留空 = 按 auth.test 取到的 bot user id 判断 @
+  //
+  //     // 命名账号: 同一平台第二个及以后的 bot。kind 只认 "feishu" / "slack"。写在本文件里一眼看得出有哪些账号 (写进 secrets.json 也能合并出来, 但 config_get 看不到)。
+  //     // 账号名: 小写字母开头, 只含 [a-z0-9_-], 至多 20 个字符, 且不能叫 default。
+  //     "accounts": {
+  //       "sales": {
+  //         "kind": "feishu",
+  //         // 这个账号的 id 全带 `feishu@sales:` 前缀。飞书 open_id 是应用级的: 同一个人在两个应用下 open_id 不同,
+  //         // 全局 wrc.allowFrom / approval.approvers 里的 `feishu:ou_x` **不会**放行 `feishu@sales:ou_x`, 每个账号各写各的。
+  //         // 不知道 id 就在该账号的机器人那里发 /id (免准入)。
+  //         "allowFrom": ["feishu@sales:<open_id>"],
+  //         "approvers": ["feishu@sales:<open_id>"]   // 缺省 = 回落全局 approval.approvers; 写 [] = 该账号不限
+  //       },
+  //       "ops": { "kind": "slack" }
+  //     }
+  //   },
+  //
+  // secrets.json (建议 chmod 600, 别进仓库; 与 config.jsonc 同形, 只放凭据):
+  //   {
+  //     "bot": { "botId": "<WECOM_BOT_ID>", "secret": "<WECOM_SECRET>" },
+  //     "transports": {
+  //       "feishu": { "appId": "cli_0123456789abcdef", "appSecret": "<FEISHU_APP_SECRET>" },
+  //       "slack": { "botToken": "<xoxb-…>", "appToken": "<xapp-…>" },
+  //       "accounts": {
+  //         "sales": { "appId": "cli_0123456789abcdef", "appSecret": "<FEISHU_APP_SECRET>" },
+  //         "ops": { "botToken": "<xoxb-…>", "appToken": "<xapp-…>" }
+  //       }
+  //     }
+  //   }
+  //
+  // 带账号前缀的 id 也用在 chatPolicy 的键上, 例如 "feishu@sales:chat:oc_xxx": { "steward": "<管家类名>" }
+  // (同一个群在默认账号下是另一个键 "feishu:chat:oc_xxx")。
+
   // ── Daemon (resident process) ─────────────────────────────────────
   "daemon": {
     // 控制面 = unix socket (hook / MCP / CLI 都走它; 空 = <stateDir>/run/daemon.sock, 路径 ≤103 字节)。
@@ -32,6 +81,8 @@
     // Allow which WeCom users / chats to drive CC. Empty = deny all.
     // "all" = allow everyone (use with care).
     "allowFrom": [],             // ["user:zhangsan", "chat:wcXXXX", "all"]
+    // 首次授权: 名单为空时用「暗号」授权第一个人 (每个接入层各一条, 见 docs/claim.md)。
+    // 暗号放 secrets.json 的 claim.phrases (如 {"wecom": "…", "feishu": "…", "feishu#sales": "…"}), 不配则首次启动随机生成。
     // CLI backend selection. Four built-ins: "claude" / "claude-internal" /
     // "codebuddy" / "codex". Omitted → "claude".
     "defaultCli": "claude",

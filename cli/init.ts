@@ -11,6 +11,7 @@
 //   5. 拉起 tmux+claude pane,提示用户在 WeCom 发首条消息。
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -32,7 +33,7 @@ import { envOf, homeRef } from "../shared/home.js";
 import {
   ENDPOINT_KINDS, ENDPOINT_LABEL, INIT_ENV, SECRET_FLAGS, accountNameError, appIdError, configuredInstance, configuredLabels,
   endpointFromFlags, listPrefixError, parseList, planEndpoints, wecomConfigured,
-  type Admission, type EndpointInput, type EndpointKind, type ExistingFiles, type Outcome, type Plan,
+  type Admission, type ClaimTarget, type EndpointInput, type EndpointKind, type ExistingFiles, type Outcome, type Plan,
 } from "../shared/init-plan.js";
 import { endpointLines, type EndpointView } from "../shared/transport-view.js";
 
@@ -41,7 +42,8 @@ const REPO = pathResolve(here, "..", "..");
 
 const CONFIG = homeRef("config.jsonc");
 const SECRETS = homeRef("secrets.json");
-const CLAIM_PHRASE = "将本对话设置为默认会话";
+// 每次 init 现生成: 固定的公开暗号 = 谁知道仓库谁就能在 10 分钟窗口里抢先拿到准入。
+const newClaimPhrase = (): string => `将本对话设置为默认会话 ${randomBytes(6).toString("hex")}`;
 const SVR_HOST = "0.0.0.0";
 const SVR_PORT = 17891;
 const SVR_STATE = homeRef("svr");
@@ -414,6 +416,8 @@ const runNonInteractive = (argv: string[]): number => {
   writePlan(plan);
   printOutcomes(plan.outcomes);
   printAdmission(plan.admission);
+  // 非交互不武装暗号 (daemon 可能没在跑): reload 后 daemon 会为名单为空的实例随机生成一条, 只写进 secrets.json。
+  plan.admission.targets.forEach((t) => log(c.dim(`  ${t.label}: reload 后 daemon 会生成暗号写进 ${SECRETS} 的 claim.phrases.${t.key}, 在该 bot 的单聊里发它即认领`)));
   log(c.dim("  写入后需重载 daemon 生效: corps reload"));
   return 0;
 };
@@ -570,24 +574,31 @@ const installBundledSkills = (): void => {
     log(`    ${v.up ? c.green("●") : c.yellow("○")} ${k} ${v.up ? "已连接" : "尚未连接 (稍后用 corps status 再看; 一直不通查 corps logs)"}`));
 
   // ── Step 2: 首次准入 ───────────────────────────────────────────
-  // 认领口令不看 allowFrom, 任一端点 (含命名账号) 的私聊都能用; 配置里已显式有放行名单 + 审批去处时跳过。
+  // 暗号按端点实例各一条 (docs/claim.md): 只在该实例的「单聊」里认, 别的端点的暗号无效; 名单里已有人的实例不必认领。
+  // 这里为每个还没人的实例现生成一条限时暗号并武装; 想走 allowFrom 的话事先写好 (交互里填的名单就是), 那个实例就不会出现在这里。
   step(2, "绑定默认会话");
   plan.admission.lines.forEach((l) => log(c.dim(`  ${l}`)));
   if (plan.admission.mode === "explicit") {
     log(c.green("\n✅ 引导完成: 放行名单里的人给 bot 发第一条消息即可。后续可用 `corps status` / `corps logs -f` 观察。"));
     return;
   }
-  await post("/claim/start", { phrase: CLAIM_PHRASE, ttlSec: 600 });
-  log(`\n  ${c.bold(`→ 现在打开 ${plan.admission.via.map((l) => l.startsWith("wecom") ? "企业微信" : l).join(" / ")} 里的 bot 私聊，发送：`)}`);
-  log(`     ${c.cyan(CLAIM_PHRASE)}\n`);
-  log(c.dim("  等待中... (10 分钟超时)"));
+  const phrases = new Map(plan.admission.targets.map((t) => [t.key, newClaimPhrase()] as const));
+  for (const t of plan.admission.targets) {
+    await post("/claim/start", { phrase: phrases.get(t.key), ttlSec: 600, transport: t.transport, ...(t.account ? { account: t.account } : {}) });
+    log(`\n  ${c.bold(`→ 在「${ENDPOINT_LABEL[t.transport]}${t.account ? ` · 账号 ${t.account}` : ""}」里与该机器人的单聊发送 (群里无效):`)}`);
+    log(`     ${c.cyan(phrases.get(t.key)!)}`);
+  }
+  log(c.dim("\n  等待中... (10 分钟超时; 每条暗号只对它自己的端点有效, 用一次即作废)"));
 
-  const claimed = await pollClaim(10 * 60_000);
+  const claims = await pollClaims(plan.admission.targets, 10 * 60_000);
+  const claimed = [...claims.values()][0];
   if (!claimed) {
-    log(c.red("\n  超时未收到消息。可稍后手动编辑 config 的 defaultChat / wrc.allowFrom (命名账号写 transports.accounts.<名>.allowFrom / approvers, 值带 feishu@<名>: 前缀)。"));
+    log(c.red("\n  超时未收到暗号。可稍后手动编辑 config 的 defaultChat / wrc.allowFrom (飞书 / Slack 写 transports.<kind>.allowFrom, 命名账号写 transports.accounts.<名>.allowFrom / approvers, 值带 feishu@<名>: 前缀); 或 reload 后到 secrets.json 的 claim.phrases 取 daemon 生成的暗号。"));
     return;
   }
-  log(c.green(`\n  ✓ 已绑定: ${c.bold(claimed)}`));
+  claims.forEach((principal, key) => log(c.green(`\n  ✓ ${key} 已绑定: ${c.bold(principal)}`)));
+  plan.admission.targets.filter((t) => !claims.has(t.key)).forEach((t) =>
+    log(c.yellow(`  ⚠ ${t.label} 没有收到暗号, 它暂时没人能驱动 (补救: 在它的单聊里发 secrets.json 里 claim.phrases.${t.key} 的暗号, 或写 allowFrom)。`)));
 
   // ── Step 3: spin up mirror pane ────────────────────────────────
   step(3, "拉起 mirror 会话");
@@ -614,18 +625,21 @@ const installBundledSkills = (): void => {
   log(c.green("\n✅ 引导完成。后续可用 `corps status` / `corps logs -f` 观察。"));
 };
 
-const pollClaim = async (timeoutMs: number): Promise<string | undefined> => {
+/** 逐个实例轮询认领结果: 返回 实例键 → 认领人 principal (超时没认领的实例不在其中); 全部认领完就提前返回。 */
+const pollClaims = async (targets: readonly ClaimTarget[], timeoutMs: number): Promise<Map<string, string>> => {
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const s = (await get("/claim/status")) as {
-      claimed?: { principal: string } | null;
-      armed?: boolean;
-    };
-    if (s.claimed) return s.claimed.principal;
-    if (s.armed === false) break;
-    await sleep(1000);
+  const done = new Map<string, string>();
+  const live = new Set(targets.map((t) => t.key));
+  while (Date.now() < deadline && live.size) {
+    for (const t of targets.filter((x) => live.has(x.key))) {
+      const q = `transport=${encodeURIComponent(t.transport)}${t.account ? `&account=${encodeURIComponent(t.account)}` : ""}`;
+      const s = (await get(`/claim/status?${q}`)) as { claimed?: { principal: string } | null; armed?: boolean };
+      if (s.claimed) { done.set(t.key, s.claimed.principal); live.delete(t.key); }
+      else if (s.armed === false) live.delete(t.key);
+    }
+    if (live.size) await sleep(1000);
   }
-  return undefined;
+  return done;
 };
 
 // 独立入口: `corps-init --import-claude-permissions [settings.json 路径]`

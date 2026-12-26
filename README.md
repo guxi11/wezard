@@ -41,6 +41,7 @@
 - [图片与文件](#图片与文件)
 - [企业微信文档](#企业微信文档)
 - [绑定个人微信](#绑定个人微信默认关)
+- [接入平台与多账号](#接入平台与多账号)
 - [外部 agent 接入](#外部-agent-接入)
 - [多 CLI 后端](#多-cli-后端)
 - [运行与部署](#运行与部署)
@@ -69,13 +70,13 @@ corps init
 
 **2. 绑定默认会话**
 
-`init` 提示后，在企业微信里给机器人发：
+`init` 提示后，在企业微信里**单聊**机器人，发 `init` 打印出来的那句暗号（形如 `将本对话设置为默认会话 xxxxxxxxxxxx`，每次现生成）：
 
 ```
-将本对话设置为默认会话
+将本对话设置为默认会话 <init 打印的随机后缀>
 ```
 
-口令 10 分钟内有效。全新安装时，直接单聊机器人发任意消息即可，无需口令。
+暗号 10 分钟内有效、只能用一次、群里发无效。每个接入层（企微 / 微信 / 飞书 / Slack / 命名账号）各有自己的一次性暗号：名单为空的实例首次启动会随机生成一条写进 `secrets.json`（启动日志提示一次），谁在该接入层的单聊里先发出它，谁就成为那个接入层的第一位授权者。**不会**因为「第一个来」就自动放行；已有名单的实例暗号默认不再生效。完整规则、配置键与安全审查见 [docs/claim.md](docs/claim.md)。
 
 **3. 开始使用**
 
@@ -368,6 +369,86 @@ bot 被拉进一个新群，会先由一个**引导会话**在群里问一件事
 
 ---
 
+## 接入平台与多账号
+
+**你得到**：企业微信之外，也能从飞书、Slack 或个人微信指挥同一批成员；同一个平台还能挂多个 bot。成员、room、审批、rolepage 都是同一套，换的只是人说话的地方。
+
+| 平台 | 怎么接 | 能接几个 |
+|---|---|---|
+| 企业微信 | `corps init`（`botId` + `secret`） | **1 个 bot**——多 bot 没有实现 |
+| 飞书 / Slack | 手写 `transports`（`corps init` 目前不配它们） | 多个：每个 bot 一个命名账号 |
+| 个人微信 | `weixin.enabled` + 聊天里 `/wx bind`（见[绑定个人微信](#绑定个人微信默认关)） | 一份配置，多绑几个微信号（`weixin.maxAccounts`，缺省 8） |
+
+**企微 `bot` 必配**：飞书 / Slack / 微信是追加的入口，不是替代；`bot.botId` / `bot.secret` 在配置校验里是必填项。
+
+**接一个飞书 / Slack 应用**：
+
+1. 在平台侧建应用并拿到凭据——飞书（自建应用、长连接、机器人能力、事件与回调订阅、权限）和 Slack（Socket Mode、scopes、事件订阅）的清单见 **[docs/transports.md](docs/transports.md)**。
+2. 不含密钥的部分写进 `~/.corps/config.jsonc`，凭据写进 `~/.corps/secrets.json`（两份按键深合并：对象递归合并、数组整体替换、空串被忽略，所以 `config.jsonc` 可以放进 dotfiles 仓库）：
+
+```jsonc
+// ~/.corps/config.jsonc
+{
+  "transports": {
+    "feishu": { "domain": "feishu" },   // 国际版写 "lark"
+    "slack": { "botName": "" }          // 留空 = 按 auth.test 取到的 bot user id 判断 @
+  },
+  "wrc": { "allowFrom": ["user:<企微userid>", "feishu:<open_id>", "slack:<U…>"] }
+}
+```
+
+```jsonc
+// ~/.corps/secrets.json
+{
+  "bot": { "botId": "<WECOM_BOT_ID>", "secret": "<WECOM_SECRET>" },
+  "transports": {
+    "feishu": { "appId": "cli_0123456789abcdef", "appSecret": "<FEISHU_APP_SECRET>" },
+    "slack": { "botToken": "xoxb-…", "appToken": "xapp-…" }
+  }
+}
+```
+
+3. `corps reload`。`transports` 不是热配置，`config_set` 也看不到、改不了它（整节对成员隐藏），只能手改文件再 reload；`corps logs` 里搜 `transport lifecycle`，`state=up` 是连上了，`state=fatal` 带原因。一个平台起不来不拖垮别的。飞书 `appId` 必须是 `cli_` + 16 位十六进制，否则启动时被拒。
+4. 放行人：在新平台里给机器人发 `/id`（免准入），它回当前聊天和你自己的 id，写进 `wrc.allowFrom`。没放行的人说话会得到「未授权」和同样的 id。
+
+**同一平台多个 bot（命名账号）**：
+
+```jsonc
+// ~/.corps/config.jsonc
+{
+  "transports": { "accounts": {
+    "sales": { "kind": "feishu", "allowFrom": ["feishu@sales:<open_id>"], "approvers": ["feishu@sales:<open_id>"] },
+    "ops":   { "kind": "slack" }
+  } }
+}
+```
+
+```jsonc
+// ~/.corps/secrets.json（与上面按账号名对上；企微 bot 凭据照旧在同一个文件里）
+{
+  "transports": { "accounts": {
+    "sales": { "appId": "cli_0123456789abcdef", "appSecret": "<FEISHU_APP_SECRET>" },
+    "ops":   { "botToken": "xoxb-…", "appToken": "xapp-…" }
+  } }
+}
+```
+
+- **账号名**：`^[a-z][a-z0-9_-]{0,19}$`（小写字母开头、至多 20 个字符），**不能叫 `default`**；`kind` 只认 `feishu` / `slack`。
+- **id 带账号前缀**：默认账号与老版本一字不变（`feishu:chat:oc_x`、人 `feishu:ou_x`），命名账号是 `feishu@sales:chat:oc_x`、`feishu@sales:ou_x`。`chatPolicy` 的键也带前缀原样写：同一个群在默认账号和 `sales` 下是两个不同的键。
+- **准入 / 审批人每个账号各写各的**：飞书 `open_id` 是应用级的，同一个人在两个应用下不同，全局名单里的 `feishu:ou_x` **不会**放行 `feishu@sales:ou_x`。准入 = 全局 `wrc.allowFrom` ∪ 该账号 `allowFrom`；点卡名单 = 该账号 `approvers`，没写就回落全局 `approval.approvers`，写 `[]` = 该账号不限。命名账号的人总被回「未授权」，先查这里；在那个 bot 里发 `/id` 取真实 id。
+- **同一个群被两个 bot 加入：先到先得**。账本里最早建立的那个 bot 是这个群的主人；另一个 bot 丢弃该群的人话，并提示一次「本群已由 bot X 接待」。单聊不冲突。
+
+**已知限制**：
+
+- 企微多 bot **没有实现**；个人微信只有一份全局配置，要多个号靠多次 `/wx bind`。
+- 没有镜像会话的审批请求（卡无处可去）发往**全局** `approval.approvers[0]`，没配则 `defaultChat`，**不按实例的 `approvers` 走**；实例 `approvers` 只管谁点了算数。
+- 换群主人没有命令，要人工处理 room 账本。
+- 命名账号与飞书话题群这几条路径目前只有假 client 的自动化测试，**没有真机验证记录**。
+
+完整说明（飞书 / Slack 应用侧清单、字段表、前缀对照、排障、更多限制）见 [docs/transports.md](docs/transports.md)；带注释的配置模板见 [config.example.jsonc](config.example.jsonc)。
+
+---
+
 ## 外部 agent 接入
 
 **你得到**：本机之外的 agent 也能向你的某个成员提问、取回答案，但碰不到你的机器。
@@ -501,7 +582,7 @@ corps version
 连接认证成功不代表收件人有效。检查 `defaultChat` 或本轮镜像频道的用户 / 群 ID，并在对应机器人会话里发条消息确认可用；不要用放行配置绕过发送失败。
 
 **Q: 多机部署？**
-`config.jsonc` 可以纳入 dotfiles；`secrets.json` 每台机器独立填。第二台机器跑 `corps init` 会跳过覆盖提示，但仍要重新走 claim 步骤拿本机 IM principal。
+`config.jsonc` 可以纳入 dotfiles；`secrets.json` 每台机器独立填。第二台机器跑 `corps init` 会跳过覆盖提示，但仍要重新走暗号认领步骤拿本机 IM principal（见 [docs/claim.md](docs/claim.md)）。
 
 ---
 
@@ -509,7 +590,9 @@ corps version
 
 - [技术说明](技术说明.md) — 架构与控制面、消息双向同步、`.name` 路由、成员网络（身份 / 记忆 / 分身 / 感知 / 分派 / 编排 / room 账本 / perceptron / overdue / 交接）、pane 护栏（空闲收起 / 内存闸 / respawn 熔断 / pane 总数闸）、定时任务、外部 agent 接入、多 daemon 共 svr、rolepage、缓存冷热判定
 - [审批配置](审批配置.md) — 审批粒度、危险名单、完整判定链、特殊调用、`approval.*` 速查
+- [docs/transports.md](docs/transports.md) — 接入飞书 / Slack / 多账号：应用侧配置清单、字段表、前缀与准入、已知限制
 - [config.example.jsonc](config.example.jsonc) — 带注释的配置样例
+- [docs/claim.md](docs/claim.md) — 首次授权暗号：每个接入层一条一次性暗号、配置键、名单非空时的行为、安全审查
 - [docs/room/contract.md](docs/room/contract.md) — room 账本契约；[docs/dev-guide.md](docs/dev-guide.md) — 开发者改动清单
 - [CLAUDE.md](CLAUDE.md) — 模块级职责与代码约定
 - [CHANGELOG.md](CHANGELOG.md) — 各版本变更

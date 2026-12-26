@@ -83,11 +83,21 @@ const unionOf = (a: readonly string[], b: readonly string[]): string[] => [...ne
 export type Action = "added" | "updated" | "unchanged" | "skipped";
 export interface Outcome { label: string; action: Action; note?: string }
 
+/** 一个需要首次授权的端点实例 (名单里还没有人): 暗号按实例各一条 (docs/claim.md), 只在该实例的单聊里认。 */
+export interface ClaimTarget {
+  /** 展示用标签: `wecom` / `feishu` / `feishu@sales`。 */
+  label: string;
+  /** daemon 的实例键 (`wecom` / `feishu` / `feishu#sales`): claim.phrases.<键> 与 /claim/start 的 transport + account 都由它来。 */
+  key: string;
+  transport: "wecom" | "feishu" | "slack";
+  account?: string;
+}
+
 export interface Admission {
-  /** claim = 口令认领 (发口令的人成为 defaultChat 并进 allowFrom); explicit = 配置里已显式有人能说话也有发卡去处, 不必认领。 */
+  /** claim = 至少一个端点还没有人, 要在它的单聊里发该端点的暗号; explicit = 每个能说话的端点名单里都已有人, 不必认领。 */
   mode: "claim" | "explicit";
-  /** 认领口令可发往的端点标签 (已含本次新增与此前已配置的; 微信不算 —— 它的绑定本身要在能说话的端点里发 /wx bind)。 */
-  via: string[];
+  /** 需要认领的端点实例 (explicit 时为空)。微信不在其列 (它的暗号只能显式配, 绑定本身要经已授权的人 /wx bind)。 */
+  targets: ClaimTarget[];
   lines: string[];
 }
 
@@ -173,27 +183,39 @@ const instanceAfter = (after: Obj, label: string): Obj => {
   return kind === "wecom" || kind === "weixin" ? {} : obj(at(after, ...instancePath(kind as NsKind, account ?? DEFAULT_ACCOUNT)));
 };
 
-/** 首次准入: 谁能先说话、审批卡发到哪 (见文件头与 daemon/claim.ts: 口令不看 allowFrom, 任一端点 / 账号都能认领; 命名账号永不自动认领;
- *  任一实例名单非空就不会自动认领默认实例)。逐端点看: 准入 = 全局 allowFrom ∪ 本实例 allowFrom, 发卡去处 = 本实例 approvers 回落全局 approvers / defaultChat;
- *  每个能说话的端点两样都有才算 explicit, 否则走口令认领 (认领写的是全局名单, 一次覆盖所有端点)。 */
+/** 名单里已经有人吗 —— 与 shared/claim-policy.ts 的 instanceHasPeople 同一判据 (那边吃 Config, 这里吃未经 schema 的原始对象): 企微 / 微信看全局名单里无前缀的项,
+ *  飞书 / Slack 看全局 ∪ 本实例名单里带本实例前缀的项; `all` 对谁都算有人。 */
+const hasPeople = (after: Obj, label: string): boolean => {
+  const [kind, account] = label.split("@");
+  const own = kind === "feishu" || kind === "slack";
+  const mine = (p: string): boolean =>
+    p === "all" || (own ? p.startsWith(nsPrefix(kind as NsKind, account ?? DEFAULT_ACCOUNT)) : !/^(feishu|slack)(@[a-z][a-z0-9_-]*)?:/.test(p));
+  return [...strs(at(after, "wrc", "allowFrom")), ...(own ? strs(instanceAfter(after, label).allowFrom) : [])].some(mine);
+};
+
+const claimTargetOf = (label: string): ClaimTarget => {
+  const [kind, account] = label.split("@");
+  return { label, key: instanceKey(kind!, account ?? DEFAULT_ACCOUNT), transport: kind as ClaimTarget["transport"], ...(account ? { account } : {}) };
+};
+
+/** 首次准入 (见 docs/claim.md): 每个端点实例各一条一次性暗号, 只在该实例的单聊里认 (A 实例的暗号对 B 无效); 默认不再有「第一个来的自动成为管理员」。
+ *  逐实例看: 名单里已有人的不用认领; 没人的要发暗号 —— 由 init 现生成并武装, 或 daemon 首次启动随机生成写进 secrets.json (claim.phrases.<实例键>)。 */
 const admissionOf = (after: Obj, labels: string[]): Admission => {
-  const via = labels.filter((l) => l !== "weixin");
-  const globalAllow = strs(at(after, "wrc", "allowFrom")).length > 0;
+  const speaking = labels.filter((l) => l !== "weixin");
+  const targets = speaking.filter((l) => !hasPeople(after, l)).map(claimTargetOf);
   const globalCards = strs(at(after, "approval", "approvers")).length > 0 || !!str(at(after, "defaultChat"));
-  const uncovered = via.filter((l) => {
-    const inst = instanceAfter(after, l);
-    return !((globalAllow || strs(inst.allowFrom).length > 0) && (globalCards || strs(inst.approvers).length > 0));
-  });
-  const mode: Admission["mode"] = uncovered.length === 0 ? "explicit" : "claim";
-  const named = uncovered.filter((l) => l.includes("@"));
-  const lines = mode === "explicit"
-    ? ["每个端点都已有放行名单和审批卡去处, 不需要口令认领; 名单里的人给 bot 发第一条消息即可。"]
-    : [
-        `首次准入: 在下列任一端点里「私聊」bot 发认领口令, 发的人会成为 defaultChat 并写入全局 allowFrom (对所有端点生效): ${via.join(" / ")}`,
-        ...(uncovered.length < via.length ? [`还没有放行名单 / 审批去处的端点: ${uncovered.join(", ")}`] : []),
-        ...(named.length ? [`命名账号 (${named.join(", ")}) 不会自动认领; 口令认领可用, 或在该账号下写带前缀的 allowFrom / approvers (不知道 id 就在 bot 的聊天里发 /id)。`] : []),
-      ];
-  return { mode, via, lines };
+  const cardless = speaking.filter((l) => hasPeople(after, l) && !globalCards && !strs(instanceAfter(after, l).approvers).length && !str(instanceAfter(after, l).defaultChat));
+  const lines = [
+    ...(targets.length
+      ? [
+          `下列端点还没有放行的人, 需要在各自 bot 的「单聊」里发该端点自己的暗号 (别的端点的暗号无效, 群里不认): ${targets.map((t) => t.label).join(" / ")}`,
+          ...(speaking.length > targets.length ? [`已有放行名单、不必认领: ${speaking.filter((l) => !targets.some((t) => t.label === l)).join(", ")}`] : []),
+          ...(targets.some((t) => t.account) ? ["命名账号同样走暗号 (不会自动认领); 也可直接写带前缀的 allowFrom / approvers (不知道 id 就在该 bot 的聊天里发 /id)。"] : []),
+        ]
+      : ["每个端点的放行名单里都已经有人, 不需要暗号认领; 名单里的人给 bot 发第一条消息即可。"]),
+    ...(cardless.length ? [`没有审批卡去处: ${cardless.join(", ")} (写 approvers, 或设 defaultChat; 不然工具审批卡无处可发)`] : []),
+  ];
+  return { mode: targets.length ? "claim" : "explicit", targets, lines };
 };
 
 /** 主入口: 现有文件 + 要接的端点 → 补丁与结局。校验失败 / 同批重复 / 只剩微信 = ok:false, 不产出任何补丁。 */

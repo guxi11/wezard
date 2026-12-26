@@ -4,6 +4,28 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
+### Changed
+- **BREAKING — 首次授权按接入层各用一条一次性暗号, 不再「谁先来谁拿准入」(admin 1009「按推荐」, 对应 948)** — 复用 `daemon/claim.ts`, 但按 transport 实例分: 实例键 `wecom` / `weixin` / `feishu` / `slack` / 命名账号 `feishu#sales`; 配置键 `claim.phrases.<实例键>` (≥ 8 字符, 整节 gate hidden), 没配且该实例名单为空时首次启动随机生成 (128 bit) 并**只写进 `secrets.json` (0600)** + 启动日志提示一次, 不进主配置。精确匹配; 该实例单聊里第一个发出暗号的人写进**该实例**自己的 allowFrom (企微 / 微信 = 全局 `wrc.allowFrom`; 飞书 / Slack = `transports.<kind>.allowFrom`; 命名账号 = `transports.accounts.<名>.allowFrom`, 值带 `feishu@sales:` 前缀, 不破坏 `NS_RE`) 并成为该实例 `defaultChat` (新增 `transports.*.defaultChat`, `approverDestOf` 在 approvers 之后、全局 defaultChat 之前用它); 暗号一次性, 用后摘要落 `<stateDir>/claim-state.json`, 重启不复活, 换新暗号即重新武装。
+  - **行为变化 (BREAKING)**: ① 全空名单时「第一个单聊的人自动成管理员」默认**关** (`claim.autoFirstDm`, 想要旧行为显式开; 命名账号无论如何不自动认领); ② 暗号只在**单聊**里认 (原先群里发也认, principal 是整个群); ③ 暗号按实例隔离 (原先任何接入层的人都能用掉 `corps init` 的那条); ④ `corps init` 的暗号每次现生成 (原先是写死在代码里的公开字符串); ⑤ `GET /claim/status` 不再回 `phrase`, 新增 `armedInstances`; `POST /claim/start` / `POST /claim/reset` 可带 `transport` / `account` (缺省 = 企微, 老调用形状不变)。
+  - 名单非空时: 配置里的暗号默认失效 (`claim.allowWhenNonEmpty` 显式开才可用, 仍一次性); 运行时暗号 (`corps init`, 限时, 要口令) 不受此限。
+  - 认领先落盘后改内存, 写盘失败 = 不放人且暗号可再试; 并发两人发同一暗号只有一个拿到。
+  - 文档: 新 `docs/claim.md` (规则 / 写入表 / 暗号来源 / 非空名单 / 「谁能绕过暗号」审查表); README 快速开始、技术说明、CLAUDE.md、`config.example.jsonc` 同步。
+  - 测试: `tests/claim-per-transport.test.ts` (新: 各实例独立暗号 · 一次性含重启 · 错暗号 / 跨实例 / 群里不放行 · 命名账号前缀 · 非空名单默认失效 / 显式开启 · 运行时暗号限时 · 写盘失败回滚 · 启动生成只进 secrets · 真 inbound 路由 + fake 飞书 / Slack 端到端: 未授权者不被自动认领); `claim-autoclaim` · `account-ns` · `multi-account-*` · `transport-registry-accounts` 回归全绿。
+  - 遗留: 自配的短暗号没有错误次数限制 (用长随机串); 微信与企微共用全局老名单, 企微有人后微信暗号按「非空」处理, 微信不自动生成暗号; 非企微实例的「未授权」提示仍写「加入 wrc.allowFrom」(没指到实例名单); 实例 `defaultChat` 目前只被审批卡去向读, 其它出站默认去向仍读全局 `defaultChat`。
+- **面向人与模型的文案: 「wizard」改称「成员」, 泛指 / 撞义处用「agent」; 新文案不再出现旧品牌 wezard** — 宪章 (`renderCharter` 全章节、lead / host / ultra 章)、MCP 工具描述与参数说明、`said` 人话、daemon 回包 / 系统行 / `[mirror]` 通知 / 命令帮助、`shared/config.ts` 的 describe、`corps` CLI 输出、rolepage 前端 (图例 / 统计面板 / 日程 chip / 空态)、README / 技术说明 / 审批配置与仍在用的 docs。
+  - **标识符不改**: 工具名 (`spawn_wizard` / `wizard_roster` …)、路由、配置键 (`wrc.mirror.wizardsFile`)、状态文件 `wizards.json`、`kind:"wizard"`、空名兜底 `wizard-N`。理由: 工具名在 ≥8 处按名匹配 (工具面、提示、读历史 transcript、allowRules、统计、管家手刹、plan 形态), 用户自己的 approval allowRules 与 Claude Code permissions 按旧名写, 改名会让 deny / ask 静默失配 (= 放权回退), 运行中会话上下文里也是旧名。日后要改的前置: tools/call 隐藏别名表、统一的工具名归一函数、规则新旧双认。
+  - 读侧新旧都认: 出生名册章名 (`VOLATILE_SECTIONS`)、出身行 (`shared/world.ts` `BORN_LINE`)、定时任务「建 agent」意图正则、`mcp/output.ts` 的「没有哪个已有成员」—— 存量 `charters/*.md` 与旧 transcript 照常解析。
+  - 测试: `tests/charter.test.ts` 新增 7 种宪章渲染 (普通 / 子成员 / 分身 / host+lead+ultra / perceptron / 学徒 / lead 打法), 断言除标识符引用外不含 wizard / wezard。
+
+### Added
+- **用户文档「接入平台与多账号」** — README 新一节 + 新 `docs/transports.md`: 企微 / 飞书 / Slack / 微信各自怎么接、各能接几个; `secrets.json` 深合并; 命名账号 `transports.accounts.<名>` (名字规则、不能叫 `default`、`kind`、`feishu@sales:` 前缀); 准入 / 审批人按账号各写各的; `chatPolicy` 键带前缀; 改 `transports` 要 `corps reload`; 同群先到先得; 飞书自建应用清单 (长连接、机器人能力、`im.message.receive_v1`、`card.action.trigger`, 权限名以开放平台提示为准) 与 Slack 清单 (来自设计稿, 未联网核对); 已知限制 (无会话的审批卡发全局 `approvers[0]` / `defaultChat`、换群主人要人工处理账本、企微多 bot 未实现、微信多号靠多次 `/wx bind`)。`config.example.jsonc` 补 `weixin` 块与 `transports` / `accounts` / secrets 注释示例 (经 `parseConfigText` 校验)。
+
+### Fixed
+- **飞书话题群里「处理中」占位卡刚出就被撤回 (飞书显示 recalled a message)** — 交给 monitor 的人话行判决前本身不开 duty, `rowOpen` 把「duty 为空」读成已了结, sweep 立刻以 `settled` 撤卡。抽出纯函数 `rowOpenIn`: 未判的 monitor 行算挂着, 判不回应 / 没人判由卡自己的 `expires` 兜底 (`daemon/bubble-table.ts`)。
+- **成员用 `chat_say` (不带 `re`) 答复人话时占位气泡盖不上, 「处理中」/ 企微「…」挂到 duty 关账或 hardTimer** — `shared/room.ts` `coversBubble` 按账本序重放: 没人 `re` 时, 成员带正文的 say 盖它此刻持有未关 duty 的、最近一条还没盖过的带气泡人话行 (非持有者 / 无正文 / 已盖过 / 关账后的 say 不盖); 只重放未过期气泡, duty 按候选气泡建索引, 长 room 里每条镜像行的开销不随历史增长。帖子 / 频道 room 仍不盖。测试: `tests/room-duty.test.ts` 新增 10 个场景, `tests/bubble-table.test.ts`。
+
 ## [0.1.2] - 2026-12-26
 
 ### Fixed
@@ -74,7 +96,8 @@
 - **`wezard update` / `uninstall` 跟上 npm 包名 `corps-cli`, 并迁走旧全局包** — `cli/wezard.sh update` 的 `npm view` / `npm root -g` 下的目录 / `npm i -g` / 各条提示全部改为 `corps-cli` (命令名 `agentteam` / `wezard*`、状态目录、插件与 marketplace 名 `wezard@wezard-local` 不变); `uninstall` 末尾提示、重装提示、帮助行同步。机器上全局装的还是旧包 `wezard` (或占位包 `agentcorps` / `squadchat`) 时, 它们与 corps-cli 提供同名 bin, 直接 `npm i -g corps-cli` 会 `EEXIST`: 现在「已是最新」只按 corps-cli 的全局目录判, 有旧包 (哪怕 corps-cli 已最新) 一律算需要更新, 并**先 `npm uninstall -g` 旧包 (有 corps-cli 则一并卸, 让重装重建 bin 链), 再 `npm i -g corps-cli@<ver>`**, 不用 `--force` —— 实测先 `--force` 装新包、再卸旧包会把新包的 `agentteam` / `wezard` bin 链一并删掉。update 本身可能就跑在旧包目录里的脚本上: bash 已把整段 `case` 解析进内存、被 unlink 的文件靠已打开的 fd 照读, 之后只 `exec` 新副本的 `__update-finish`; 装新包失败则尽力把原先那个包装回去并退出非 0。`__update-finish` 认得 daemon 的 unit / plist 仍指向 `…/node_modules/{wezard,agentcorps,squadchat}`, 打印专门提示并 repoint 到新目录 (这类路径不再可能被误判成 dev 检出); 若 Claude 的 `wezard-local` marketplace (目录源, 绝对路径) 仍指向旧包目录, 打印重新注册的命令 (只提示不自动改)。`scripts/postinstall.sh` / `install.sh` / `uninstall.sh` 不含包名或全局目录名依赖, 未改。
   - 测试: `tests/update-pkg-migrate.test.ts` (新: 假 `npm` 放进 PATH 驱动真的 `wezard.sh update`, 断言 npm 调用及顺序 —— 只装旧 `wezard` / 已是最新 corps-cli / 旧版 corps-cli, 另含脚本跑在被卸的旧包目录里、装新包失败回装、corps-cli 旁残留旧包、`__update-finish` 认旧目录)。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/guxi11/wezard/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/guxi11/wezard/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/guxi11/wezard/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/guxi11/wezard/releases/tag/v0.1.0

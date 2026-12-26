@@ -8,9 +8,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pino from "pino";
-import { createBubbleTable, dueHandles, gcBubbles, type Bubble, type BubbleTableDeps } from "../daemon/bubble-table.js";
+import { createBubbleTable, dueHandles, gcBubbles, rowOpenIn, type Bubble, type BubbleTableDeps } from "../daemon/bubble-table.js";
 import { createTransportRegistry } from "../daemon/transports.js";
 import { createFeishuTransport } from "../daemon/transport/feishu/transport.js";
+import { applyOp, emptyRoom, type RoomOp, type Who } from "../shared/room.js";
 import { loadJsonMap } from "../shared/json-map-store.js";
 import type { HumanLine, InboundSink, OutboundMiddleware, ReplyHandle } from "../shared/transport.js";
 import { asMessageEvent, createFakeLark, messageEventFixture } from "./support/fake-lark-client.js";
@@ -267,6 +268,41 @@ const rig = (over: Partial<BubbleTableDeps> & { path?: string; openOk?: boolean;
   assert.equal(await f2.placeholder!.cover({ transport: "feishu", data: {} }, "x"), false);
   assert.ok(warns.filter((w) => /update 被拒|cover 被拒|没有占位消息 id/.test(w)).length >= 3, "update / cover 被拒不再静默: " + warns.join(" | "));
   ok("registry.coverPlaceholder 走中间件盖卡 / 到期撤卡 / 被 gate 丢 → false; 适配器 patch 被拒有 warn");
+}
+
+// ── E. 话题群 (有 monitor): 人话行交给 monitor 还没判时 duty 为空, 不能当「已了结」把刚开的卡撤回 ──
+{
+  const room = "feishu:thread:oc_g/om_root";
+  const human: Who = { kind: "human", id: "feishu:ou_h" };
+  const monitor: Who = { kind: "wizard", id: "w_mon" };
+  const owner: Who = { kind: "wizard", id: "w_own" };
+  const at = 1;
+  const base = (): RoomOp[] => [
+    { op: "open", at, room, kind: "wecom-group", by: { kind: "daemon", id: "d" } },
+    { op: "join", at, room, who: owner, ord: 1, via: "founder", by: { kind: "daemon", id: "d" } },
+    { op: "join", at, room, who: monitor, ord: 2, via: "invite", by: { kind: "daemon", id: "d" }, role: "monitor" },
+  ] as RoomOp[];
+  const say = (id: string, seq: number, extra: Record<string, unknown>): RoomOp =>
+    ({ op: "msg", at, room, id, seq, author: human, ord: 0, speak: "human", kind: "say", text: "x", origin: "inbound", ...extra }) as RoomOp;
+  const fold = (ops: RoomOp[]) => ops.reduce(applyOp, emptyRoom(room));
+
+  // 交给 monitor 还没判: 卡留着 (这就是话题群「处理中」被撤回的根因)
+  const pending = fold([...base(), say("r.1", 1, { monitor: true, wake: [monitor] })]);
+  assert.equal(rowOpenIn(pending, "r.1"), true, "monitor 行未判 = 还挂着");
+  // monitor 判给 owner → 在 owner 名下开 duty, 仍挂着; 关账后才算了结
+  const judged = fold([...base(), say("r.1", 1, { monitor: true, wake: [monitor] }),
+    { op: "perceive", at, room, duty: "r.1", to: [owner], asker: human, by: monitor } as RoomOp]);
+  assert.equal(rowOpenIn(judged, "r.1"), true, "判过且 duty 未关 = 挂着");
+  const closed = fold([...base(), say("r.1", 1, { monitor: true, wake: [monitor] }),
+    { op: "perceive", at, room, duty: "r.1", to: [owner], asker: human, by: monitor } as RoomOp,
+    { op: "msg", at, room, id: "r.2", seq: 2, author: owner, ord: 1, speak: "member", kind: "reply", text: "ok", re: ["r.1"], status: "done", closes: ["r.1@wizard:w_own"] } as RoomOp]);
+  assert.equal(rowOpenIn(closed, "r.1"), false, "duty 关了 = 了结");
+  // 普通群: 人话直接开给 host 的 duty, 行为不变
+  const plain = fold([...base().slice(0, 2), say("r.1", 1, { wake: [owner] })]);
+  assert.equal(rowOpenIn(plain, "r.1"), true);
+  assert.equal(rowOpenIn(plain, "nope"), undefined, "账本里没有这行 = 不动");
+  assert.equal(rowOpenIn(undefined, "r.1"), undefined);
+  ok("rowOpenIn: monitor 行未判不算了结 (话题群占位卡不被抢撤), 判后 / 关账 / 普通群照旧");
 }
 
 rmSync(dir, { recursive: true, force: true });

@@ -113,29 +113,32 @@ const ok = (p: ReturnType<typeof planEndpoints>): Extract<ReturnType<typeof plan
   assert.deepEqual(more.secrets, [], "凭据没变就不写 secrets");
 }
 
-// ⑥ 首次准入引导
+// ⑥ 首次准入引导 (docs/claim.md: 每个实例各一条暗号, 名单里已有人的实例不用认领)
 {
-  // 只选飞书、没给名单 → 口令认领, 引导指向飞书私聊
+  // 只选飞书、没给名单 → 飞书这个实例要认领
   const only = ok(planEndpoints(EMPTY, [feishu()]));
   assert.equal(only.admission.mode, "claim");
-  assert.deepEqual(only.admission.via, ["feishu"]);
-  assert.match(only.admission.lines.join("\n"), /私聊.*feishu/);
-  // 命名账号: 提示不会自动认领
+  assert.deepEqual(only.admission.targets, [{ label: "feishu", key: "feishu", transport: "feishu" }]);
+  assert.match(only.admission.lines.join("\n"), /单聊.*暗号/);
+  // 命名账号: 实例键 feishu#sales, 提示不会自动认领
   const named = ok(planEndpoints(EMPTY, [feishu({ account: "sales" })]));
-  assert.equal(named.admission.mode, "claim");
+  assert.deepEqual(named.admission.targets, [{ label: "feishu@sales", key: "feishu#sales", transport: "feishu", account: "sales" }]);
   assert.match(named.admission.lines.join("\n"), /不会自动认领/);
-  // 名单 + 审批去处都显式给了 → 不必认领
+  // 本实例名单里有人 → 不必认领 (带审批人则没有「无审批去处」提示)
   const explicit = ok(planEndpoints(EMPTY, [feishu({ allowFrom: ["feishu:ou_a"], approvers: ["feishu:ou_a"] })]));
   assert.equal(explicit.admission.mode, "explicit");
-  // 只给 allowFrom 没给审批去处 → 仍走认领 (卡片得有地方去)
-  assert.equal(ok(planEndpoints(EMPTY, [feishu({ allowFrom: ["feishu:ou_a"] })])).admission.mode, "claim");
-  // 微信单独选 = 配完没人能说话 → 拒绝; 配合一个已配置的端点则可
+  assert.deepEqual(explicit.admission.targets, []);
+  assert.doesNotMatch(explicit.admission.lines.join("\n"), /没有审批卡去处/);
+  // 只给 allowFrom 没给审批去处: 不必认领 (有人了), 但提醒审批卡没处发
+  const noCards = ok(planEndpoints(EMPTY, [feishu({ allowFrom: ["feishu:ou_a"] })]));
+  assert.equal(noCards.admission.mode, "explicit");
+  assert.match(noCards.admission.lines.join("\n"), /没有审批卡去处: feishu/);
+  // 微信单独选 = 配完没人能说话 → 拒绝; 配合一个已配置的端点则可, 且微信不算认领目标
   const wxOnly = planEndpoints(EMPTY, [{ kind: "weixin" }]);
   assert.ok(!wxOnly.ok && /微信不能单独使用/.test(wxOnly.errors[0]!));
   const withFeishu = apply(EMPTY, ok(planEndpoints(EMPTY, [feishu()])));
   assert.ok(planEndpoints(withFeishu, [{ kind: "weixin" }]).ok);
-  // 微信不算认领通道
-  assert.deepEqual(ok(planEndpoints(withFeishu, [{ kind: "weixin" }])).admission.via, ["feishu"]);
+  assert.deepEqual(ok(planEndpoints(withFeishu, [{ kind: "weixin" }])).admission.targets.map((t) => t.key), ["feishu"]);
 }
 
 // ⑦ 小工具
@@ -163,17 +166,21 @@ assert.deepEqual(parseList(undefined), []);
   assert.equal(c.bot.websocketUrl, "wss://openws.work.weixin.qq.com");
 }
 
-// ⑩ 准入逐端点看: 只有命名账号写了名单, 默认飞书没人能说话 → 仍走口令认领, 并点名没覆盖的端点
+// ⑩ 准入逐实例看: 命名账号写了名单, 默认飞书没人 → 只有默认飞书要认领
 {
   const p = ok(planEndpoints(EMPTY, [feishu(), feishu({ account: "sales", appId: APP2, allowFrom: ["feishu@sales:ou_a"], approvers: ["feishu@sales:ou_a"] })]));
   assert.equal(p.admission.mode, "claim");
-  assert.match(p.admission.lines.join("\n"), /还没有放行名单 \/ 审批去处的端点: feishu(?!@)/);
-  // 全局名单 + 全局审批人 → 所有端点都覆盖
-  const g: ExistingFiles = { config: { wrc: { allowFrom: ["user:u1"] }, approval: { approvers: ["user:u1"] } }, secrets: {} };
-  assert.equal(ok(planEndpoints(g, [feishu(), slack({ account: "ops" })])).admission.mode, "explicit");
-  // 企微没有实例名单: 靠全局
-  assert.equal(ok(planEndpoints(EMPTY, [{ kind: "wecom", botId: "B", secret: "S" }])).admission.mode, "claim");
-  assert.equal(ok(planEndpoints(g, [{ kind: "wecom", botId: "B", secret: "S" }])).admission.mode, "explicit");
+  assert.deepEqual(p.admission.targets.map((t) => t.key), ["feishu"]);
+  assert.match(p.admission.lines.join("\n"), /已有放行名单、不必认领: feishu@sales/);
+  // 全局名单: 企微看无前缀项; 飞书 / Slack 只认带自己前缀的项 (全局的 user:u1 管不到飞书)
+  const g: ExistingFiles = { config: { wrc: { allowFrom: ["user:u1", "feishu:ou_1"] }, defaultChat: "user:u1" }, secrets: {} };
+  assert.deepEqual(ok(planEndpoints(g, [feishu(), slack({ account: "ops" }), { kind: "wecom", botId: "B", secret: "S" }])).admission.targets.map((t) => t.key), ["slack#ops"]);
+  // `all` 对谁都算有人
+  const all: ExistingFiles = { config: { wrc: { allowFrom: ["all"] } }, secrets: {} };
+  assert.equal(ok(planEndpoints(all, [feishu(), slack()])).admission.mode, "explicit");
+  // 企微没有实例名单: 靠全局无前缀项
+  assert.deepEqual(ok(planEndpoints(EMPTY, [{ kind: "wecom", botId: "B", secret: "S" }])).admission.targets.map((t) => t.key), ["wecom"]);
+  assert.equal(ok(planEndpoints({ config: { wrc: { allowFrom: ["user:u1"] } }, secrets: {} }, [{ kind: "wecom", botId: "B", secret: "S" }])).admission.mode, "explicit");
 }
 
 // ⑪ 非交互参数 → 输入: secret 只读环境变量, 缺就报错; --domain 校验; 企微 / 微信不收 --account
