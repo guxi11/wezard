@@ -4,10 +4,13 @@
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-26
+
 ### Changed
 - **README 精简重写 (人 a519e283.294)** — 656 行 → 86 行, 目标是一屏看懂「是什么 / 怎么装 / 怎么用」: 删顶部 banner 引用 (`images/banner.svg` 文件保留) 与档位 emoji 一行; 接入步骤与示例全换成飞书 (企业微信 / Slack / 多账号只留一行指向 `docs/transports.md`); 个人微信不再出现在 README; 去掉镜像 / tmux / 守护进程等机制细节; 结构改为 标语 → 特点 → 快速开始 (建应用 / 安装 / 认领 / 开聊) → 文档索引 → 贡献。npm 页上的图片 / 链接仍用 `corps` 分支绝对 URL。
 - **原 README 的详细内容拆进 docs/** — `docs/members.md` (成员 / room / duty / 领主 / 派活 / 新群引导 / 话题群 / `.me`)、`docs/rolepage.md`、`docs/usage.md` (镜像 / 定时任务 / 配置 / 文件 / 外部 agent / 多 CLI / 部署 / 命令速查 / 常见问题)、`docs/weixin.md` (个人微信, 彩蛋级, 不再从 README 链); 非交互 `corps init --endpoint …` 与企业微信文档 skill 并进 `docs/transports.md`, 其开头改为飞书优先, `config.example.jsonc` 与技术说明里指向 README 旧章节的引用同步改指新位置。`.gitignore` 白名单加入新文档。
 - **wezard / agentteam → corps 迁移说明抽成 `docs/migrate-from-wezard.md`** — README 只留一行链接。
+- **`images/banner.svg` 移出 npm 包 `files`** — 新 README 不再引用 banner (0.3.2 为 npm 页 banner 加进来的); `docs/` 与 `site/` 不进包, README 里的文档链接都指向 GitHub `corps` 分支。
 
 ### Added
 - **介绍页 `site/` (线上 https://guxi11.com/corps/)** — 产品官网级: 首屏 (标语 + 一键复制安装命令 + 群聊 / 账本 / 审批卡拼贴) → 「它怎么工作」五步交互演示 (人提需求 → 领主派活 → 审批卡 → 成员交代 → 账本清零, 可点步骤跳转 / 暂停 / 重播) → 四个价值段 (人的协作 / agent 的协作 / rolepage / 审批, 各配一张 HTML/CSS 示意图) → 三步上手 → 页脚。与 guxi11.com/modeck 同一风格家族; 深浅色、`prefers-reduced-motion`、窄屏、skip-link / focus、OG / canonical 齐全; 无外部依赖, 全站 ~220KB。**示意图全部用 HTML/CSS 重做, 不含任何真实成员名或群内容。**
@@ -184,7 +187,8 @@
 - **`wezard update` / `uninstall` 跟上 npm 包名 `corps-cli`, 并迁走旧全局包** — `cli/wezard.sh update` 的 `npm view` / `npm root -g` 下的目录 / `npm i -g` / 各条提示全部改为 `corps-cli` (命令名 `agentteam` / `wezard*`、状态目录、插件与 marketplace 名 `wezard@wezard-local` 不变); `uninstall` 末尾提示、重装提示、帮助行同步。机器上全局装的还是旧包 `wezard` (或占位包 `agentcorps` / `squadchat`) 时, 它们与 corps-cli 提供同名 bin, 直接 `npm i -g corps-cli` 会 `EEXIST`: 现在「已是最新」只按 corps-cli 的全局目录判, 有旧包 (哪怕 corps-cli 已最新) 一律算需要更新, 并**先 `npm uninstall -g` 旧包 (有 corps-cli 则一并卸, 让重装重建 bin 链), 再 `npm i -g corps-cli@<ver>`**, 不用 `--force` —— 实测先 `--force` 装新包、再卸旧包会把新包的 `agentteam` / `wezard` bin 链一并删掉。update 本身可能就跑在旧包目录里的脚本上: bash 已把整段 `case` 解析进内存、被 unlink 的文件靠已打开的 fd 照读, 之后只 `exec` 新副本的 `__update-finish`; 装新包失败则尽力把原先那个包装回去并退出非 0。`__update-finish` 认得 daemon 的 unit / plist 仍指向 `…/node_modules/{wezard,agentcorps,squadchat}`, 打印专门提示并 repoint 到新目录 (这类路径不再可能被误判成 dev 检出); 若 Claude 的 `wezard-local` marketplace (目录源, 绝对路径) 仍指向旧包目录, 打印重新注册的命令 (只提示不自动改)。`scripts/postinstall.sh` / `install.sh` / `uninstall.sh` 不含包名或全局目录名依赖, 未改。
   - 测试: `tests/update-pkg-migrate.test.ts` (新: 假 `npm` 放进 PATH 驱动真的 `wezard.sh update`, 断言 npm 调用及顺序 —— 只装旧 `wezard` / 已是最新 corps-cli / 旧版 corps-cli, 另含脚本跑在被卸的旧包目录里、装新包失败回装、corps-cli 旁残留旧包、`__update-finish` 认旧目录)。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/corps-v0.3.5...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/corps-v0.3.6...HEAD
+[0.3.6]: https://github.com/guxi11/wezard/compare/corps-v0.3.5...corps-v0.3.6
 [0.3.5]: https://github.com/guxi11/wezard/compare/corps-v0.3.4...corps-v0.3.5
 [0.3.4]: https://github.com/guxi11/wezard/compare/corps-v0.3.3...corps-v0.3.4
 [0.3.3]: https://github.com/guxi11/wezard/compare/corps-v0.3.2...corps-v0.3.3
