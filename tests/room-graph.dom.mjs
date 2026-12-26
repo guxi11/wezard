@@ -879,17 +879,29 @@ try {
   const hats = await hatPg.evaluate(() => Object.fromEntries([...document.querySelectorAll(".rv-person.wizard")].map((e) => [e.querySelector(".rv-nm").textContent.trim(), {
     lord: e.querySelectorAll(".rv-lord").length, cap: e.querySelectorAll(".rv-captain").length, tip: (e.querySelector("title") || {}).textContent || "",
   }])));
-  const legend = await hatPg.evaluate(() => [...document.querySelectorAll(".rv-legend > span")].map((e) => ({ t: e.textContent.trim(), title: e.getAttribute("title") || "", lord: e.querySelectorAll("svg .rv-lord").length, cap: e.querySelectorAll("svg.rv-captain").length })));
+  // 领主兼 host: 节点仍只有皇冠, 该 room 的胶囊里有小队长帽; 非领主 host 的 room 胶囊没有 (帽子在节点上); host 边是粗边 (.rv-edge.host)。
+  const caps = await hatPg.evaluate(() => ({
+    hat1: document.querySelectorAll('.rv-room[data-room="adhoc:hat1"] .rv-captain').length,
+    hat2: document.querySelectorAll('.rv-room[data-room="adhoc:hat2"] .rv-captain').length,
+    hostEdges: [...document.querySelectorAll(".rv-gedges .rv-edge.host")].map((e) => [e.getAttribute("class"), parseFloat(getComputedStyle(e).strokeWidth)]),
+    plainW: [...document.querySelectorAll(".rv-gedges .rv-edge:not(.host):not(.direct)")].map((e) => parseFloat(getComputedStyle(e).strokeWidth)),
+  }));
+  const legend = await hatPg.evaluate(() => [...document.querySelectorAll(".rv-legend > span")].map((e) => ({ t: e.textContent.trim(), title: e.getAttribute("title") || "", lord: e.querySelectorAll("svg.rv-lord").length, cap: e.querySelectorAll("svg.rv-captain").length, edge: e.querySelectorAll("svg line.rv-edge.host").length })));
   if (process.env.HAT_SHOT) await hatPg.screenshot({ path: process.env.HAT_SHOT });
   await hatPg.close(); globalThis.__extraRooms = []; globalThis.__extraNodes = [];
   assert.deepEqual([hats.lordy.lord, hats.lordy.cap], [1, 0], "领主 (兼 lead) 只戴领主冠: " + JSON.stringify(hats.lordy));
   assert.deepEqual([hats.hosty.lord, hats.hosty.cap], [0, 1], "非领主的 host 戴队长帽: " + JSON.stringify(hats.hosty));
   assert.deepEqual([hats.leady.lord, hats.leady.cap], [0, 1], "非领主的 lead 戴队长帽: " + JSON.stringify(hats.leady));
   assert.deepEqual([hats.plain.lord, hats.plain.cap, hats.oldsnap.lord, hats.oldsnap.cap], [0, 0, 0, 0], "普通成员 / 老快照 (无 steward 字段) 不戴帽: " + JSON.stringify(hats));
+  assert.equal(caps.hat1, 1, "领主兼 host: 它做 host 的 room 胶囊里有一顶小队长帽: " + JSON.stringify(caps));
+  assert.equal(caps.hat2, 0, "非领主 host 的 room 胶囊里没有帽子 (帽子在节点上)");
+  assert.ok(caps.hostEdges.length >= 2 && caps.hostEdges.every((x) => x[1] >= 2.5), "host 边是粗边: " + JSON.stringify(caps.hostEdges));
+  assert.ok(caps.plainW.length && caps.plainW.every((w) => w < 2), "普通成员边仍是细线: " + JSON.stringify(caps.plainW));
   assert.match(hats.lordy.tip, /领主/); assert.match(hats.lordy.tip, /领主 · 队长 \(host \/ lead\)/, "tooltip 写身份全集");
   assert.match(hats.hosty.tip, /队长 \(host\)/); assert.match(hats.leady.tip, /队长 \(lead\)/); assert.doesNotMatch(hats.leady.tip, /领主/);
   assert.ok(legend.some((x) => /领主/.test(x.t) && x.lord === 1 && /领主冠/.test(x.title)), "图例有「领主」(皇冠): " + JSON.stringify(legend));
-  assert.ok(legend.some((x) => /队长/.test(x.t) && x.cap === 1 && /host/.test(x.title) && /lead/.test(x.title)), "图例有「队长」(队长帽), title 写清 host / lead: " + JSON.stringify(legend));
+  assert.ok(legend.some((x) => /host 边/.test(x.t) && x.edge === 1), "图例有「host 边」(粗边): " + JSON.stringify(legend));
+  assert.ok(legend.some((x) => /队长 \(room host \/ lead\)/.test(x.t) && x.cap === 1 && /host/.test(x.title) && /lead/.test(x.title)), "图例有「队长」(队长帽), title 写清 host / lead: " + JSON.stringify(legend));
   assert.ok(!legend.some((x) => /^host$|^lead$/.test(x.t)), "旧的 host / lead 图例项已去掉");
 
   // 4) 时间范围 A: 成员栏里窗口外才发过言的成员整行淡灰, 窗口内的不灰; 选「全部」后都不灰; 图不动 (同样的节点数)。
@@ -1027,7 +1039,7 @@ try {
     assert.ok(ch.tips.some((t) => t.includes("帖子") && t.includes("频道 研发频道")), "帖子 tooltip 带所属频道");
     assert.equal(ch.chanEdges, 0, "不再有「帖子 → 频道 room」的弱连线 (归属由框表达)");
     assert.deepEqual(ch.frames, ["CiCMchan"], "帖子 room 带 channel → 画出它的频道框: " + JSON.stringify(ch.frames));
-    assert.ok(/研发频道/.test(ch.frameTitles[0]) && /未绑 host/.test(ch.frameTitles[0]), "框标题 = 频道名 + 未绑 host: " + JSON.stringify(ch.frameTitles));
+    assert.ok(/研发频道/.test(ch.frameTitles[0]) && /未绑领主/.test(ch.frameTitles[0]) && !/🎩/.test(ch.frameTitles[0]), "框标题 = 频道名 + 未绑领主 (文字里没有 🎩): " + JSON.stringify(ch.frameTitles));
     assert.equal(ch.archs, 1, "kind=channel 的旧频道 room 是存档样式 (.arch)");
     // af57f65: monitor 不再上关系图 (没有节点、没有连线), 只在频道框标题里以 👁 chip 露面 (可点)。
     assert.equal(ch.monNodes, 0, "monitor 不是图上节点");
@@ -1077,6 +1089,7 @@ try {
           titleInFrame: frames.every((f, i) => titles[i] && titles[i].box.x1 <= f.rect.x1 + 1 && titles[i].box.x0 >= f.rect.x0 - 1),
           inFrame: Object.fromEntries(Object.entries(rooms).map(([id, v]) => [id, !!f1 && inBox(v.box, f1.rect)])),
           svgW: document.querySelector(".rv-graph").getBoundingClientRect().width,
+          crowns: [...document.querySelectorAll(".rv-ftcrown")].map((g) => { const b = g.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height), g.getAttribute("display")]; }),
           frameBounds: frames.map((f) => [Math.round(f.rect.x0), Math.round(f.rect.x1)]),
         };
       }, C1.id);
@@ -1089,7 +1102,8 @@ try {
       assert.equal(r.inFrame["chat:wrDemoGroup"], false, `${label}: 普通群不在频道框里: ` + JSON.stringify({ f: r.f1.rect, g: r.rooms["chat:wrDemoGroup"].box, svgW: r.svgW }));
       assert.equal(r.pplInside, 0, `${label}: 人 / wizard 不压进框里`);
       assert.equal(r.frames.some((f) => f.id === C2.id), false, `${label}: 窗口内没有 room 的频道整个不出框`);
-      assert.ok(r.titles.some((t) => t.text.includes("Demo 频道") && t.text.includes("🎩")), `${label}: 标题 = 频道名 + 🎩 host: ` + JSON.stringify(r.titles.map((t) => t.text)));
+      assert.ok(r.titles.some((t) => t.text.includes("Demo 频道") && t.text.includes("领主") && !t.text.includes("🎩")), `${label}: 标题 = 频道名 + 领主 (文字里没有 🎩): ` + JSON.stringify(r.titles.map((t) => t.text)));
+      assert.ok(r.crowns.length >= 1 && r.crowns.every((c) => c[0] > 5 && c[1] > 5 && c[2] !== "none"), `${label}: 绑了领主的频道框标题旁有领主冠 svg: ` + JSON.stringify(r.crowns));
       assert.equal(r.titles.some((t) => t.text.includes("空频道")), false, `${label}: 空频道连标题一起隐藏`);
       assert.equal(r.titleInFrame, true, `${label}: 标题不溢出框`);
       assert.deepEqual(Object.values(r.rooms).filter((v) => v.arch).map((v) => v.text.includes("存档")), [true], `${label}: 存档频道 room 标「存档」且是弱化样式`);

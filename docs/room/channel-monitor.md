@@ -4,7 +4,7 @@
 > ① **频道没有 room**, 只绑一个 host 身份 (`wrc.channel.steward.<topic_id>` = 领主, 每个 topic room 一个分身); 每个帖子**从第一条事件起**就是自己的 room, id = `topic:<topic_id>/<post_id>`, 不再「被 @ 才诞生」、也不再有「先落频道 room 再判」;
 > ② **perceptron 每频道共享一个** (`chat:<topic_id>#monitor`), 入座该频道所有 topic room (一次唤醒可带多个 room 的段, `room_activate` 的 `re` 自带 room); 不再「每个频道 room、每个帖子 room 各一个」;
 > ③ 出站: topic room 一律评论根帖; 开新帖 = `chat_say({room:"chat:<topic_id>"})` (虚地址, 拿到 `post_id` 才开 topic room); 旧频道 room 成只读存档, 其 `channelOutboundOf` 分支只服务存档;
-> ④ rolepage 关系图**把一个频道的 room 框起来** (标题 = 频道名 + 🎩 host), 推翻 §2.5 的「不画容器」。
+> ④ rolepage 关系图**把一个频道的 room 框起来** (标题 = 频道名 + 领主冠 + 领主), 推翻 §2.5 的「不画容器」。
 > 旧 `chat:<opk>` 帖子 room 照用 (零改写)。monitor → perceptron 的改名与门控、换绑 (§1-8)、删 room_transfer (§2.4) 仍有效。
 
 > **修订 (2026-11-24, monitor → perceptron, 人拍板 9e7dbc47.4 / 090407fa.3; 门控二次纠正 9e7dbc47.9)**:
