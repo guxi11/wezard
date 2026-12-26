@@ -19,8 +19,9 @@
       <circle cx="256" cy="156" r="17" fill="#07C160"/>
     </g>
   </g>
-  <text x="304" y="178" font-family="Inter, 'SF Pro Display', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="108" font-weight="800" letter-spacing="-2" fill="#fff">c<tspan fill="#07C160">o</tspan>rps</text>
-  <text x="308" y="236" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'Hiragino Sans GB', sans-serif" font-size="30" fill="#BFE6D2">在企业微信里指挥一群 AI 编程 agent</text>
+  <text x="304" y="160" font-family="Inter, 'SF Pro Display', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="108" font-weight="800" letter-spacing="-2" fill="#fff"><tspan fill="#07C160">c</tspan>orps</text>
+  <text x="308" y="212" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="30" fill="#BFE6D2">在聊天里指挥一群 AI 编程 agent</text>
+  <text x="308" y="258" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="22" letter-spacing="1" fill="#7BE0AB">企业微信 · 飞书 · Slack · 微信</text>
   <g opacity=".95">
     <g transform="translate(1020 70)">
       <path d="M20 0 H190 A20 20 0 0 1 210 20 V50 A20 20 0 0 1 190 70 H40 L16 90 V70 H20 A20 20 0 0 1 0 50 V20 A20 20 0 0 1 20 0 Z" fill="#07C160"/>
