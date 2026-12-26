@@ -1,0 +1,231 @@
+# 接入平台与多账号
+
+corps 的主入口是企业微信智能机器人。飞书、Slack、个人微信是在它**之外追加**的入口：同一套成员、room、审批和 rolepage，只是人换一个地方说话。同一个平台（飞书 / Slack）还能挂多个 bot，每个 bot 一个**命名账号**。
+
+> **现状**：`corps init` 目前只配企微；飞书 / Slack / 命名账号现在要手写配置，下面就是写法。向导的能力变了，以 `corps init` 的提示为准。
+
+先看总览，再按平台往下读：
+
+| 平台 | 怎么接 | 能接几个 | 配置节 |
+|---|---|---|---|
+| 企业微信 | `corps init`（填 `botId` + `secret`） | **1 个 bot**。多 bot 没有实现，只有设计稿 [multi-account-wecom-phase2.md](evolve/multi-account-wecom-phase2.md) | `bot` |
+| 飞书 | 手写 `transports.feishu`，或 `transports.accounts.<名>` | 多个（每个 bot 一个账号） | `transports` |
+| Slack | 手写 `transports.slack`，或 `transports.accounts.<名>` | 多个 | `transports` |
+| 个人微信（ClawBot） | `weixin.enabled: true` + 聊天里 `/wx bind` 扫码 | 一份配置；多个微信号靠多次 `/wx bind`，上限 `weixin.maxAccounts`（缺省 8，范围 1–64） | `weixin` |
+
+**企微 `bot` 是必配的**：`bot.botId` / `bot.secret` 在配置校验里是必填项，只配飞书或 Slack 不配企微，配置过不了校验，daemon 起不来。
+
+---
+
+## 1. 通用步骤（飞书 / Slack）
+
+1. **在平台侧建应用**，拿到凭据：飞书见[第 2 节](#2-飞书自建应用)，Slack 见[第 3 节](#3-slack-应用)。
+2. **写配置**：不含密钥的部分进 `~/.corps/config.jsonc`，凭据进 `~/.corps/secrets.json`（见[第 4 节](#4-配置与凭据)）。
+3. **`corps reload`**。`transports` 不是热配置，`config_set` / `config_get` 也看不到、改不了它（整节对成员隐藏），只能手改文件再 reload。reload 后用 `corps logs` 找 `transport lifecycle`：`state=up` 是连上了，`state=fatal` 带原因（凭据错、飞书没开机器人能力、`appId` 形状不对等）。**一个平台起不来只记 fatal，不拖垮别的平台**。
+4. **放行人**：在新平台里给机器人发 `/id`（免准入），它回当前聊天和你自己的 id；把要放行的 id 写进 `wrc.allowFrom`。没放行的人说话，机器人会回「未授权」并附上同样的 id，照抄即可。
+   - 全新安装（`wrc.allowFrom` 为空、任何实例都没写 `allowFrom`）时，**默认账号**里第一个单聊机器人的人会被自动认领为管理员；**命名账号永远不自动认领**——谁是主人要人来定。群聊不会触发自动认领。
+5. **审批人**：`approval.approvers` 既是审批卡的去处（第一项），也是「谁点了才算数」的名单。多 bot 时见[第 5 节](#5-多账号命名账号)。
+
+---
+
+## 2. 飞书自建应用
+
+用的是**企业自建应用**，走**长连接**接收事件，**不需要公网地址、不需要填请求网址**。国际版 Lark 同理，配置里写 `"domain": "lark"`。
+
+下面的清单从适配器实际订阅的事件和调用的接口推出（`daemon/transport/feishu/`）。**权限的具体名称我没有逐个核对飞书开放平台**：这里只写「要能做什么」，在后台「权限管理」里按功能搜索申请；少了哪项，以飞书开放平台的提示为准。
+
+**① 建应用，开机器人能力**
+
+- 开放平台新建企业自建应用，记下 **App ID**（形如 `cli_` + 16 位十六进制）和 **App Secret**。
+- 「添加应用能力」里开启**机器人**。没开的话启动会失败：适配器启动时调 `GET /open-apis/bot/v3/info`，拿不到机器人的 `open_id` 就判 fatal，不重试。
+
+**② 事件与回调：两处都选「长连接」**
+
+| 订阅 | 用途 |
+|---|---|
+| 事件 `im.message.receive_v1`（接收消息） | 人在单聊 / 群 / 话题里说话 |
+| 回调 `card.action.trigger`（卡片回传交互） | 点审批卡、提问卡上的按钮 |
+
+两项都要**使用长连接接收**。卡片回调必须在 3 秒内应答，适配器自己限在 2 秒内把新卡片当响应返回。`Encrypt Key` / `Verification Token` 长连接模式可以不填。
+
+**③ 权限：按功能申请**
+
+| 适配器做的事 | 调用的接口 | 需要的权限 |
+|---|---|---|
+| 收消息（文本、富文本、图片、文件、语音、视频） | 事件 `im.message.receive_v1` | 接收消息类权限 |
+| 发消息、回复、话题里回复、更新占位卡片、撤回占位卡片 | `im.message.create` / `reply` / `patch` / `delete` | 以应用身份发送、更新、撤回消息类权限 |
+| 发图片 / 文件（图 ≤10MB，文件 ≤30MB） | `im.image.create` / `im.file.create` | 上传图片、上传文件类权限 |
+| 下载人发来的图片 / 文件 | `im.messageResource.get` | 获取消息中资源文件类权限 |
+| 拉群 / 话题的历史（`read_channel`、话题 room 的上下文） | `im.message.list` / `im.message.get` | 读取历史消息类权限 |
+| 判断是不是话题群 | `im.chat.get` | 读取群信息类权限 |
+| 把 `open_id` 显示成人名 | `contact.user.get` | 读取通讯录用户信息类权限；**可选**，没有就退回显示 id |
+
+> 群里**没有 @ 机器人**的话要不要收到，取决于飞书的权限（有一项是接收群内全部消息）。只开「接收 @ 机器人的消息」时，没点名的人话到不了 corps。这一点我没有在真机上核对，需要时以飞书开放平台的提示为准。
+
+**④ 发布**
+
+- 创建版本并发布（企业内通常要管理员审批），可用范围里包含要用机器人的人。
+- 把机器人拉进要用的群，或直接和它单聊。
+
+**飞书里的行为**
+
+- 单聊里每句话都当成对机器人说的；群里要 `@` 机器人才算点名。
+- 「处理中」占位是一张卡片，答复来了再覆盖；超过 30 分钟没答复会收掉，不让它一直转圈。
+- 话题群：每个话题一个 room（`feishu:thread:<群>/<根消息>`），话题群本身只绑一个管家类。**这条新路径只有假 client 的自动化测试，没有真机验证记录**。
+- 收到不认识的消息类型会回一行「[飞书 xxx 消息, 暂不支持解析]」，不会悄悄吞掉。
+
+---
+
+## 3. Slack 应用
+
+走 **Socket Mode**：事件和按钮点击都经 WebSocket 送达，**不需要公网地址、不需要填 Request URL**。
+
+> 这份清单来自开发时对 Slack 官方文档的整理，**没有联网逐项核对**；Slack 后台提示缺权限时，以提示为准。适配器实际调用的接口：`auth.test`、`chat.postMessage`、`chat.update`、`conversations.open`、`files.info`、`users.info`，上传走 SDK 的 `filesUploadV2`；监听 `message`、`app_mention`、`interactive` 三类 Socket 事件。
+
+1. **Socket Mode**：Settings → Socket Mode → Enable。
+2. **App-Level Token**：Basic Information → App-Level Tokens → 生成，scope 选 `connections:write`，得到 `xapp-…`。
+3. **Bot Token Scopes**（OAuth & Permissions）：`chat:write` · `app_mentions:read` · `channels:history` · `groups:history` · `im:history` · `mpim:history` · `im:write` · `files:read` · `files:write` · `users:read`。
+4. **Event Subscriptions** → Subscribe to bot events：`app_mention` · `message.channels` · `message.groups` · `message.im` · `message.mpim`（Socket Mode 下不用填 Request URL）。只订 `app_mention` 也能跑，但群里没 `@` 的话就收不到。
+5. **Interactivity & Shortcuts**：打开（审批卡 / 提问卡的按钮靠它）。
+6. **App Home**：打开 Messages Tab，勾「Allow users to send Slash commands and messages from the messages tab」，否则单聊里发不了话。
+7. 安装到工作区，得到 `xoxb-…`（Bot User OAuth Token）；在要用的频道里 `/invite @机器人`。
+
+**Slack 里的行为**
+
+- 「处理中」是一条「⏳」消息，答复来了用 `chat.update` 覆盖。
+- 人在任意频道消息下点「回复」开的话题，会落成一个话题 room。
+- 机器人没进的频道，要到真发送时才知道发不出（`not_in_channel`）。
+- 没有 `search.messages`（需要 user token），所以不支持按关键词搜频道历史。
+
+---
+
+## 4. 配置与凭据
+
+**原则**：`config.jsonc` 不放密钥，可以进 dotfiles 仓库；凭据放 `~/.corps/secrets.json`（建议 `chmod 600`）。两份文件按键**深合并**：对象逐键递归合并、数组整体替换、空串 `""` 被忽略——所以凭据写在哪个文件里都能生效，拆开写只是为了不泄密。
+
+**`~/.corps/config.jsonc`**（默认账号）：
+
+```jsonc
+// ~/.corps/config.jsonc
+{
+  "transports": {
+    "feishu": { "domain": "feishu" },   // 国际版写 "lark"
+    "slack": { "botName": "" }          // 留空 = 按 auth.test 取到的 bot user id 判断 @
+  },
+  "weixin": { "enabled": true },        // 可选；放权项，用 config_set 会推确认卡
+  "wrc": { "allowFrom": ["user:<企微userid>", "feishu:<open_id>", "slack:<U…>"] }
+}
+```
+
+**`~/.corps/secrets.json`**：
+
+```jsonc
+// ~/.corps/secrets.json
+{
+  "bot": { "botId": "<WECOM_BOT_ID>", "secret": "<WECOM_SECRET>" },
+  "transports": {
+    "feishu": { "appId": "cli_0123456789abcdef", "appSecret": "<FEISHU_APP_SECRET>" },
+    "slack": { "botToken": "xoxb-…", "appToken": "xapp-…" }
+  }
+}
+```
+
+字段一览：
+
+| 键 | 必填 | 说明 |
+|---|---|---|
+| `transports.feishu.appId` / `appSecret` | 是 | `appId` 必须匹配 `^cli_[0-9a-fA-F]{16}$`。配置校验只要求非空，**形状不对到适配器启动时才报**（fatal，其他平台照常） |
+| `transports.feishu.domain` | 否 | `feishu`（缺省，国内版）或 `lark`（国际版） |
+| `transports.feishu.botName` | 否 | 群里被 `@` 时的显示名；空 = 按事件里的 mention 判 |
+| `transports.feishu.encryptKey` / `verificationToken` | 否 | 长连接模式可不填 |
+| `transports.slack.botToken` / `appToken` | 是 | `xoxb-…` / `xapp-…`（Socket Mode 用） |
+| `transports.slack.signingSecret` / `botName` | 否 | Socket Mode 可不填 |
+| `transports.<feishu\|slack>.approvers` / `allowFrom` | 否 | 本实例的审批人 / 额外放行名单，见[第 5 节](#5-多账号命名账号) |
+| `weixin.enabled` | 否 | 缺省 `false`；放权项（`config_set` 推确认卡） |
+
+**凭据缺项**会让整份配置校验失败，报错带路径（例如 `transports.feishu.appId: Required`）。
+
+可直接复制的带注释版本在仓库的 [config.example.jsonc](../config.example.jsonc)（`transports` / `weixin` 两块）。
+
+---
+
+## 5. 多账号（命名账号）
+
+同一平台要挂**第二个及以后的 bot**，用 `transports.accounts.<名>`。只用命名账号、不写 `transports.feishu` / `slack` 也可以。
+
+```jsonc
+// ~/.corps/config.jsonc
+{
+  "transports": {
+    "accounts": {
+      "sales": {
+        "kind": "feishu",
+        "allowFrom": ["feishu@sales:<open_id>"],
+        "approvers": ["feishu@sales:<open_id>"]
+      },
+      "ops": { "kind": "slack" }
+    }
+  }
+}
+```
+
+```jsonc
+// ~/.corps/secrets.json
+{
+  "transports": {
+    "accounts": {
+      "sales": { "appId": "cli_0123456789abcdef", "appSecret": "<FEISHU_APP_SECRET>" },
+      "ops": { "botToken": "xoxb-…", "appToken": "xapp-…" }
+    }
+  }
+}
+```
+
+**账号名**：`^[a-z][a-z0-9_-]{0,19}$`——小写字母开头、只含小写字母 / 数字 / `_` / `-`、至多 20 个字符，**不能叫 `default`**。不合法就是配置校验失败。`kind` 只认 `feishu` / `slack`；写在 `config.jsonc` 里能一眼看出有哪些账号（写进 `secrets.json` 也能合并出来，但 `config_get` 看不到）。
+
+**id 前缀**：默认账号的 id 与老版本**一字不变**（`feishu:…`），命名账号带账号段：
+
+| | 默认账号 | 命名账号 `sales` |
+|---|---|---|
+| 群 | `feishu:chat:oc_x` | `feishu@sales:chat:oc_x` |
+| 话题 | `feishu:thread:oc_x/om_y` | `feishu@sales:thread:oc_x/om_y` |
+| 单聊 | `feishu:user:ou_x` | `feishu@sales:user:ou_x` |
+| 人 | `feishu:ou_x` | `feishu@sales:ou_x` |
+
+Slack 同形：`slack:chat:<C…>` / `slack:user:<U…>` / `slack:thread:<C…>/<ts>`，命名账号换成 `slack@<账号>:`。显式写 `feishu@default:` 是**非法**的——默认账号只有一种写法。
+
+**准入与审批人，每个账号各写各的**
+
+- **准入** = 全局 `wrc.allowFrom` ∪ 该账号的 `allowFrom`。
+- **点卡名单** = 该账号的 `approvers`；**没写这个键**就回落全局 `approval.approvers`；**写 `[]`** = 该账号不限。
+- 飞书的 `open_id` 是**应用级**的：同一个人在两个飞书应用下 `open_id` 不同。所以全局名单里的 `feishu:ou_x` **不会**放行 `feishu@sales:ou_x`，每个账号的名单里都要写带自己前缀的 id。
+- 症状对照：命名账号里的人说话总被回「未授权」，而老名单里明明有他 → 十有八九是名单里写的是默认账号前缀的 id。在那个账号的机器人里发 `/id`，把它回的 id 原样抄进该账号的 `allowFrom`。
+
+**`chatPolicy` 的键带账号前缀原样写**：
+
+```jsonc
+"chatPolicy": {
+  "feishu:chat:oc_AAA": { "steward": "<管家类名>" },        // 默认账号的这个群
+  "feishu@sales:chat:oc_AAA": { "steward": "<管家类名>" },  // sales 账号里的「同一个群」——是另一个键
+  "feishu@sales:user:ou_BBB": { "steward": "<管家类名>" }   // sales 账号下的单聊
+}
+```
+
+可用的管家类名，向成员询问即可（让它查管家类目录）。飞书话题群的话题不走 `chatPolicy`，管家落在 `wrc.channel.steward.<群>`；对成员说「把这个话题绑给 xxx」，它用 `config_set chatPolicy.<话题 room 全 id>.steward` 时 daemon 会自动改写过去。
+
+**同一个群被两个 bot 同时加入：先到先得**。账本里最早建立的那个 bot 成为这个群的主人；另一个 bot 收到该群的人话会丢弃（不落账本、不唤醒成员），并在该群发一次「本群已由 bot X 接待，这个 bot 在本群不会回应」（只对已准入的人发，不会被陌生人刷屏）。单聊不冲突——同一个人私聊两个 bot 是两个不同的 room。
+
+**故障隔离**：每个账号是独立的传输，一个起不来只记 `fatal`，不影响其他账号。审批卡的句柄和点击都带账号，改卡、回话走原来那个 bot。**例外**：企微断线重连用尽后是整个 daemon 退出（由 launchd / systemd 拉起），飞书和 Slack 随之重启。
+
+---
+
+## 6. 已知限制
+
+- **企微多 bot 没有实现**。`accounts` 只认 `feishu` / `slack`；企微只有一份 `bot` 配置。
+- **个人微信只有一份全局配置**。要多个微信号，对不同的号各发一次 `/wx bind`，上限 `weixin.maxAccounts`。
+- **没有会话的审批请求不按实例 `approvers` 走**：没有镜像到任何聊天的审批请求，卡发到**全局** `approval.approvers[0]`，没配就发 `defaultChat`——哪怕这个请求来自某个命名账号。此时账号自己的 `approvers` 只管「谁点了算数」，不管卡发去哪。有镜像会话的审批卡发到该会话所在的 room（我只从代码上推出这一点，没有逐账号实测）。
+- **换群主人要人工处理账本**：「先到先得」的归属固定在账本里，想把一个群从 bot A 换给 bot B，没有命令，要手工处理 room 账本。首句并发时的临时占位只在进程内，重启后以账本为准。
+- **成员能不能同时服务不同账号的 room 没有验证**：成员名字全局唯一，各账号的 room 是不同的 room；同一个成员被拉进两个账号的 room 是否可行，不要依赖。
+- **多账号路径目前只有假 client 的自动化测试**（`multi-account-*`、`transport-feishu-account`、`transport-slack-account` 等），**没有真机验证记录**；飞书话题群的新路径同样没真机测过。
+- **「飞书·sales」这类带账号名的显示文案**：界面里账号名怎么显示没有核实，以实际界面为准。
+- `corps init` 不会帮你加平台或账号，也不会检查你写的 `transports`；写错了看 `corps logs` 里的 `transport lifecycle`。
