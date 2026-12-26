@@ -398,7 +398,7 @@ export const applyOnboarding = (
 
 /** 引导没给名字时新领主的名字: 目录名 (basename) 经 pickName 避开已占的名字 / 领主名字空间; 不是合法领主名
  *  (空 / 过长 / 取到 `x-2` 这种形如分身的退避名 / 它的 `-1` 分身名已被占) 就退回自动中性名。
- *  已有的自动名 (FrankBrown0 之领主) 不改 —— 只管今后新建的。 */
+ *  已有的自动名 (FrankBrown0 之类) 不改 —— 只管今后新建的。 */
 export const autoClassName = (store: WizardStore, workspace: string): string => {
   const dirName = basename((workspace ?? "").replace(/[\\/]+$/, ""));
   if (!dirName) return store.nextName();

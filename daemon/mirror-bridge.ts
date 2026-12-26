@@ -7949,7 +7949,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         }
         if (backend.name === "codebuddy") {
           // 完成只有这个进程自己说得准: /clear 之后端点上的会话换成新的, 同目录同时多出
-          // 一份 <newSid>.jsonl (首条是人领主行被 /clear 顶掉的那几条兄弟记录)。注册表在这
+          // 一份 <newSid>.jsonl (首条是人类行被 /clear 顶掉的那几条兄弟记录)。注册表在这
           // 里一个字都不会变 —— 别拿它当判据。
           for (const end = Date.now() + 20_000; Date.now() < end; await sleep(250)) {
             if (!(await sameProcess())) return { ok: false, reason: "codebuddy CLI process changed during /clear" };
