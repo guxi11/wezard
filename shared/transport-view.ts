@@ -1,0 +1,30 @@
+// /status 里「各端点连没连上」的读数 (纯函数): registry.status() 的键是 instanceKey (默认实例 = 种类本身,
+// 命名账号 = `feishu#sales`), 这里拆成 kind / account, 并标出「没配」的端点 (企微没填凭据 / 微信没开) —— 没配的不算断线。
+import { parseInstanceKey } from "./account-ns.js";
+import type { TransportStatus } from "./transport.js";
+
+export interface EndpointView {
+  kind: string;
+  account: string;
+  /** false = 配置里没接这个端点 (企微没填 botId / secret, 微信 weixin.enabled=false); 此时 up 恒为 false, 不是故障。 */
+  configured: boolean;
+  up: boolean;
+}
+
+export interface EndpointSwitches { wecom: boolean; weixin: boolean }
+
+export const endpointViews = (
+  status: Readonly<Record<string, TransportStatus>>,
+  on: EndpointSwitches,
+): Record<string, EndpointView> =>
+  Object.fromEntries(
+    Object.entries(status).map(([key, st]) => {
+      const { kind, account } = parseInstanceKey(key);
+      const configured = kind === "wecom" ? on.wecom : kind === "weixin" ? on.weixin : true;
+      return [key, { kind, account, configured, up: configured && st.up }] as const;
+    }),
+  );
+
+/** 一行一个端点, 给 `corps status` / 启动日志用: `feishu#sales  up` / `wecom  未配置`。 */
+export const endpointLines = (views: Readonly<Record<string, EndpointView>>): string[] =>
+  Object.entries(views).map(([key, v]) => `${key}  ${!v.configured ? "未配置" : v.up ? "已连接" : "未连接"}`);

@@ -22,8 +22,9 @@ const LOG_LEVELS = ["trace", "debug", "info", "warn", "error"] as const;
 
 // ── Schema ──────────────────────────────────────────────────────────
 const Bot = z.object({
-  botId: z.string().min(1).describe("企微智能机器人 botId"),
-  secret: z.string().min(1).describe("企微智能机器人 secret"),
+  // 缺省空 = 没接企业微信 (只接飞书 / Slack / 微信): daemon 照常起, 企微长连接不建 (daemon/ws.ts dormant)。
+  botId: z.string().default("").describe("企微智能机器人 botId; 空 = 不接企业微信"),
+  secret: z.string().default("").describe("企微智能机器人 secret; 空 = 不接企业微信"),
   websocketUrl: z.string().url().default("wss://openws.work.weixin.qq.com").describe("企微长连接地址"),
 });
 
@@ -519,7 +520,7 @@ export type ChatPolicy = z.infer<typeof ChatPolicy>;
 // 就绕过了整个审批)、往哪写别的 settings (sync)、把什么暴露到哪 (监听地址 / 详情外送 /
 // 出站默认聊天) —— 这些要人点卡; 口令一律 hidden; 其余 wizard 直接改。
 export const ConfigSchema = z.object({
-  bot: knob(Bot.describe("企微机器人凭据"), { gate: "hidden" }),
+  bot: knob(Bot.default({}).describe("企微机器人凭据 (可省: 只接飞书 / Slack 时不写)"), { gate: "hidden" }),
   defaultChat: knob(z.string().default("").describe("出站默认聊天 (没有更具体去向时推往这里)"), { gate: "card", apply: "hot" }),
   chats: hot(Chats.default({}).describe("聊天名 (已冻结, 2026-11-16 起不再写入): 名字 → base principal, 仅作存量显示标签; 新聊天一律用 principal 标识, 聊天命名路径 (/name / name_chat / 自动补名) 已下线")),
   chatPolicy: hot(z.record(z.string(), ChatPolicy).default({ corps: { stewardBudget: 4 } }).describe("群聊级策略: base principal (`chat:wr…` / `user:…`) → 管家绑定与手闸预算 (room 模型后只剩这两项); config_set 写聊天名会换成它的 principal 落盘")),
@@ -596,7 +597,7 @@ const readJsoncIfExists = (p: string): unknown | undefined => {
   return parseJsonc(text);
 };
 
-const deepMerge = <T extends Record<string, unknown>>(a: T, b: Partial<T>): T => {
+export const deepMerge = <T extends Record<string, unknown>>(a: T, b: Partial<T>): T => {
   const out: Record<string, unknown> = { ...a };
   for (const [k, v] of Object.entries(b ?? {})) {
     const av = out[k];

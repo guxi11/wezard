@@ -59,7 +59,7 @@ export interface DaemonWs {
 }
 
 export interface WsStatus {
-  phase: "connecting" | "authenticating" | "authenticated" | "reconnecting" | "failed" | "kicked" | "stopped";
+  phase: "connecting" | "authenticating" | "authenticated" | "reconnecting" | "failed" | "kicked" | "stopped" | "unconfigured";
   authenticated: boolean;
   reconnectAttempts: number;
   lastError?: string;
@@ -68,9 +68,14 @@ export interface WsStatus {
 }
 
 /** 一条长连接只要凭据。 */
+/** 没填企微凭据 = 没接企业微信: 不建长连接, ready 立即成立 (别的传输照常起)。 */
+export const wecomConfigured = (bot: Pick<Config["bot"], "botId" | "secret">): boolean => !!bot.botId && !!bot.secret;
+
 export const startWs = (bot: Config["bot"], log: Logger): DaemonWs => {
-  log.info({ botId: bot.botId, ws: bot.websocketUrl }, "WS init");
-  let state: WsStatus = { phase: "connecting", authenticated: false, reconnectAttempts: 0 };
+  const dormant = !wecomConfigured(bot);
+  if (dormant) log.info("WS dormant: bot.botId / bot.secret not set — WeCom not connected");
+  else log.info({ botId: bot.botId, ws: bot.websocketUrl }, "WS init");
+  let state: WsStatus = { phase: dormant ? "unconfigured" : "connecting", authenticated: false, reconnectAttempts: 0 };
   let connectTimer: NodeJS.Timeout | undefined;
   let cancelRestart: (() => void) | undefined;
   const clearConnectDeadline = (): void => { clearTimeout(connectTimer); connectTimer = undefined; };
@@ -151,7 +156,7 @@ export const startWs = (bot: Config["bot"], log: Logger): DaemonWs => {
   // 原地重建把恢复时间压到秒级。顺序不可颠倒: started=true 时 connect() 是
   // no-op, 必须先 disconnect() (置 started=false + 杀旧 socket + 清重连定时器)。
   const reconnect = (reason: string): void => {
-    if (cancelRestart) return;
+    if (dormant || cancelRestart) return;
     clearConnectDeadline();
     state = { ...state, phase: "connecting", authenticated: false };
     log.warn({ reason }, "WS force reconnect");
@@ -186,6 +191,7 @@ export const startWs = (bot: Config["bot"], log: Logger): DaemonWs => {
     clearConnectDeadline();
     state = { ...state, phase: "stopped", authenticated: false };
     log.info("WS shutdown");
+    if (dormant) return;
     try {
       client.disconnect();
     } catch (e) {
@@ -193,8 +199,9 @@ export const startWs = (bot: Config["bot"], log: Logger): DaemonWs => {
     }
   };
 
-  // SDK 构造不自动连接，需显式调用。
-  client.connect();
+  // SDK 构造不自动连接，需显式调用。dormant = 没配企微凭据, 不连 (client 仍在, 出站调用照常失败被各处 catch)。
+  if (dormant) resolveReady();
+  else client.connect();
 
   return { client, ready, reconnect, shutdown, status: () => ({ ...state, authenticated: state.authenticated && client.isConnected }) };
 };

@@ -54,6 +54,8 @@ import { clearAutoWindow, initAutoWindowPersistence, setAutoWindow } from "./ses
 import { chatOutboundMiddleware, routeRegistryMedia, fileRouteOf, makeMessageHandler, mayCoverPlaceholder, planOutbound, registryRoomOf, topicOutboundSource } from "./outbound.js";
 import { chatOwnerIn } from "../shared/chat-owner.js";
 import { createTransportRegistry } from "./transports.js";
+import { endpointLines, endpointViews } from "../shared/transport-view.js";
+import { wecomConfigured } from "./ws.js";
 import { createWecomTransport, type TopicRoomFacts } from "./transport/wecom/index.js";
 import { createWeixinTransport } from "./transport/weixin/transport.js";
 import { createFeishuTransport } from "./transport/feishu/index.js";
@@ -656,7 +658,9 @@ const main = async (): Promise<void> => {
   bg.setLog(log);
   const loopLag = startLoopLagMonitor({ log, inflight: inflightRoutes, background: (ms) => ({ recent: bg.recent(ms).slice(0, 8), running: bg.running() }) });
   // /status 的 store 规模 / 进程资源 / 后台任务: room 块就绪后换成带账本的完整版 (见那里)。
-  const statusExtraRef = { get: (): Record<string, unknown> => ({ process: { rssMb: rssMb(), fd: fdCount() ?? null }, backgroundTasks: bg.recent(300_000).slice(0, 10) }) };
+  // 各端点 (企微 / 微信 / 飞书 / Slack, 含命名账号) 的连接状态: wsConnected 只反映企微, 多端点要看这个。
+  const endpointsNow = () => endpointViews(registry.status(), { wecom: wecomConfigured(cfg.bot), weixin: cfg.weixin.enabled });
+  const statusExtraRef = { get: (): Record<string, unknown> => ({ transports: endpointsNow(), process: { rssMb: rssMb(), fd: fdCount() ?? null }, backgroundTasks: bg.recent(300_000).slice(0, 10) }) };
   const http = startHttp({ cfg, ws, log, sourcePath, roomStatus: roomStatusRef, onView, loopLag, statusExtra: statusExtraRef });
   // 控制面 socket 绑不上 (活 daemon 在听 / 目录不是自己的 / 路径超长) = 起不来: 报原因后 exit 1,
   // systemd / launchd 重试, 对方退出后自然接手。视图 TCP 监听失败不走这里 (只告警)。
@@ -3182,6 +3186,7 @@ const main = async (): Promise<void> => {
       },
     }));
     statusExtraRef.get = () => ({
+      transports: endpointsNow(),
       process: { rssMb: rssMb(), fd: fdCount() ?? null, pid: process.pid },
       store: sizesNow(),
       panes: paneCensus.get() ?? null,
@@ -5773,6 +5778,9 @@ const main = async (): Promise<void> => {
   // 其余传输: 路由与 room 块都装好了才开收 (微信首轮 getupdates 会立刻带回 reload 期间人发的话, 游标随即前移 —— 早了就是永久丢)。
   // 不 await: 单个传输起不来只记成 lifecycle fatal, 不拖垮别的、也不挡 daemon ready。
   void registry.start(inboundSink, { except: ["wecom"] });
+  // 启动 10s 后记一行各端点的连接小结 (单个端点起不来已有 lifecycle fatal 行; 这里让「哪些端点在线」一眼可见, 同 `corps status` 的 transports)。
+  const endpointSummary = setTimeout(() => log.info({ transports: endpointLines(endpointsNow()) }, "transports summary"), 10_000);
+  endpointSummary.unref();
   try {
     await ws.ready;
     log.info("daemon ready");
