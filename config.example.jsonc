@@ -5,6 +5,8 @@
   "$schema": "./schema.json",
 
   // ── WeCom bot credentials ─────────────────────────────────────────
+  // 只接飞书 / Slack 时可整段省略 (botId / secret 缺省为空 = 不接企业微信, daemon 不建企微长连接)。
+  // `corps init` 先选端点 (企微 / 飞书 / 微信 / Slack), 写出的就是这份形状; 非交互: corps init --endpoint <kind> (secret 走 CORPS_* 环境变量)。
   "bot": {
     "botId": "",                 // 智能机器人 ID
     "secret": "",                // 智能机器人 secret

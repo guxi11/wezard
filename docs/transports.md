@@ -2,18 +2,18 @@
 
 corps 的主入口是企业微信智能机器人。飞书、Slack、个人微信是在它**之外追加**的入口：同一套成员、room、审批和 rolepage，只是人换一个地方说话。同一个平台（飞书 / Slack）还能挂多个 bot，每个 bot 一个**命名账号**。
 
-> **现状**：`corps init` 目前只配企微；飞书 / Slack / 命名账号现在要手写配置，下面就是写法。向导的能力变了，以 `corps init` 的提示为准。
+> **配置方式**：`corps init` 先让你选端点（企业微信 / 飞书 / 微信 / Slack，多选），飞书 / Slack 还能再加命名账号；脚本 / 容器里用非交互的 `corps init --endpoint …`（见 [README「接入平台与多账号」](../README.md#接入平台与多账号)）。下面是它写出的配置形状，也可以照着手写。
 
 先看总览，再按平台往下读：
 
 | 平台 | 怎么接 | 能接几个 | 配置节 |
 |---|---|---|---|
 | 企业微信 | `corps init`（填 `botId` + `secret`） | **1 个 bot**。多 bot 没有实现，只有设计稿 [multi-account-wecom-phase2.md](evolve/multi-account-wecom-phase2.md) | `bot` |
-| 飞书 | 手写 `transports.feishu`，或 `transports.accounts.<名>` | 多个（每个 bot 一个账号） | `transports` |
-| Slack | 手写 `transports.slack`，或 `transports.accounts.<名>` | 多个 | `transports` |
+| 飞书 | `corps init` 选「飞书」（或手写 `transports.feishu` / `transports.accounts.<名>`） | 多个（每个 bot 一个账号） | `transports` |
+| Slack | `corps init` 选「Slack」（或手写 `transports.slack` / `transports.accounts.<名>`） | 多个 | `transports` |
 | 个人微信（ClawBot） | `weixin.enabled: true` + 聊天里 `/wx bind` 扫码 | 一份配置；多个微信号靠多次 `/wx bind`，上限 `weixin.maxAccounts`（缺省 8，范围 1–64） | `weixin` |
 
-**企微 `bot` 是必配的**：`bot.botId` / `bot.secret` 在配置校验里是必填项，只配飞书或 Slack 不配企微，配置过不了校验，daemon 起不来。
+**企微 `bot` 可以省**：只接飞书 / Slack 时 `bot.botId` / `bot.secret` 不用写（缺省为空 = 不接企业微信，daemon 不建企微长连接，别的端点照常起；`corps status` 里 `wecom` 显示「未配置」）。
 
 ---
 
@@ -228,4 +228,4 @@ Slack 同形：`slack:chat:<C…>` / `slack:user:<U…>` / `slack:thread:<C…>/
 - **成员能不能同时服务不同账号的 room 没有验证**：成员名字全局唯一，各账号的 room 是不同的 room；同一个成员被拉进两个账号的 room 是否可行，不要依赖。
 - **多账号路径目前只有假 client 的自动化测试**（`multi-account-*`、`transport-feishu-account`、`transport-slack-account` 等），**没有真机验证记录**；飞书话题群的新路径同样没真机测过。
 - **「飞书·sales」这类带账号名的显示文案**：界面里账号名怎么显示没有核实，以实际界面为准。
-- `corps init` 不会帮你加平台或账号，也不会检查你写的 `transports`；写错了看 `corps logs` 里的 `transport lifecycle`。
+- `corps init` 会校验它写下的账号名 / 飞书 appId / 带前缀的名单，但不会检查你手写的 `transports`；写错了看 `corps logs` 里的 `transport lifecycle`，或 `corps status` 的各端点连接状态。

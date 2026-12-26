@@ -80,6 +80,7 @@ usage() {
   cat <<'EOF'
 corps <subcommand>
   init                 interactive onboarding (write config, install daemon, claim default chat, run demo)
+                       pick endpoints (WeCom / Feishu / WeChat / Slack); non-interactive: init --endpoint <kind> [--account <name>] … (secrets via CORPS_* env; init --help)
   status               daemon health + connection state
   reconnect            reconnect WeCom without restarting sessions or pending approvals
   start                load resident daemon (launchd/systemd)
@@ -289,6 +290,9 @@ case "$cmd" in
   skills)  exec_node dist/cli/skills.js "$@" ;;
   status)
     if out=$(http_get /status 2>/dev/null); then
+      # 各端点 (企微 / 微信 / 飞书 / Slack, 含命名账号) 的连接状态: 摘要写 stderr, stdout 仍是纯 JSON (可接 jq)。
+      # 老 daemon 的回包没有 transports → 这段什么都不打。
+      echo "$out" | jq -r '(.transports // {}) | to_entries[]? | "endpoint  \(.key)  \(if .value.configured == false then "未配置" elif .value.up then "已连接" else "未连接" end)"' >&2 2>/dev/null || true
       echo "$out" | jq . 2>/dev/null || echo "$out"
       exit 0
     fi
