@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="images/banner.svg" alt="corps — 在聊天里指挥一群 AI 编程 agent" width="880" />
+<img src="https://raw.githubusercontent.com/guxi11/wezard/corps/images/banner.svg" alt="corps — 在聊天里指挥一群 AI 编程 agent" width="880" />
 
 <p>
   <a href="https://www.npmjs.com/package/corps-cli"><img src="https://img.shields.io/npm/v/corps-cli?style=flat-square&color=07C160&label=npm" alt="npm version" /></a>
   <a href="https://www.npmjs.com/package/corps-cli"><img src="https://img.shields.io/npm/dm/corps-cli?style=flat-square&color=07C160&label=downloads" alt="npm downloads" /></a>
   <a href="https://github.com/guxi11/wezard/stargazers"><img src="https://img.shields.io/github/stars/guxi11/wezard?style=flat-square&color=E8825C" alt="GitHub stars" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/npm/l/corps-cli?style=flat-square&color=E8825C" alt="license" /></a>
+  <a href="https://github.com/guxi11/wezard/blob/corps/LICENSE"><img src="https://img.shields.io/npm/l/corps-cli?style=flat-square&color=E8825C" alt="license" /></a>
   <img src="https://img.shields.io/node/v/corps-cli?style=flat-square&color=339933" alt="node version" />
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-555?style=flat-square" alt="platform" />
 </p>
@@ -21,7 +21,7 @@
 - **看得清**：每个成员都有自己的 **rolepage**——它视角下的 IM，每一轮的工具调用与思考过程、谁和谁说过话、计划进度一目了然。
 - **不丢**：电脑重启、tmux 关了、daemon 崩了，下一条消息自动把会话拉起来，历史完整继承。
 
-![rolepage：PaulHill 与 QuinnIrwin 两个成员的私聊 room。上方靠右的气泡是 PaulHill 派给 QuinnIrwin 的活（带「派」「过程」标记），下方靠左是 QuinnIrwin 的交代，引用着原消息，要点以列表给出；底部有「scroll to bottom」按钮](images/rolepage-room.png)
+![rolepage：PaulHill 与 QuinnIrwin 两个成员的私聊 room。上方靠右的气泡是 PaulHill 派给 QuinnIrwin 的活（带「派」「过程」标记），下方靠左是 QuinnIrwin 的交代，引用着原消息，要点以列表给出；底部有「scroll to bottom」按钮](https://raw.githubusercontent.com/guxi11/wezard/corps/images/rolepage-room.png)
 
 <details>
 <summary><b>目录</b></summary>
@@ -76,7 +76,7 @@ corps init
 将本对话设置为默认会话 <init 打印的随机后缀>
 ```
 
-暗号 10 分钟内有效、只能用一次、群里发无效。每个接入层（企微 / 微信 / 飞书 / Slack / 命名账号）各有自己的一次性暗号：名单为空的实例首次启动会随机生成一条写进 `secrets.json`（启动日志提示一次），谁在该接入层的单聊里先发出它，谁就成为那个接入层的第一位授权者。**不会**因为「第一个来」就自动放行；已有名单的实例暗号默认不再生效。完整规则、配置键与安全审查见 [docs/claim.md](docs/claim.md)。
+暗号 10 分钟内有效、只能用一次、群里发无效。每个接入层（企微 / 微信 / 飞书 / Slack / 命名账号）各有自己的一次性暗号：名单为空的实例首次启动会随机生成一条写进 `secrets.json`（启动日志提示一次），谁在该接入层的单聊里先发出它，谁就成为那个接入层的第一位授权者。**不会**因为「第一个来」就自动放行；已有名单的实例暗号默认不再生效。完整规则、配置键与安全审查见 [docs/claim.md](https://github.com/guxi11/wezard/blob/corps/docs/claim.md)。
 
 **3. 开始使用**
 
@@ -87,7 +87,7 @@ corps init
 
 升级用 `corps update`（一条命令装新版本、重指 daemon、清理旧注册）。卸载见[常见问题](#常见问题)。
 
-> **从 wezard / agentteam 升级**：命令改名 `corps` / `corps-cli`（旧 `wezard*` / `agentteam*` 命令 **已移除**）；状态目录 `~/.agentteam`（更老的 `~/.wezard`）在首次运行 `corps` 命令 / 启动 daemon / 跑 `install.sh` 时自动迁成 `~/.corps` 并留软链，环境变量 `CORPS_*`（旧前缀仍读）；systemd / launchd 单元改名 `corps` / `corps-svr`，装新单元时旧的会被停用并清掉（手配的 `<unit>.d/` drop-in 不动，只提示）。升级前就在跑的 wizard 继续能用，`/new` 或下次 respawn 后换成新名。细节见 [CHANGELOG](CHANGELOG.md)。
+> **从 wezard / agentteam 升级**：命令改名 `corps` / `corps-cli`（旧 `wezard*` / `agentteam*` 命令 **已移除**）；状态目录 `~/.agentteam`（更老的 `~/.wezard`）在首次运行 `corps` 命令 / 启动 daemon / 跑 `install.sh` 时自动迁成 `~/.corps` 并留软链，环境变量 `CORPS_*`（旧前缀仍读）；systemd / launchd 单元改名 `corps` / `corps-svr`，装新单元时旧的会被停用并清掉（手配的 `<unit>.d/` drop-in 不动，只提示）。升级前就在跑的 wizard 继续能用，`/new` 或下次 respawn 后换成新名。细节见 [CHANGELOG](https://github.com/guxi11/wezard/blob/corps/CHANGELOG.md)。
 
 ---
 
@@ -151,7 +151,7 @@ flowchart LR
 - **特殊对待**：外部接待成员的非 corps 调用、Codex 的沙箱权限请求一律单次发卡，`skip_all` 也压不过；`.claude/**` 的改动会触发 CLI 自己的原生确认框（hook 管不到），corps 会在放行后替你按掉，不让 pane 静默卡死。
 - **随时切换**：IM 里 `/use cli` 把审批交还本地 CLI 弹框，`/use wecom` 交回；本机 `corps use [cli|wecom]` 同效。对 AI 说「只审危险操作」「跳过所有审批」会改 `approval.mode`（放权项，需你点确认卡）。
 
-完整判定链、规则语法、每个 `approval.*` 键见 [审批配置](审批配置.md)。
+完整判定链、规则语法、每个 `approval.*` 键见 [审批配置](https://github.com/guxi11/wezard/blob/corps/审批配置.md)。
 
 ---
 
@@ -242,19 +242,19 @@ flowchart LR
 
 点气泡头的 `.name`，打开那个成员的 rolepage（页首那张截图就是私聊 room 的样子）。每条回复旁的「过程」可以展开成这一轮的完整记录：
 
-![rolepage 展开的「过程」框：虚线框头写「11 次工具调用」，下面逐条列出 Bash、ToolSearch、Read 调用（带耗时与时刻）和一行返回摘要，工具调用之间夹着成员的一句进展说明；框外是下一条回复气泡](images/rolepage-turn.png)
+![rolepage 展开的「过程」框：虚线框头写「11 次工具调用」，下面逐条列出 Bash、ToolSearch、Read 调用（带耗时与时刻）和一行返回摘要，工具调用之间夹着成员的一句进展说明；框外是下一条回复气泡](https://raw.githubusercontent.com/guxi11/wezard/corps/images/rolepage-turn.png)
 
 - **两份数据，互不替代**：room 账本是「说了什么」（出处 / 完成 / 发言权写在行上），turn 记录是「怎么做的」（工具调用、CLI 原话、用量）。一轮的过程框挂在产出它的那条回复上；成员自己调的 `chat_*` 工具行也在其中。
 - **侧栏与消息窗**：它参与的每个群聊、与人和与其他成员的单聊；它发的靠右，收到的靠左；每一轮的工具调用收进可折叠的虚线框，进行中的一轮按秒走表；守护进程挂在消息尾巴上的 `<system-reminder>` 收成小标签，点开看原文。
 - **`⌘K` 搜索**：按 role 名字、会话名、消息正文搜，回车跳到那个会话的那一句；空查询是最近会话的快速切换器。
 - **关系图**：一棵树把家谱（谁是谁的克隆）和对话（谁和谁说过话、几次）画在一起，人也是节点。多边形边数 = 档位，金色皇冠 = 领主，绿色队长帽 = 队长（room 的 host 或 lead；一个节点只戴一顶，领主优先；领主兼 host 时仍只戴领主冠；room 胶囊上不画帽子，host 边画粗线），节点填白 = 缓存已冷。
 
-![rolepage 关系图：以 room 胶囊为中心，成员与用户节点用连线挂在各自的 room 上；节点是多边形（边数代表聪明程度），领主戴皇冠，队长（host / lead）戴绿色队长帽；绿色实心 = 工作中，虚线 = 休眠；底部是图例](images/rolepage-graph.png)
+![rolepage 关系图：以 room 胶囊为中心，成员与用户节点用连线挂在各自的 room 上；节点是多边形（边数代表聪明程度），领主戴皇冠，队长（host / lead）戴绿色队长帽；绿色实心 = 工作中，虚线 = 休眠；底部是图例](https://raw.githubusercontent.com/guxi11/wezard/corps/images/rolepage-graph.png)
 
 
 - **计划视图**：在「计划 / 日程」入口只读查看成员的 plans——状态、任务进度、依赖与暂停原因；暂停中的计划及其 owner 保持可见。修改计划由 owner 通过 plan 工具完成。
 
-![rolepage 的「日程与计划」页：一个 plan 的任务 DAG，箭头从前置任务指向依赖它的任务；每个节点卡片显示状态（已完成 / 进行中 / 待处理）、负责的成员、任务标题和模型 · ctx；顶部有「完成 2 / 7 · 进行中 2 · 待处理 3」进度行，下方是「定时任务」区](images/rolepage-plan.png)
+![rolepage 的「日程与计划」页：一个 plan 的任务 DAG，箭头从前置任务指向依赖它的任务；每个节点卡片显示状态（已完成 / 进行中 / 待处理）、负责的成员、任务标题和模型 · ctx；顶部有「完成 2 / 7 · 进行中 2 · 待处理 3」进度行，下方是「定时任务」区](https://raw.githubusercontent.com/guxi11/wezard/corps/images/rolepage-plan.png)
 - **成员栏与群公告**：每成员一行（状态 · 名字 · 👁 视角 / 皇冠 领主 / 队长帽 host·lead · 待交代数），顶部是群公告；成员进群 / 退出 / 被移除会显示成系统通知。
 - **忙闲与用量**：空闲 / 执行中 / 等人点（停在审批卡或提问卡上，紫色）/ 已关闭；页脚用量条给出模型与档位、估算费用（按 LiteLLM 价格表逐轮计）、轮次、工具调用、上下文，以及 cache read / input / cache write / output 的分布。
 - **未读**：已读全局只记一份，在任何一处读过，各处一起消掉。
@@ -262,7 +262,7 @@ flowchart LR
 
 窄屏（手机浏览器）下同一页面自动改成单栏，消息窗、成员栏与用量条照常可用：
 
-<img src="images/rolepage-mobile.png" alt="手机宽度下的 rolepage：顶栏是返回箭头、「PaulHill ↔ QuinnIrwin」与成员数红点；中间是一条靠右的派活气泡和靠左的 QuinnIrwin 回复（带引用与要点列表）；底部是用量条，显示模型 Opus 5.5 · high、费用 $0.70、上下文 101k" width="320" />
+<img src="https://raw.githubusercontent.com/guxi11/wezard/corps/images/rolepage-mobile.png" alt="手机宽度下的 rolepage：顶栏是返回箭头、「PaulHill ↔ QuinnIrwin」与成员数红点；中间是一条靠右的派活气泡和靠左的 QuinnIrwin 回复（带引用与要点列表）；底部是用量条，显示模型 Opus 5.5 · high、费用 $0.70、上下文 101k" width="320" />
 
 页面链接里的 `?id=` 是一条不可猜的记录 id，它就是凭据：任一有效票据可以看全部 role。要给别人看又不暴露本机，把详情与 rolepage 推到独立的 [svr](#运行与部署) 上。
 
@@ -286,7 +286,7 @@ bot 被拉进一个新群，会先由一个**引导会话**在群里问一件事
 
 频道里**每个帖子一个 room**（id `topic:<频道>/<帖子>`），从帖子的第一条事件起就是；频道本身没有 room，只绑一个 host 身份，每个帖子 room 坐它的一个分身。成员在帖子 room 里说话一律评论回根帖；想在频道开新帖，`chat_say` 到频道 id（`chat:<topic_id>`）。图片和内嵌文件也能收。群聊仍可用 `room_bind` 并进已有 room，帖子不能绑；关系图会把同一个频道的 room 框起来。
 
-**perceptron**：绑定 room 里没点名也没 @ 机器人的话，缺省落给 host，但已有成员入座的 room 会懒建一个只读的 **perceptron**（频道里是每个频道共享一个，坐进该频道所有帖子 room；`wrc.channel.monitor`，缺省开，档位 `light`）：它**不能写任何消息**，只读账本和名册，给出一份「该回应的成员名单」，名单里的人名下各开一条 duty。被点中的成员看到的只是人的原话。机制详见[技术说明](技术说明.md#perceptron谁该回应没点名的人话)。
+**perceptron**：绑定 room 里没点名也没 @ 机器人的话，缺省落给 host，但已有成员入座的 room 会懒建一个只读的 **perceptron**（频道里是每个频道共享一个，坐进该频道所有帖子 room；`wrc.channel.monitor`，缺省开，档位 `light`）：它**不能写任何消息**，只读账本和名册，给出一份「该回应的成员名单」，名单里的人名下各开一条 duty。被点中的成员看到的只是人的原话。机制详见[技术说明](https://github.com/guxi11/wezard/blob/corps/技术说明.md#perceptron谁该回应没点名的人话)。
 
 ---
 
@@ -314,7 +314,7 @@ bot 被拉进一个新群，会先由一个**引导会话**在群里问一件事
 
 认得的说法：`每天 8:00`、`每个工作日晚上9:30`、`每周三下午3点`、`每隔两小时`、`每 30 分钟`、`20 分钟后`、`明早 9 点`、`白天每小时`。每个成员排的任务列在它 rolepage 的「日程」里。
 
-**任务就是一个文件**：`~/.corps/tasks/<id>.task.mjs`，导出 `when`（何时）/ `gate`（放枪前的检查，可以跑命令，返回 `false` 这一轮就不放，既不花一个 pane 也不出气泡）/ `prompt` / `target`、`fresh` / `quiet`。成员直接编辑它，存盘即生效；gate 在带超时的子进程里跑，卡死不会拖住别的日程。原理见[技术说明](技术说明.md#定时任务)。
+**任务就是一个文件**：`~/.corps/tasks/<id>.task.mjs`，导出 `when`（何时）/ `gate`（放枪前的检查，可以跑命令，返回 `false` 这一轮就不放，既不花一个 pane 也不出气泡）/ `prompt` / `target`、`fresh` / `quiet`。成员直接编辑它，存盘即生效；gate 在带超时的子进程里跑，卡死不会拖住别的日程。原理见[技术说明](https://github.com/guxi11/wezard/blob/corps/技术说明.md#定时任务)。
 
 **跨群通知**：让成员把一段话贴进另一个群给人看，比如一个长活在 `build` 群跑完，把「🔴 回归挂了 3 例」送到 `ops` 群（`notify`）。
 
@@ -404,7 +404,7 @@ corps reload
 
 **接一个飞书 / Slack 应用**：
 
-1. 在平台侧建应用并拿到凭据——飞书（自建应用、长连接、机器人能力、事件与回调订阅、权限）和 Slack（Socket Mode、scopes、事件订阅）的清单见 **[docs/transports.md](docs/transports.md)**。
+1. 在平台侧建应用并拿到凭据——飞书（自建应用、长连接、机器人能力、事件与回调订阅、权限）和 Slack（Socket Mode、scopes、事件订阅）的清单见 **[docs/transports.md](https://github.com/guxi11/wezard/blob/corps/docs/transports.md)**。
 2. 不含密钥的部分写进 `~/.corps/config.jsonc`，凭据写进 `~/.corps/secrets.json`（两份按键深合并：对象递归合并、数组整体替换、空串被忽略，所以 `config.jsonc` 可以放进 dotfiles 仓库）：
 
 ```jsonc
@@ -430,7 +430,7 @@ corps reload
 ```
 
 3. `corps reload`。`transports` 不是热配置，`config_set` 也看不到、改不了它（整节对成员隐藏），只能手改文件再 reload；`corps logs` 里搜 `transport lifecycle`，`state=up` 是连上了，`state=fatal` 带原因。一个平台起不来不拖垮别的。飞书 `appId` 必须是 `cli_` + 16 位十六进制，否则启动时被拒。
-4. 放行人（两条路二选一）：**暗号认领**——daemon 首次启动会为名单里还没有人的端点实例各随机生成一条一次性暗号写进 `secrets.json` 的 `claim.phrases.<实例键>`（实例键：`feishu` / `slack` / `feishu#sales`），在该 bot 的**单聊**里发它即成为该端点的第一位授权者（`corps init` 会现生成并带你走完）；或**写名单**——在新平台里给机器人发 `/id`（免准入），它回当前聊天和你自己的 id，写进该端点的 `allowFrom`（默认实例 `transports.<kind>.allowFrom`，命名账号 `transports.accounts.<名>.allowFrom`，值带本账号前缀）。没放行的人说话会得到「未授权」和同样的 id。命名账号永不自动放行，详见 [docs/claim.md](docs/claim.md)。
+4. 放行人（两条路二选一）：**暗号认领**——daemon 首次启动会为名单里还没有人的端点实例各随机生成一条一次性暗号写进 `secrets.json` 的 `claim.phrases.<实例键>`（实例键：`feishu` / `slack` / `feishu#sales`），在该 bot 的**单聊**里发它即成为该端点的第一位授权者（`corps init` 会现生成并带你走完）；或**写名单**——在新平台里给机器人发 `/id`（免准入），它回当前聊天和你自己的 id，写进该端点的 `allowFrom`（默认实例 `transports.<kind>.allowFrom`，命名账号 `transports.accounts.<名>.allowFrom`，值带本账号前缀）。没放行的人说话会得到「未授权」和同样的 id。命名账号永不自动放行，详见 [docs/claim.md](https://github.com/guxi11/wezard/blob/corps/docs/claim.md)。
 
 **同一平台多个 bot（命名账号）**：
 
@@ -472,15 +472,15 @@ corps reload
 
 **已知限制**：
 
-- **命名企微 bot（`kind:"wecom"`）**：只支持私聊和普通群；**没有频道 / 话题帖**、没有微信、不装企微的补丁栈（见 [docs/transports.md](docs/transports.md)「企业微信的第二个及更多 bot」）。每个 bot 的 `botId` 必须全局唯一——同一个 bot 在两处连接会互相踢下线（重复的命名账号启动时被拒，日志里有 `wecom account rejected`）。**没有真机验证记录**（只有假 WSClient 的自动化测试）。
-- 命名企微的 `approvers` / `allowFrom` 要写带前缀的 id（`wecom@b2:<userid>`），全局名单里的裸 userid 放行 / 批准不了它；详见 [docs/transports.md](docs/transports.md)。
+- **命名企微 bot（`kind:"wecom"`）**：只支持私聊和普通群；**没有频道 / 话题帖**、没有微信、不装企微的补丁栈（见 [docs/transports.md](https://github.com/guxi11/wezard/blob/corps/docs/transports.md)「企业微信的第二个及更多 bot」）。每个 bot 的 `botId` 必须全局唯一——同一个 bot 在两处连接会互相踢下线（重复的命名账号启动时被拒，日志里有 `wecom account rejected`）。**没有真机验证记录**（只有假 WSClient 的自动化测试）。
+- 命名企微的 `approvers` / `allowFrom` 要写带前缀的 id（`wecom@b2:<userid>`），全局名单里的裸 userid 放行 / 批准不了它；详见 [docs/transports.md](https://github.com/guxi11/wezard/blob/corps/docs/transports.md)。
 - 定时任务的预告（`announce`）仍直连默认企微 client，发往命名企微 / 飞书目标会被拒绝（任务本身照常触发）——补丁栈的已知遗留。
 - 个人微信只有一份全局配置，要多个号靠多次 `/wx bind`。
 - 没有镜像会话的审批请求（卡无处可去）发往**全局** `approval.approvers[0]`，没配则 `defaultChat`，**不按实例的 `approvers` 走**；实例 `approvers` 只管谁点了算数。
 - 换群主人没有命令，要人工处理 room 账本。
 - 命名账号与飞书话题群这几条路径目前只有假 client 的自动化测试，**没有真机验证记录**。
 
-完整说明（飞书 / Slack 应用侧清单、字段表、前缀对照、排障、更多限制）见 [docs/transports.md](docs/transports.md)；带注释的配置模板见 [config.example.jsonc](config.example.jsonc)。
+完整说明（飞书 / Slack 应用侧清单、字段表、前缀对照、排障、更多限制）见 [docs/transports.md](https://github.com/guxi11/wezard/blob/corps/docs/transports.md)；带注释的配置模板见 [config.example.jsonc](https://github.com/guxi11/wezard/blob/corps/config.example.jsonc)。
 
 ---
 
@@ -497,7 +497,7 @@ corps ext wait <req> · inbox · ack <req…> · cancel <req>
 corps ext status · rotate <名字>              # 诊断 / 换口令 (需要 daemon 口令)
 ```
 
-`corps start` 之后外部 agent 就能连：首次连接（带 `--as <名字>`）CLI 自动登记——凭本机的 daemon 口令，不推卡、不需要人点。登记时 daemon 自建一个专属的**接待成员**（`ext-<名>`），外部请求只在它名下开 duty，再由它自己 `delegate`；每个调用方的请求落进它自己的一间 room，接待成员和这间 room 在 rolepage 上可见。接待成员被收紧：除 corps 自家工具外的每个调用都单次发审批卡；改配置、绑 room、排日程、停别的成员等一律拒绝；交还给外部的答案会抹掉口令、密钥形态的字符串；每个调用方有每分钟 / 每天 / 同时未结的额度（缺省 10 / 50 / 5）。配置在 `external.*`（缺省开；在 `principals` 里手写某个调用方 `enabled: false` 即停用它）。设计与安全模型见[技术说明](技术说明.md#外部-agent-接入corps-ext)。
+`corps start` 之后外部 agent 就能连：首次连接（带 `--as <名字>`）CLI 自动登记——凭本机的 daemon 口令，不推卡、不需要人点。登记时 daemon 自建一个专属的**接待成员**（`ext-<名>`），外部请求只在它名下开 duty，再由它自己 `delegate`；每个调用方的请求落进它自己的一间 room，接待成员和这间 room 在 rolepage 上可见。接待成员被收紧：除 corps 自家工具外的每个调用都单次发审批卡；改配置、绑 room、排日程、停别的成员等一律拒绝；交还给外部的答案会抹掉口令、密钥形态的字符串；每个调用方有每分钟 / 每天 / 同时未结的额度（缺省 10 / 50 / 5）。配置在 `external.*`（缺省开；在 `principals` 里手写某个调用方 `enabled: false` 即停用它）。设计与安全模型见[技术说明](https://github.com/guxi11/wezard/blob/corps/技术说明.md#外部-agent-接入corps-ext)。
 
 ---
 
@@ -533,9 +533,9 @@ corps ext status · rotate <名字>              # 诊断 / 换口令 (需要 da
 ## 运行与部署
 
 - **三个进程**：常驻 **daemon**（唯一持有企微 WebSocket；macOS launchd / Linux `systemd --user`）、**hook**（`pre-tool-use.sh`，每次工具调用阻塞式长轮询）、每个 pane 一个小的 **MCP relay**（只用 node 内建模块，几 MB）。hook 与 MCP 都是**按会话注入**的，全机的 CLI settings 里不留 corps 任何东西；`corps sync` 只负责清理老版本写下的注册（codex 目标例外）。
-- **控制面是 unix socket**（缺省 `<stateDir>/run/daemon.sock`，目录 0700、socket 0600）：别的用户连不上，daemon 重启的空隙里也没有可被抢占的端口。**浏览器视图口**（`daemon.host` / `daemon.port`，缺省 `127.0.0.1:17890`）只读、只挂 rolepage 与详情页；被占就从 `port` 起逐个 +1，实际端口写进 `<stateDir>/run/ports.json`，链接以它为准；`daemon.port: 0` 关掉视图口。详见[技术说明](技术说明.md#控制面unix-socket-与浏览器视图口)。
+- **控制面是 unix socket**（缺省 `<stateDir>/run/daemon.sock`，目录 0700、socket 0600）：别的用户连不上，daemon 重启的空隙里也没有可被抢占的端口。**浏览器视图口**（`daemon.host` / `daemon.port`，缺省 `127.0.0.1:17890`）只读、只挂 rolepage 与详情页；被占就从 `port` 起逐个 +1，实际端口写进 `<stateDir>/run/ports.json`，链接以它为准；`daemon.port: 0` 关掉视图口。详见[技术说明](https://github.com/guxi11/wezard/blob/corps/技术说明.md#控制面unix-socket-与浏览器视图口)。
 - **独立 svr（可选）**：`corps svr` 起一个只读的详情 / rolepage 服务，部署在大家都够得着的机器上，daemon 用 `daemon.detailRemoteBase` 把记录推过去。同一台机器上的多个 daemon 可以共用一个 svr，票据只看自己那个 daemon 的记录。
-- **小内存机的护栏**：空闲超过 `wrc.mirror.idleReapMin`（60 分钟）的 pane 自动收起（保留绑定，下一条消息 `--resume`）；活 pane 超过 `wrc.mirror.maxPanes`（20）从最久没动的收；Linux 上新建成员前看一眼可用内存（`wrc.memoryGuard`），不够就明说，不把整机推进抖动。**失控重生的熔断**（`wrc.spawnGuard`）：CLI 起不来 / 一起来就退时，同一个成员在 `windowMin`（10 分钟）内重生满 `maxRespawns`（4）次就暂停，群里提示一次，窗口滑出后自动恢复（`/new` 重新计数）；旧 pane 只剩 shell 壳时随重生收掉；tmux 全机 pane 到 `hardMaxPanes`（120）不再新建；都设 `0` 即不设防。详见[技术说明](技术说明.md#pane-护栏小内存机与失控的重生循环)。**备用池**（`wrc.sparePool`）提前冷启动好空白 CLI，新会话直接领用，省掉 2~3 秒的冷启动。
+- **小内存机的护栏**：空闲超过 `wrc.mirror.idleReapMin`（60 分钟）的 pane 自动收起（保留绑定，下一条消息 `--resume`）；活 pane 超过 `wrc.mirror.maxPanes`（20）从最久没动的收；Linux 上新建成员前看一眼可用内存（`wrc.memoryGuard`），不够就明说，不把整机推进抖动。**失控重生的熔断**（`wrc.spawnGuard`）：CLI 起不来 / 一起来就退时，同一个成员在 `windowMin`（10 分钟）内重生满 `maxRespawns`（4）次就暂停，群里提示一次，窗口滑出后自动恢复（`/new` 重新计数）；旧 pane 只剩 shell 壳时随重生收掉；tmux 全机 pane 到 `hardMaxPanes`（120）不再新建；都设 `0` 即不设防。详见[技术说明](https://github.com/guxi11/wezard/blob/corps/技术说明.md#pane-护栏小内存机与失控的重生循环)。**备用池**（`wrc.sparePool`）提前冷启动好空白 CLI，新会话直接领用，省掉 2~3 秒的冷启动。
 - **fd 与重启**：launchd plist 必须带 `SoftResourceLimits.NumberOfFiles`（模板已设 65536）；Linux 上 `loginctl enable-linger <用户>` 保证 ssh 断开后 daemon 不被停掉（`scripts/install.sh` 会检查）。
 
 ---
@@ -617,20 +617,20 @@ corps version
 连接认证成功不代表收件人有效。检查 `defaultChat` 或本轮镜像频道的用户 / 群 ID，并在对应机器人会话里发条消息确认可用；不要用放行配置绕过发送失败。
 
 **Q: 多机部署？**
-`config.jsonc` 可以纳入 dotfiles；`secrets.json` 每台机器独立填。第二台机器跑 `corps init` 会跳过覆盖提示，但仍要重新走暗号认领步骤拿本机 IM principal（见 [docs/claim.md](docs/claim.md)）。
+`config.jsonc` 可以纳入 dotfiles；`secrets.json` 每台机器独立填。第二台机器跑 `corps init` 会跳过覆盖提示，但仍要重新走暗号认领步骤拿本机 IM principal（见 [docs/claim.md](https://github.com/guxi11/wezard/blob/corps/docs/claim.md)）。
 
 ---
 
 ## 深入了解
 
-- [技术说明](技术说明.md) — 架构与控制面、消息双向同步、`.name` 路由、成员网络（身份 / 记忆 / 克隆 / 感知 / 分派 / 编排 / room 账本 / perceptron / overdue / 交接）、pane 护栏（空闲收起 / 内存闸 / respawn 熔断 / pane 总数闸）、定时任务、外部 agent 接入、多 daemon 共 svr、rolepage、缓存冷热判定
-- [审批配置](审批配置.md) — 审批粒度、危险名单、完整判定链、特殊调用、`approval.*` 速查
-- [docs/transports.md](docs/transports.md) — 接入飞书 / Slack / 多账号：应用侧配置清单、字段表、前缀与准入、已知限制
-- [config.example.jsonc](config.example.jsonc) — 带注释的配置样例
-- [docs/claim.md](docs/claim.md) — 首次授权暗号：每个接入层一条一次性暗号、配置键、名单非空时的行为、安全审查
-- [docs/room/contract.md](docs/room/contract.md) — room 账本契约；[docs/dev-guide.md](docs/dev-guide.md) — 开发者改动清单
-- [CLAUDE.md](CLAUDE.md) — 模块级职责与代码约定
-- [CHANGELOG.md](CHANGELOG.md) — 各版本变更
+- [技术说明](https://github.com/guxi11/wezard/blob/corps/技术说明.md) — 架构与控制面、消息双向同步、`.name` 路由、成员网络（身份 / 记忆 / 克隆 / 感知 / 分派 / 编排 / room 账本 / perceptron / overdue / 交接）、pane 护栏（空闲收起 / 内存闸 / respawn 熔断 / pane 总数闸）、定时任务、外部 agent 接入、多 daemon 共 svr、rolepage、缓存冷热判定
+- [审批配置](https://github.com/guxi11/wezard/blob/corps/审批配置.md) — 审批粒度、危险名单、完整判定链、特殊调用、`approval.*` 速查
+- [docs/transports.md](https://github.com/guxi11/wezard/blob/corps/docs/transports.md) — 接入飞书 / Slack / 多账号：应用侧配置清单、字段表、前缀与准入、已知限制
+- [config.example.jsonc](https://github.com/guxi11/wezard/blob/corps/config.example.jsonc) — 带注释的配置样例
+- [docs/claim.md](https://github.com/guxi11/wezard/blob/corps/docs/claim.md) — 首次授权暗号：每个接入层一条一次性暗号、配置键、名单非空时的行为、安全审查
+- [docs/room/contract.md](https://github.com/guxi11/wezard/blob/corps/docs/room/contract.md) — room 账本契约；[docs/dev-guide.md](https://github.com/guxi11/wezard/blob/corps/docs/dev-guide.md) — 开发者改动清单
+- [CLAUDE.md](https://github.com/guxi11/wezard/blob/corps/CLAUDE.md) — 模块级职责与代码约定
+- [CHANGELOG.md](https://github.com/guxi11/wezard/blob/corps/CHANGELOG.md) — 各版本变更
 
 ---
 
@@ -648,8 +648,8 @@ npm run dev:daemon     # tsx 直跑 daemon，热迭代不用装
 ./cli/corps.sh logs -f
 ```
 
-架构与模块职责见 [CLAUDE.md](CLAUDE.md)。运行时改动需跑 `npm run typecheck` 与适用的 `tests/*.test.ts`；测试脚本逐个用 `npx tsx` 执行，没有 `npm test` 入口。
+架构与模块职责见 [CLAUDE.md](https://github.com/guxi11/wezard/blob/corps/CLAUDE.md)。运行时改动需跑 `npm run typecheck` 与适用的 `tests/*.test.ts`；测试脚本逐个用 `npx tsx` 执行，没有 `npm test` 入口。
 
 ## License
 
-[MIT](LICENSE) © [guxi11](https://github.com/guxi11)
+[MIT](https://github.com/guxi11/wezard/blob/corps/LICENSE) © [guxi11](https://github.com/guxi11)
