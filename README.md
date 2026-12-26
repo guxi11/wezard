@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="images/banner.svg" alt="corps — 在企业微信里指挥一群 AI 编程 wizard" width="880" />
+<img src="images/banner.svg" alt="corps — 在企业微信里指挥一群 AI 编程 agent" width="880" />
 
 <p>
   <a href="https://www.npmjs.com/package/corps-cli"><img src="https://img.shields.io/npm/v/corps-cli?style=flat-square&color=07C160&label=npm" alt="npm version" /></a>
@@ -17,20 +17,20 @@
 
 - **遥控**：企微里说的话原样落进本机 CLI 的输入框，回到电脑前 `tmux attach` 接着干，对话一字不少。
 - **把关**：危险操作（强推 / `DROP` / 数据卷删除 / 敏感路径）推一张审批卡等你点；想要每次调用都问，一个配置项切到 `all`。
-- **协同**：一个群里住着多个有名字（`.name`）、有职责、有记忆的 **wizard**。没点名的话落到管家，由它派给对口的那个或新起一个；派出去的活不必守着等，对方干完自己会回来叫醒发话方。
-- **看得清**：每个 wizard 都有自己的 **rolepage**——它视角下的 IM，每一轮的工具调用与思考过程、谁和谁说过话、计划进度一目了然。
+- **协同**：一个群里住着多个有名字（`.name`）、有职责、有记忆的**成员**。没点名的话落到管家，由它派给对口的那个或新起一个；派出去的活不必守着等，对方干完自己会回来叫醒发话方。
+- **看得清**：每个成员都有自己的 **rolepage**——它视角下的 IM，每一轮的工具调用与思考过程、谁和谁说过话、计划进度一目了然。
 - **不丢**：电脑重启、tmux 关了、daemon 崩了，下一条消息自动把会话拉起来，历史完整继承。
 
-![rolepage：PaulHill 与 QuinnIrwin 两个 wizard 的私聊 room。上方靠右的气泡是 PaulHill 派给 QuinnIrwin 的活（带「派」「过程」标记），下方靠左是 QuinnIrwin 的交代，引用着原消息，要点以列表给出；底部有「scroll to bottom」按钮](images/rolepage-room.png)
+![rolepage：PaulHill 与 QuinnIrwin 两个成员的私聊 room。上方靠右的气泡是 PaulHill 派给 QuinnIrwin 的活（带「派」「过程」标记），下方靠左是 QuinnIrwin 的交代，引用着原消息，要点以列表给出；底部有「scroll to bottom」按钮](images/rolepage-room.png)
 
 <details>
 <summary><b>目录</b></summary>
 
 - [快速开始](#快速开始)
-- [核心概念：wizard · room · duty](#核心概念wizard--room--duty)
+- [核心概念：成员 · room · duty](#核心概念成员--room--duty)
 - [远程控制与双向镜像](#远程控制与双向镜像)
 - [远程审批](#远程审批)
-- [多 wizard 协同](#多-wizard-协同)
+- [多成员协同](#多成员协同)
 - [派完就放手](#派完就放手)
 - [rolepage](#rolepage)
 - [新群引导](#新群引导)
@@ -79,10 +79,10 @@ corps init
 
 **3. 开始使用**
 
-1. **发首条消息**：在企微里随便说句话（比如 `hi`），一个 wizard 就位并回话。
+1. **发首条消息**：在企微里随便说句话（比如 `hi`），一个成员就位并回话。
 2. **切到你的项目**：对 AI 说「切到 /path/to/proj」，它记下新目录并在该目录重开；`/pwd` 随时确认。
 3. **审批**：缺省只有危险操作会弹卡（见[远程审批](#远程审批)）；想每次调用都点一下，对 AI 说「每次调用都要我确认」。点卡片里的链接看完整 input / result / git diff。
-4. **查命令**：发 `/help` 拉出命令表——`/new` 开新会话、`/clear` 清上下文、`/sessions` 切换、`.name` 叫任意 wizard、`/usage` `/cost` 查额度。
+4. **查命令**：发 `/help` 拉出命令表——`/new` 开新会话、`/clear` 清上下文、`/sessions` 切换、`.name` 叫任意成员、`/usage` `/cost` 查额度。
 
 升级用 `corps update`（一条命令装新版本、重指 daemon、清理旧注册）。卸载见[常见问题](#常见问题)。
 
@@ -90,22 +90,22 @@ corps init
 
 ---
 
-## 核心概念：wizard · room · duty
+## 核心概念：成员 · room · duty
 
 三个词就能读懂 corps 的其余部分。
 
-**wizard** —— 一个绑定了聊天的常驻 Agent 会话：有自己的终端、工作区、职责和长期记忆，有一个**全局唯一**的名字，写作 `.name`——不管它住在哪个群，在任何群里都叫得到。第一次叫出来时它拿到一份「宪章」（我是谁、还有谁、能用哪些工具、怎么在群里说话），换会话、清上下文后自动重发。
+**成员** —— 一个绑定了聊天的常驻 Agent 会话：有自己的终端、工作区、职责和长期记忆，有一个**全局唯一**的名字，写作 `.name`——不管它住在哪个群，在任何群里都叫得到。第一次叫出来时它拿到一份「宪章」（我是谁、还有谁、能用哪些工具、怎么在群里说话），换会话、清上下文后自动重发。
 
-**room** —— corps 里唯一的沟通通道，一份只追加的账本。企微的群、单聊、频道与帖子是**绑定了传输的 room**，说进去的话会真的发到企微；两个 wizard 之间的对话是不进企微的 **dm**；三个以上临时凑的是 **adhoc**。人和 wizard 说的每一句都按同一个口子写进账本，完成、出处、发言权都是行上的显式字段。**一轮的终句不会自己进群**——wizard 想让谁看见，就得用工具（`chat_say` / `chat_reply` / `notify`）说进某个 room。
+**room** —— corps 里唯一的沟通通道，一份只追加的账本。企微的群、单聊、频道与帖子是**绑定了传输的 room**，说进去的话会真的发到企微；两个成员之间的对话是不进企微的 **dm**；三个以上临时凑的是 **adhoc**。人和成员说的每一句都按同一个口子写进账本，完成、出处、发言权都是行上的显式字段。**一轮的终句不会自己进群**——成员想让谁看见，就得用工具（`chat_say` / `chat_reply` / `notify`）说进某个 room。
 
-**duty** —— 「这件事你得交代」。`chat_ask` 给某个 wizard 开一条 duty，对方只能用 `chat_reply` 交代：`done` / `passed` / `canceled` 才关账，`need`（反问）/ `progress`（中间进展）不关。人也能被开 duty——wizard 反问你之后，你的下一句话关账并叫醒它。完成只认这个 status，不靠猜。
+**duty** —— 「这件事你得交代」。`chat_ask` 给某个成员开一条 duty，对方只能用 `chat_reply` 交代：`done` / `passed` / `canceled` 才关账，`need`（反问）/ `progress`（中间进展）不关。人也能被开 duty——成员反问你之后，你的下一句话关账并叫醒它。完成只认这个 status，不靠猜。
 
 ```mermaid
 flowchart LR
     human["群里的人"] -- "一句话" --> room[("room 账本")]
-    room -- "没点名 → host / perceptron" --> w1["wizard A"]
+    room -- "没点名 → host / perceptron" --> w1["成员 A"]
     w1 -- "chat_ask (开 duty)" --> room
-    room -- "唤醒" --> w2["wizard B"]
+    room -- "唤醒" --> w2["成员 B"]
     w2 -- "chat_reply done" --> room
     room -- "叫醒发话方" --> w1
     w1 -- "chat_say / chat_reply" --> room
@@ -122,13 +122,13 @@ flowchart LR
 企业微信                         daemon                           tmux 里的 Agent CLI
  你: 改成异步的  ──────────►  记进 room 账本  ──paste-buffer──►  输入框里出现这一句, 回车
                                                                   │ 干活: 读文件 / 改代码 / 跑命令
- 群里出现 wizard 的话  ◄──────  room 工具写账本、镜像进群  ◄───────┤ 调 chat_reply / chat_say
+ 群里出现成员的话  ◄──────  room 工具写账本、镜像进群  ◄───────┤ 调 chat_reply / chat_say
  审批卡 / 提问卡        ◄──────  PreToolUse hook 长轮询  ◄─────────┘ 要跑 Bash / Edit 了
 ```
 
-- **IM → CLI**：消息由守护进程 `tmux paste-buffer` 进 CLI 的输入框——这是唯一能让远程消息出现在你本机窗口里的通路。图片随消息一起贴进去；尾巴上那段 `<system-reminder>` 是守护进程顺手捎给 wizard 的群况（谁在、忙不忙），不占一轮对话。
-- **CLI → IM**：wizard 在群里说话只通过 room 工具；你一发消息，群里先挂一个「处理中」气泡，第一条回复把它覆盖。每一轮的工具调用与思考过程记进 [rolepage](#rolepage)，不刷群。审批卡、投票卡和 `[mirror]` 通知由守护进程直接推。
-- **随时接管**：`tmux ls` 找到会话、`tmux attach -t <会话名>` 回到那个 pane 接着干（会话名 = `wrc.tmuxPrefix` + `-<短 id>`）。所有 wizard 住在同一个 tmux session 的不同窗口里。
+- **IM → CLI**：消息由守护进程 `tmux paste-buffer` 进 CLI 的输入框——这是唯一能让远程消息出现在你本机窗口里的通路。图片随消息一起贴进去；尾巴上那段 `<system-reminder>` 是守护进程顺手捎给成员的群况（谁在、忙不忙），不占一轮对话。
+- **CLI → IM**：成员在群里说话只通过 room 工具；你一发消息，群里先挂一个「处理中」气泡，第一条回复把它覆盖。每一轮的工具调用与思考过程记进 [rolepage](#rolepage)，不刷群。审批卡、投票卡和 `[mirror]` 通知由守护进程直接推。
+- **随时接管**：`tmux ls` 找到会话、`tmux attach -t <会话名>` 回到那个 pane 接着干（会话名 = `wrc.tmuxPrefix` + `-<短 id>`）。所有成员住在同一个 tmux session 的不同窗口里。
 - **重启即续**：电脑重启 / tmux 关了 / daemon 崩了都不掉档：下一条消息自动 `--resume` 把会话拉起来，欠着的话与交代按游标接着投。
 
 ---
@@ -147,21 +147,21 @@ flowchart LR
 
 - **卡上的按钮**：`✅` 放行一次、`⏱10h自动过` 一段时间内自动放行、`✅总是` 把这次调用记成 `allowRules`、`❌` 拒绝。危险名单命中的卡只有 `❌` / `✅ 确认执行`，每次单独确认，不吃窗口和缓存。
 - **提问与计划**：Agent 提的选择题变成投票卡；做完计划推计划卡（`✅同意` / `✏️继续改`）。
-- **特殊对待**：外部接待 wizard 的非 corps 调用、Codex 的沙箱权限请求一律单次发卡，`skip_all` 也压不过；`.claude/**` 的改动会触发 CLI 自己的原生确认框（hook 管不到），corps 会在放行后替你按掉，不让 pane 静默卡死。
+- **特殊对待**：外部接待成员的非 corps 调用、Codex 的沙箱权限请求一律单次发卡，`skip_all` 也压不过；`.claude/**` 的改动会触发 CLI 自己的原生确认框（hook 管不到），corps 会在放行后替你按掉，不让 pane 静默卡死。
 - **随时切换**：IM 里 `/use cli` 把审批交还本地 CLI 弹框，`/use wecom` 交回；本机 `corps use [cli|wecom]` 同效。对 AI 说「只审危险操作」「跳过所有审批」会改 `approval.mode`（放权项，需你点确认卡）。
 
 完整判定链、规则语法、每个 `approval.*` 键见 [审批配置](审批配置.md)。
 
 ---
 
-## 多 wizard 协同
+## 多成员协同
 
 **你得到**：不是一个 Agent 在排队，而是一群各管一摊、能互相叫的 Agent。
 
 **创建与叫**
 
 ```
-.docs /new        让一个叫 docs 的 wizard 在这个群里就位
+.docs /new        让一个叫 docs 的成员在这个群里就位
 .api 看下这个报错   开头写一个还不存在的 .api = 就地叫出一个新的 api，并把这句话发给它
 /new              重开本聊天默认的那个 (不继承上下文)
 .docs 帮我把 README 的目录补一下
@@ -169,17 +169,17 @@ flowchart LR
 /pwd .docs        只看 docs 的工作区；/stop .api、/clear .docs 同理
 ```
 
-消息里任意位置带一个已有的 `.name`，就发给那个 wizard；不带 `.name` 的消息发给本聊天默认的那个。在哪个群叫它，回复就回到哪个群。每条 wizard 的回复都带 `👮 name：` 署名头（前面的 emoji 随它的档位变：🤴 ultra · 🧑‍✈️ hard · 👮 standard · 🤠 light · 👷 mini），引用它的气泡就等于跟它说话。句中的 `a.ts`、`.gitignore` 这类不会被当成名字；名字支持中英文、数字、`_`、`-`，最长 32 个字符，大小写不敏感。
+消息里任意位置带一个已有的 `.name`，就发给那个成员；不带 `.name` 的消息发给本聊天默认的那个。在哪个群叫它，回复就回到哪个群。每条成员的回复都带 `👮 name：` 署名头（前面的 emoji 随它的档位变：🤴 ultra · 🧑‍✈️ hard · 👮 standard · 🤠 light · 👷 mini），引用它的气泡就等于跟它说话。句中的 `a.ts`、`.gitignore` 这类不会被当成名字；名字支持中英文、数字、`_`、`-`，最长 32 个字符，大小写不敏感。
 
 **管家与分派**
 
-每个聊天的默认 wizard 是这个群的**管家**，档位由 `models.router` 指定（缺省 `standard`）。没点名的话落到它这儿：一两句能答完的（问进度、谁在干什么、闲聊）自己答；要读很多代码、改文件、跑很久的活，哪怕它做得了也**派出去**——它一忙，这个群里没点名的话就都排在它后面。
+每个聊天的默认成员是这个群的**管家**，档位由 `models.router` 指定（缺省 `standard`）。没点名的话落到它这儿：一两句能答完的（问进度、谁在干什么、闲聊）自己答；要读很多代码、改文件、跑很久的活，哪怕它做得了也**派出去**——它一忙，这个群里没点名的话就都排在它后面。
 
 派活是一步 `delegate`（产出是一条 `chat_ask`）：守护进程先列候选——谁的职责、最近的话、读过的文件和这件活有交集，在不在同一个工作区，忙不忙，上下文多重、缓存冷没冷——再给一个默认决定：证据够强、不忙、接着用那段上下文划算的头一个候选就交给它，否则从白板新起一个，档位按活定。管家照办，或显式推翻（点名、硬要新的、换档）。
 
 ```mermaid
 flowchart LR
-    msg["群里一条消息"] -- "点了 .name" --> direct["直达那个 wizard"]
+    msg["群里一条消息"] -- "点了 .name" --> direct["直达那个成员"]
     msg -- "没点名" --> butler(["管家"])
     butler -- "一两句的事" --> self["自己答"]
     butler -- "要组队的复杂活" --> lead["hard 档 lead"]
@@ -190,15 +190,15 @@ flowchart LR
 
 **手闸**：管家常常说着分派、实际埋头自己干。守护进程在审批链最前面拦它——改文件、开子代理一律拒；读、搜、跑命令每轮最多 4 次（`chatPolicy.<群>.stewardBudget`），超了就拒并叫它 `delegate`。放行窗口、`✅总是`、`skip_all` 都压不过这道闸。
 
-**档位**：由轻到重 `mini` / `light` / `standard` / `hard` / `ultra`，在 `models.backends.<backend>.tiers` 配置（Claude 缺省 haiku·low / sonnet·medium / sonnet·medium / opus·high / opus·max）。范围清楚的编码默认 `light`；要判断的设计、排障、审查用 `hard`。`ultra` 只给真正复杂、重要、策略性的事：ultra wizard 不亲自 push、不做简单 / 机械的活（执行、发版、小改、跑腿、常规 coding），只做策略判断与关键决策，其余下派；建 ultra 时同时拉一个 `standard` 进同一个 room 承担执行。也可以直接点模型与 effort。rolepage 里 wizard 节点的多边形边数就是它的档位。
+**档位**：由轻到重 `mini` / `light` / `standard` / `hard` / `ultra`，在 `models.backends.<backend>.tiers` 配置（Claude 缺省 haiku·low / sonnet·medium / sonnet·medium / opus·high / opus·max）。范围清楚的编码默认 `light`；要判断的设计、排障、审查用 `hard`。`ultra` 只给真正复杂、重要、策略性的事：ultra 成员不亲自 push、不做简单 / 机械的活（执行、发版、小改、跑腿、常规 coding），只做策略判断与关键决策，其余下派；建 ultra 时同时拉一个 `standard` 进同一个 room 承担执行。也可以直接点模型与 effort。rolepage 里成员节点的多边形边数就是它的档位。
 
 **复杂的活交给 lead，用 plan 记账**：要拆成多阶段、需要 coder 与 reviewer 配合的任务，管家交给一个 lead。lead 用 `plan_create` / `plan_get` / `plan_list` / `plan_update` 维护自己的 plan——一份带依赖的任务 DAG，状态是 `pending` / `in_progress` / `completed` / `canceled`，只有 owner 能写（`revision` 做并发保护）。**daemon 只保存、校验和提醒，从不自动派活或验收**：并行节点怎么安排、验收后怎么推进，都是 owner 自己想。派活时给 `chat_ask` / `delegate` 带 `planId` 只做关联记录；owner 手上还有这个 plan 的未交代 duty 时不会被打扰，闲着而计划没动才被提醒一次。
 
-**分身**：对 AI 说「分个身去把这三个目录都扫一遍」，分出三个**带着当前上下文**的分身并行干（`--fork-session`，原 wizard 不受影响，分身还能再分身）；也可以生一个白板子 wizard，顺便换工作区。创建的 wizard 始终归调用者管理；完成后默认保留，要结束只能本人或直属 parent，plan 没了结前不许退役。
+**分身**：对 AI 说「分个身去把这三个目录都扫一遍」，分出三个**带着当前上下文**的分身并行干（`--fork-session`，原成员不受影响，分身还能再分身）；也可以生一个白板子成员，顺便换工作区。创建的成员始终归调用者管理；完成后默认保留，要结束只能本人或直属 parent，plan 没了结前不许退役。
 
 **名字**
 
-| wizard | 名字 |
+| 成员 | 名字 |
 | --- | --- |
 | 新群的管家 | 新群引导落定（见[新群引导](#新群引导)），自动取一个中性英文名 |
 | `.docs /new` 叫出来的 / 分身 | 你给的那个名字；省略则由守护进程分配（`Alice`、`Bob`…，用尽后 `AliceAdams`…） |
@@ -211,13 +211,13 @@ flowchart LR
 | 你叫什么 / 你负责什么 | 报出自己的名字、职责和分身 |
 | 以后你就叫 sanitizer | 改名，历史和上下文不受影响 |
 | 记住：发版前必须更新 CHANGELOG | 写进它的长期记忆，`/clear` 之后仍在 |
-| 记到这个群 / 这个仓库的记忆里 | 提交到群或工作区的共享记忆，之后来的 wizard 开局就知道 |
-| 还有谁在跑 / 谁在弄那个项目 | 列出全部 wizard：名字、职责、忙闲、谁是谁的分身 |
+| 记到这个群 / 这个仓库的记忆里 | 提交到群或工作区的共享记忆，之后来的成员开局就知道 |
+| 还有谁在跑 / 谁在弄那个项目 | 列出全部成员：名字、职责、忙闲、谁是谁的分身 |
 | 让 .fix 看一眼这个报错 | 它给 `.fix` 开一条 duty 就放手去干别的，`.fix` 交代后会叫醒它，它再答你 |
 | 还有哪些事没了结 | 管家用 `pending_items` 列出派出去仍未交代的 duty |
 | 切到 /path/to/proj | 换工作区，重开会话 |
 
-**三层记忆**：自己的、本群共享的、本工作区共享的。「这个群习惯先出方案再动手」「这个仓库 reload 要先 build」写一次，之后每个新 wizard 开局就知道（文件在 `~/.corps/memory/`，你也可以直接改）。共享的两层是**提议**：守护进程每 30 分钟看一眼，有提议才起一个整理者去重、改写、合并（已经写在仓库 `CLAUDE.md` 里的不再收），所以不会被几十个 wizard 越写越长；合并后在场的 wizard 下一条消息会收到一行「记忆已更新」。
+**三层记忆**：自己的、本群共享的、本工作区共享的。「这个群习惯先出方案再动手」「这个仓库 reload 要先 build」写一次，之后每个新成员开局就知道（文件在 `~/.corps/memory/`，你也可以直接改）。共享的两层是**提议**：守护进程每 30 分钟看一眼，有提议才起一个整理者去重、改写、合并（已经写在仓库 `CLAUDE.md` 里的不再收），所以不会被几十个成员越写越长；合并后在场的成员下一条消息会收到一行「记忆已更新」。
 
 **上下文过了 200k 自己交接**：手上这摊告一段落，它就把工作压成一份简报、原地换一个全新会话接着干，名字和职责都不变。交接那几秒里进来的话都记在 room 账本里，新会话起来后按游标接着投，一句不丢。
 
@@ -227,33 +227,33 @@ flowchart LR
 
 **你得到**：派出去的活不用守着、不会悬着。
 
-- **开 duty、走人**：wizard 之间用 `chat_ask` 开 duty、`chat_reply` 交代；对方交代会叫醒发话方，`need` 是反问（补信息或另开一条），`done` / `passed` / `canceled` 才算关了。`after` 可以让一条 duty 等前置的 duty 都 `done` 之后才叫醒对方。
+- **开 duty、走人**：成员之间用 `chat_ask` 开 duty、`chat_reply` 交代；对方交代会叫醒发话方，`need` 是反问（补信息或另开一条），`done` / `passed` / `canceled` 才算关了。`after` 可以让一条 duty 等前置的 duty 都 `done` 之后才叫醒对方。
 - **对方正忙就等**：默认等它这一轮结束再投；急事 `interrupt` 先 Esc 打断（只有直属 parent、room 的 host 或人能用，且有回合预算）。投递靠游标记账：没投出去的话留在游标之后，重启 / 交接 / pane 重生之后接着投，不会丢。
-- **一轮结束还欠着**：被唤醒的 wizard 结束时仍没交代，会在轮内被提醒一次（支持 Stop hook 的后端在它要收尾那刻拦住），再不交代守护进程给提问者写一条系统行；pane 真死了（两次扫描确认），它名下的 duty 由守护进程写 `canceled`。
+- **一轮结束还欠着**：被唤醒的成员结束时仍没交代，会在轮内被提醒一次（支持 Stop hook 的后端在它要收尾那刻拦住），再不交代守护进程给提问者写一条系统行；pane 真死了（两次扫描确认），它名下的 duty 由守护进程写 `canceled`。
 - **久无动静有两级 overdue 提醒**：一条 duty 超过 60 分钟没有任何活动，daemon 唤醒处理人要它交代；120 分钟再往 room 记一行，room 没绑定企微时同步报到相关的群，让人看得见。它不会乱催：处理人**正忙**就这一轮跳过；一条 duty 派生出的子活还开着，催的是子活的处理人而不是你；每催一次只换回 `progress` 就按 60→120→240 分钟退避，连催两次仍只有 progress 就改记一行「球可能不在 .X 手里」，不再打扰。`rooms.overdue.*` 可调，设 0 关闭，从不自动 `canceled`。
-- **群里只留结论**：wizard 之间派活、来回走 dm / 跟进 room，不刷群。想让过程别刷群，就让 wizard 开个跟进 room（或直接 `chat_ask` 一个非成员，自动落到两人的 dm / adhoc）；过程想看去 [rolepage](#rolepage)。
+- **群里只留结论**：成员之间派活、来回走 dm / 跟进 room，不刷群。想让过程别刷群，就让成员开个跟进 room（或直接 `chat_ask` 一个非成员，自动落到两人的 dm / adhoc）；过程想看去 [rolepage](#rolepage)。
 
 ---
 
 ## rolepage
 
-**你得到**：一个 wizard 视角下的 IM——它说了什么、怎么做的、和谁说过话、计划到哪一步。
+**你得到**：一个成员视角下的 IM——它说了什么、怎么做的、和谁说过话、计划到哪一步。
 
-点气泡头的 `.name`，打开那个 wizard 的 rolepage（页首那张截图就是私聊 room 的样子）。每条回复旁的「过程」可以展开成这一轮的完整记录：
+点气泡头的 `.name`，打开那个成员的 rolepage（页首那张截图就是私聊 room 的样子）。每条回复旁的「过程」可以展开成这一轮的完整记录：
 
-![rolepage 展开的「过程」框：虚线框头写「11 次工具调用」，下面逐条列出 Bash、ToolSearch、Read 调用（带耗时与时刻）和一行返回摘要，工具调用之间夹着 wizard 的一句进展说明；框外是下一条回复气泡](images/rolepage-turn.png)
+![rolepage 展开的「过程」框：虚线框头写「11 次工具调用」，下面逐条列出 Bash、ToolSearch、Read 调用（带耗时与时刻）和一行返回摘要，工具调用之间夹着成员的一句进展说明；框外是下一条回复气泡](images/rolepage-turn.png)
 
-- **两份数据，互不替代**：room 账本是「说了什么」（出处 / 完成 / 发言权写在行上），turn 记录是「怎么做的」（工具调用、CLI 原话、用量）。一轮的过程框挂在产出它的那条回复上；wizard 自己调的 `chat_*` 工具行也在其中。
-- **侧栏与消息窗**：它参与的每个群聊、与人和与其他 wizard 的单聊；它发的靠右，收到的靠左；每一轮的工具调用收进可折叠的虚线框，进行中的一轮按秒走表；守护进程挂在消息尾巴上的 `<system-reminder>` 收成小标签，点开看原文。
+- **两份数据，互不替代**：room 账本是「说了什么」（出处 / 完成 / 发言权写在行上），turn 记录是「怎么做的」（工具调用、CLI 原话、用量）。一轮的过程框挂在产出它的那条回复上；成员自己调的 `chat_*` 工具行也在其中。
+- **侧栏与消息窗**：它参与的每个群聊、与人和与其他成员的单聊；它发的靠右，收到的靠左；每一轮的工具调用收进可折叠的虚线框，进行中的一轮按秒走表；守护进程挂在消息尾巴上的 `<system-reminder>` 收成小标签，点开看原文。
 - **`⌘K` 搜索**：按 role 名字、会话名、消息正文搜，回车跳到那个会话的那一句；空查询是最近会话的快速切换器。
 - **关系图**：一棵树把家谱（谁是谁的分身）和对话（谁和谁说过话、几次）画在一起，人也是节点。多边形边数 = 档位，皇冠 = lead，紫色礼帽 = host，节点填白 = 缓存已冷。
 
-![rolepage 关系图：以 room 胶囊为中心，wizard 与用户节点用连线挂在各自的 room 上；节点是多边形（边数代表聪明程度），部分带皇冠（lead）或紫色礼帽（host）；绿色实心 = 工作中，虚线 = 休眠；底部是图例](images/rolepage-graph.png)
+![rolepage 关系图：以 room 胶囊为中心，成员与用户节点用连线挂在各自的 room 上；节点是多边形（边数代表聪明程度），部分带皇冠（lead）或紫色礼帽（host）；绿色实心 = 工作中，虚线 = 休眠；底部是图例](images/rolepage-graph.png)
 
 
-- **计划视图**：在「计划 / 日程」入口只读查看 wizard 的 plans——状态、任务进度、依赖与暂停原因；暂停中的计划及其 owner 保持可见。修改计划由 owner 通过 plan 工具完成。
+- **计划视图**：在「计划 / 日程」入口只读查看成员的 plans——状态、任务进度、依赖与暂停原因；暂停中的计划及其 owner 保持可见。修改计划由 owner 通过 plan 工具完成。
 
-![rolepage 的「日程与计划」页：一个 plan 的任务 DAG，箭头从前置任务指向依赖它的任务；每个节点卡片显示状态（已完成 / 进行中 / 待处理）、负责的 wizard、任务标题和模型 · ctx；顶部有「完成 2 / 7 · 进行中 2 · 待处理 3」进度行，下方是「定时任务」区](images/rolepage-plan.png)
+![rolepage 的「日程与计划」页：一个 plan 的任务 DAG，箭头从前置任务指向依赖它的任务；每个节点卡片显示状态（已完成 / 进行中 / 待处理）、负责的成员、任务标题和模型 · ctx；顶部有「完成 2 / 7 · 进行中 2 · 待处理 3」进度行，下方是「定时任务」区](images/rolepage-plan.png)
 - **成员栏与群公告**：每成员一行（状态 · 名字 · 👁 视角 / ⭐ host / 👑 lead · 待交代数），顶部是群公告；成员进群 / 退出 / 被移除会显示成系统通知。
 - **忙闲与用量**：空闲 / 执行中 / 等人点（停在审批卡或提问卡上，紫色）/ 已关闭；页脚用量条给出模型与档位、估算费用（按 LiteLLM 价格表逐轮计）、轮次、工具调用、上下文，以及 cache read / input / cache write / output 的分布。
 - **未读**：已读全局只记一份，在任何一处读过，各处一起消掉。
@@ -273,27 +273,27 @@ flowchart LR
 
 bot 被拉进一个新群，会先由一个**引导会话**在群里问一件事：管家的工作区。给一个合法目录（以 `/` 或 `~` 开头）就完成绑定——daemon 在这个群里新建管家（目录上已有本 bot 的管家身份就直接绑它），自动取一个中性英文名，写入 `chatPolicy.<群>.steward`，引导会话当场收掉。你也可以一句话办完三件事：「给当前群聊命名为 demo，并绑定 workspace 为 ~/dev/myapp，然后给新的 host 命名 api」。引导会话没有工具面，只负责把 daemon 的指令说成人话；单聊不引导，默认接待者是全局管家。
 
-wizard 的名字由它自己起（对它说「以后你就叫 sanitizer」）；改别人用 `wizard_identity({to})`，直属 lead 或管家可改。要换这个群的管家，对管家说「把这个群的管家换成 .xxx」，它会改 `chatPolicy.<群>.steward`（热生效）。`/name`、`/chats` 命令已下线，群只用 chat id 标识。
+成员的名字由它自己起（对它说「以后你就叫 sanitizer」）；改别人用 `wizard_identity({to})`，直属 lead 或管家可改。要换这个群的管家，对管家说「把这个群的管家换成 .xxx」，它会改 `chatPolicy.<群>.steward`（热生效）。`/name`、`/chats` 命令已下线，群只用 chat id 标识。
 
-**群公告**：`/notice <文字>` 给本群立一条公告（≤500 字），群里所有 wizard 一直知道；`/notice` 看当前，`/notice clear` 清除。
+**群公告**：`/notice <文字>` 给本群立一条公告（≤500 字），群里所有成员一直知道；`/notice` 看当前，`/notice clear` 清除。
 
 ---
 
 ## 频道与帖子
 
-**你得到**：企微频道里 @ 机器人的帖子，也能让对口的 wizard 来答，并且评论回帖子下面。
+**你得到**：企微频道里 @ 机器人的帖子，也能让对口的成员来答，并且评论回帖子下面。
 
-频道里**每个帖子一个 room**（id `topic:<频道>/<帖子>`），从帖子的第一条事件起就是；频道本身没有 room，只绑一个 host 身份，每个帖子 room 坐它的一个实例。wizard 在帖子 room 里说话一律评论回根帖；想在频道开新帖，`chat_say` 到频道 id（`chat:<topic_id>`）。图片和内嵌文件也能收。群聊仍可用 `room_bind` 并进已有 room，帖子不能绑；关系图会把同一个频道的 room 框起来。
+频道里**每个帖子一个 room**（id `topic:<频道>/<帖子>`），从帖子的第一条事件起就是；频道本身没有 room，只绑一个 host 身份，每个帖子 room 坐它的一个实例。成员在帖子 room 里说话一律评论回根帖；想在频道开新帖，`chat_say` 到频道 id（`chat:<topic_id>`）。图片和内嵌文件也能收。群聊仍可用 `room_bind` 并进已有 room，帖子不能绑；关系图会把同一个频道的 room 框起来。
 
-**perceptron**：绑定 room 里没点名也没 @ 机器人的话，缺省落给 host，但有 wizard 成员的 room 会懒建一个只读的 **perceptron**（频道里是每个频道共享一个，坐进该频道所有帖子 room；`wrc.channel.monitor`，缺省开，档位 `light`）：它**不能写任何消息**，只读账本和名册，给出一份「该回应的成员名单」，名单里的人名下各开一条 duty。被点中的 wizard 看到的只是人的原话。机制详见[技术说明](技术说明.md#perceptron谁该回应没点名的人话)。
+**perceptron**：绑定 room 里没点名也没 @ 机器人的话，缺省落给 host，但已有成员入座的 room 会懒建一个只读的 **perceptron**（频道里是每个频道共享一个，坐进该频道所有帖子 room；`wrc.channel.monitor`，缺省开，档位 `light`）：它**不能写任何消息**，只读账本和名册，给出一份「该回应的成员名单」，名单里的人名下各开一条 duty。被点中的成员看到的只是人的原话。机制详见[技术说明](技术说明.md#perceptron谁该回应没点名的人话)。
 
 ---
 
 ## 我的分身 .me
 
-**你得到**：一个只属于你的 wizard，替你协调、派活，不打扰任何群。
+**你得到**：一个只属于你的成员，替你协调、派活，不打扰任何群。
 
-在任何聊天里以 `.me …` 开头说话，这段对话只进你和它的私有 room，不进本群记录（回复带「独立对话 · 不入本群记录」标注），回复发回你说话的地方。它不进已有的 room，但可以建 dm room、直接找别的 wizard 派活，审批卡发你私聊。
+在任何聊天里以 `.me …` 开头说话，这段对话只进你和它的私有 room，不进本群记录（回复带「独立对话 · 不入本群记录」标注），回复发回你说话的地方。它不进已有的 room，但可以建 dm room、直接找别的成员派活，审批卡发你私聊。
 
 ---
 
@@ -301,21 +301,21 @@ wizard 的名字由它自己起（对它说「以后你就叫 sanitizer」）；
 
 **你得到**：到点自己干，没事不吵你。
 
-到点把一句话说给 wizard 听，它就真的去干活，结果照常发回群里。任务常驻后台，CLI 重启、`/clear`、会话结束都不受影响。
+到点把一句话说给成员听，它就真的去干活，结果照常发回群里。任务常驻后台，CLI 重启、`/clear`、会话结束都不受影响。
 
 | 对它说 | 效果 |
 | --- | --- |
-| 每个工作日晚上 9:30 跑一遍回归 | 排一个定时任务，到点新起一个 wizard 去干，干完收掉 |
+| 每个工作日晚上 9:30 跑一遍回归 | 排一个定时任务，到点新起一个成员去干，干完收掉 |
 | 每天早上 8 点在 .daily 里继续整理日报 | 到点把这句话发给已有的 `.daily`；它正忙就等这一轮结束再说（最多 30 分钟，仍忙才另起一个） |
 | 每小时看一眼 CI，挂了再告诉我 | 「有事才说」：到点不预告、私下跑，没事只回一行 `QUIET`，群里什么也不出现 |
 | 我设了什么定时 | 列出任务、时间和下次触发时刻 |
 | 取消那个定时 | 删掉任务 |
 
-认得的说法：`每天 8:00`、`每个工作日晚上9:30`、`每周三下午3点`、`每隔两小时`、`每 30 分钟`、`20 分钟后`、`明早 9 点`、`白天每小时`。每个 wizard 排的任务列在它 rolepage 的「日程」里。
+认得的说法：`每天 8:00`、`每个工作日晚上9:30`、`每周三下午3点`、`每隔两小时`、`每 30 分钟`、`20 分钟后`、`明早 9 点`、`白天每小时`。每个成员排的任务列在它 rolepage 的「日程」里。
 
-**任务就是一个文件**：`~/.corps/tasks/<id>.task.mjs`，导出 `when`（何时）/ `gate`（放枪前的检查，可以跑命令，返回 `false` 这一轮就不放，既不花一个 pane 也不出气泡）/ `prompt` / `target`、`fresh` / `quiet`。wizard 直接编辑它，存盘即生效；gate 在带超时的子进程里跑，卡死不会拖住别的日程。原理见[技术说明](技术说明.md#定时任务)。
+**任务就是一个文件**：`~/.corps/tasks/<id>.task.mjs`，导出 `when`（何时）/ `gate`（放枪前的检查，可以跑命令，返回 `false` 这一轮就不放，既不花一个 pane 也不出气泡）/ `prompt` / `target`、`fresh` / `quiet`。成员直接编辑它，存盘即生效；gate 在带超时的子进程里跑，卡死不会拖住别的日程。原理见[技术说明](技术说明.md#定时任务)。
 
-**跨群通知**：让 wizard 把一段话贴进另一个群给人看，比如一个长活在 `build` 群跑完，把「🔴 回归挂了 3 例」送到 `ops` 群（`notify`）。
+**跨群通知**：让成员把一段话贴进另一个群给人看，比如一个长活在 `build` 群跑完，把「🔴 回归挂了 3 例」送到 `ops` 群（`notify`）。
 
 ---
 
@@ -332,7 +332,7 @@ wizard 的名字由它自己起（对它说「以后你就叫 sanitizer」）；
 
 - 改动经 zod 整份校验才落盘；热生效的项写完即生效，其余提示 `corps reload`。
 - **放权项**（`approval.*`、`wrc.allowFrom`、CLI 后端与启动参数、监听地址、`weixin.enabled`、`external` 等）一律推卡确认，`skip_all` 也压不过；`bot.*` 与 secrets 里的字段读写都不行。
-- 改动若影响到 wizard 的宪章（比如管家绑定、手闸次数），受影响的 wizard 会在下一条消息里收到「交接一下才按新规矩办」的提醒。
+- 改动若影响到成员的宪章（比如管家绑定、手闸次数），受影响的成员会在下一条消息里收到「交接一下才按新规矩办」的提醒。
 
 ---
 
@@ -353,7 +353,7 @@ wizard 的名字由它自己起（对它说「以后你就叫 sanitizer」）；
 
 **你得到**：不在企业微信里，也能用微信遥控。
 
-经腾讯的微信 ClawBot（iLink）把个人微信接进来：**每个扫码绑定的微信用户成为一个聊天**，与企业微信群同构——有自己的默认 wizard，`.name` 点名、叫出新 wizard 都照常。
+经腾讯的微信 ClawBot（iLink）把个人微信接进来：**每个扫码绑定的微信用户成为一个聊天**，与企业微信群同构——有自己的默认成员，`.name` 点名、叫出新成员都照常。
 
 1. 开启：`weixin.enabled` 是放权项，对 Agent 说「开微信通道」，点确认卡后 `corps reload`。
 2. 绑定：审批人在任意聊天发 `/wx bind [聊天名]`（或终端 `corps wx bind`，会先推一张确认卡），二维码回到发起的聊天，用**要绑定的那个微信**扫码并确认；微信上显示配对码时发 `/wx code <码>`。
@@ -370,7 +370,7 @@ wizard 的名字由它自己起（对它说「以后你就叫 sanitizer」）；
 
 ## 外部 agent 接入
 
-**你得到**：本机之外的 agent 也能向你的某个 wizard 提问、取回答案，但碰不到你的机器。
+**你得到**：本机之外的 agent 也能向你的某个成员提问、取回答案，但碰不到你的机器。
 
 外部 agent 只用本机 CLI `corps ext` 经 daemon 的 unix socket 说话：
 
@@ -381,7 +381,7 @@ corps ext wait <req> · inbox · ack <req…> · cancel <req>
 corps ext status · rotate <名字>              # 诊断 / 换口令 (需要 daemon 口令)
 ```
 
-`corps start` 之后外部 agent 就能连：首次连接（带 `--as <名字>`）CLI 自动登记——凭本机的 daemon 口令，不推卡、不需要人点。登记时 daemon 自建一个专属的**接待 wizard**（`ext-<名>`），外部请求只在它名下开 duty，再由它自己 `delegate`；每个调用方的请求落进它自己的一间 room，接待 wizard 和这间 room 在 rolepage 上可见。接待 wizard 被收紧：除 corps 自家工具外的每个调用都单次发审批卡；改配置、绑 room、排日程、停别的 wizard 等一律拒绝；交还给外部的答案会抹掉口令、密钥形态的字符串；每个调用方有每分钟 / 每天 / 同时未结的额度（缺省 10 / 50 / 5）。配置在 `external.*`（缺省开；在 `principals` 里手写某个调用方 `enabled: false` 即停用它）。设计与安全模型见[技术说明](技术说明.md#外部-agent-接入corps-ext)。
+`corps start` 之后外部 agent 就能连：首次连接（带 `--as <名字>`）CLI 自动登记——凭本机的 daemon 口令，不推卡、不需要人点。登记时 daemon 自建一个专属的**接待成员**（`ext-<名>`），外部请求只在它名下开 duty，再由它自己 `delegate`；每个调用方的请求落进它自己的一间 room，接待成员和这间 room 在 rolepage 上可见。接待成员被收紧：除 corps 自家工具外的每个调用都单次发审批卡；改配置、绑 room、排日程、停别的成员等一律拒绝；交还给外部的答案会抹掉口令、密钥形态的字符串；每个调用方有每分钟 / 每天 / 同时未结的额度（缺省 10 / 50 / 5）。配置在 `external.*`（缺省开；在 `principals` 里手写某个调用方 `enabled: false` 即停用它）。设计与安全模型见[技术说明](技术说明.md#外部-agent-接入corps-ext)。
 
 ---
 
@@ -419,7 +419,7 @@ corps ext status · rotate <名字>              # 诊断 / 换口令 (需要 da
 - **三个进程**：常驻 **daemon**（唯一持有企微 WebSocket；macOS launchd / Linux `systemd --user`）、**hook**（`pre-tool-use.sh`，每次工具调用阻塞式长轮询）、每个 pane 一个小的 **MCP relay**（只用 node 内建模块，几 MB）。hook 与 MCP 都是**按会话注入**的，全机的 CLI settings 里不留 corps 任何东西；`corps sync` 只负责清理老版本写下的注册（codex 目标例外）。
 - **控制面是 unix socket**（缺省 `<stateDir>/run/daemon.sock`，目录 0700、socket 0600）：别的用户连不上，daemon 重启的空隙里也没有可被抢占的端口。**浏览器视图口**（`daemon.host` / `daemon.port`，缺省 `127.0.0.1:17890`）只读、只挂 rolepage 与详情页；被占就从 `port` 起逐个 +1，实际端口写进 `<stateDir>/run/ports.json`，链接以它为准；`daemon.port: 0` 关掉视图口。详见[技术说明](技术说明.md#控制面unix-socket-与浏览器视图口)。
 - **独立 svr（可选）**：`corps svr` 起一个只读的详情 / rolepage 服务，部署在大家都够得着的机器上，daemon 用 `daemon.detailRemoteBase` 把记录推过去。同一台机器上的多个 daemon 可以共用一个 svr，票据只看自己那个 daemon 的记录。
-- **小内存机的护栏**：空闲超过 `wrc.mirror.idleReapMin`（60 分钟）的 pane 自动收起（保留绑定，下一条消息 `--resume`）；活 pane 超过 `wrc.mirror.maxPanes`（20）从最久没动的收；Linux 上新建 wizard 前看一眼可用内存（`wrc.memoryGuard`），不够就明说，不把整机推进抖动。**失控重生的熔断**（`wrc.spawnGuard`）：CLI 起不来 / 一起来就退时，同一个 wizard 在 `windowMin`（10 分钟）内重生满 `maxRespawns`（4）次就暂停，群里提示一次，窗口滑出后自动恢复（`/new` 重新计数）；旧 pane 只剩 shell 壳时随重生收掉；tmux 全机 pane 到 `hardMaxPanes`（120）不再新建；都设 `0` 即不设防。详见[技术说明](技术说明.md#pane-护栏小内存机与失控的重生循环)。**备用池**（`wrc.sparePool`）提前冷启动好空白 CLI，新会话直接领用，省掉 2~3 秒的冷启动。
+- **小内存机的护栏**：空闲超过 `wrc.mirror.idleReapMin`（60 分钟）的 pane 自动收起（保留绑定，下一条消息 `--resume`）；活 pane 超过 `wrc.mirror.maxPanes`（20）从最久没动的收；Linux 上新建成员前看一眼可用内存（`wrc.memoryGuard`），不够就明说，不把整机推进抖动。**失控重生的熔断**（`wrc.spawnGuard`）：CLI 起不来 / 一起来就退时，同一个成员在 `windowMin`（10 分钟）内重生满 `maxRespawns`（4）次就暂停，群里提示一次，窗口滑出后自动恢复（`/new` 重新计数）；旧 pane 只剩 shell 壳时随重生收掉；tmux 全机 pane 到 `hardMaxPanes`（120）不再新建；都设 `0` 即不设防。详见[技术说明](技术说明.md#pane-护栏小内存机与失控的重生循环)。**备用池**（`wrc.sparePool`）提前冷启动好空白 CLI，新会话直接领用，省掉 2~3 秒的冷启动。
 - **fd 与重启**：launchd plist 必须带 `SoftResourceLimits.NumberOfFiles`（模板已设 65536）；Linux 上 `loginctl enable-linger <用户>` 保证 ssh 断开后 daemon 不被停掉（`scripts/install.sh` 会检查）。
 
 ---
@@ -431,11 +431,11 @@ corps ext status · rotate <名字>              # 诊断 / 换口令 (需要 da
 ```
 /new · /clear · /stop · /n · /kill    会话控制（/kill 连 pane 一起收掉）
 /sessions [emoji|id]                  列出 / 切换 live 会话
-[.name] /new [model] [第一句]         重开 / 挑模型 / 叫出新 wizard
-/model                                只读看当前模型 / effort（换模型让 wizard 用 set_model）
+[.name] /new [model] [第一句]         重开 / 挑模型 / 叫出新成员
+/model                                只读看当前模型 / effort（换模型让成员用 set_model）
 /reveal                               把终端的 tmux 窗口切到本会话
-/peers · /wizards                     本聊天的 wizard：名字、职责、忙闲、家谱
-/notice [文字|clear]                  本群公告（≤500 字，群里 wizard 都知道）
+/peers · /wizards                     本聊天的成员：名字、职责、忙闲、家谱
+/notice [文字|clear]                  本群公告（≤500 字，群里成员都知道）
 /wx · /wx bind|code|unbind            微信 ClawBot：状态 / 扫码绑定 / 解绑（审批人）
 /id · /pwd · /usage · /cost           信息查询（免授权）
 /audit [名字]                         本会话 token / 成本明细（含 subagent）
@@ -507,7 +507,7 @@ corps version
 
 ## 深入了解
 
-- [技术说明](技术说明.md) — 架构与控制面、消息双向同步、`.name` 路由、wizard 网络（身份 / 记忆 / 分身 / 感知 / 分派 / 编排 / room 账本 / perceptron / overdue / 交接）、pane 护栏（空闲收起 / 内存闸 / respawn 熔断 / pane 总数闸）、定时任务、外部 agent 接入、多 daemon 共 svr、rolepage、缓存冷热判定
+- [技术说明](技术说明.md) — 架构与控制面、消息双向同步、`.name` 路由、成员网络（身份 / 记忆 / 分身 / 感知 / 分派 / 编排 / room 账本 / perceptron / overdue / 交接）、pane 护栏（空闲收起 / 内存闸 / respawn 熔断 / pane 总数闸）、定时任务、外部 agent 接入、多 daemon 共 svr、rolepage、缓存冷热判定
 - [审批配置](审批配置.md) — 审批粒度、危险名单、完整判定链、特殊调用、`approval.*` 速查
 - [config.example.jsonc](config.example.jsonc) — 带注释的配置样例
 - [docs/room/contract.md](docs/room/contract.md) — room 账本契约；[docs/dev-guide.md](docs/dev-guide.md) — 开发者改动清单

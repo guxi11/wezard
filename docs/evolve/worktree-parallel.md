@@ -1,6 +1,6 @@
-# 并行 wizard 的 git worktree 隔离 (调研 + 落点)
+# 并行成员的 git worktree 隔离 (调研 + 落点)
 
-起因: 多个 wizard 共用同一工作区与 git index, 出过「把别人暂存的 hunk 一起提交」的事故; 现靠临时 index (`GIT_INDEX_FILE`) 手艺规避, 每个 wizard 都要会、会错。admin 671 要求: 编排并行时引导 wizard 用 worktree 隔离, 最后合并。
+起因: 多个成员共用同一工作区与 git index, 出过「把别人暂存的 hunk 一起提交」的事故; 现靠临时 index (`GIT_INDEX_FILE`) 手艺规避, 每个成员都要会、会错。admin 671 要求: 编排并行时引导成员用 worktree 隔离, 最后合并。
 
 标记: **[查]** 来自下方来源 · **[测]** 本机实测 · **[推]** 推断。
 
@@ -40,11 +40,11 @@
 - 一个 worktree 里的执行者读写的是**主仓那份**工作区记忆 (key 经 `workspaceRootOf` 折回主仓, 见 §4 ①, admin 675 已拍板并实现), lead 的 task 不必再复述仓库规矩。
 
 ### 宪章变更影响评估 (config_set 式)
-宪章随首条消息注入, 运行中的 wizard 看不到新文字。受影响面:
-- **已在跑的 wizard** (含当前 lead / 管家): 不会知道 worktree 引导, 直到 `/clear`、压缩、`handoff` 或 pane 死后 `--resume` 重武装 (`armCharter`)。**没有强推机制** —— 本次改的是源码常量不是配置, `config_set` 的「通知受影响者 handoff」不会触发。
-- **新生 wizard / `/new` / 备用池认领**: 立即带新宪章。
-- 风险低: 新增只是一条引导, 不改任何工具行为、不改既有条目; 旧宪章的 wizard 行为与今天完全一致。想让当前几个编排者立刻生效, 可对它们 `chat_say` 一句 (见回包), 不必全体 handoff。
-- 宪章多一条 ≈ 330 字, 每个 wizard 每次冷启动多付这些 token; 已把机制挪进工具描述控制宪章增量。
+宪章随首条消息注入, 运行中的成员看不到新文字。受影响面:
+- **已在跑的成员** (含当前 lead / 管家): 不会知道 worktree 引导, 直到 `/clear`、压缩、`handoff` 或 pane 死后 `--resume` 重武装 (`armCharter`)。**没有强推机制** —— 本次改的是源码常量不是配置, `config_set` 的「通知受影响者 handoff」不会触发。
+- **新生成员 / `/new` / 备用池认领**: 立即带新宪章。
+- 风险低: 新增只是一条引导, 不改任何工具行为、不改既有条目; 旧宪章的成员行为与今天完全一致。想让当前几个编排者立刻生效, 可对它们 `chat_say` 一句 (见回包), 不必全体 handoff。
+- 宪章多一条 ≈ 330 字, 每个成员每次冷启动多付这些 token; 已把机制挪进工具描述控制宪章增量。
 
 ## 4. 待 admin 拍板 (需改 daemon 行为, 本次未实现)
 
@@ -61,6 +61,6 @@
   - 代价 / 风险: daemon 要碰用户仓库的 git 状态 (CLAUDE.md「引导而非强制」的反面); 基线、node_modules 策略、非 git 目录、已存在分支、`stop_wizard` 时是否自动删 (有未合并提交时不能删) 全是新决策; spawn 失败路径多一支; 要同步改 `mcp/tools.ts` + `/wizard/clone` handler + 文档 + 测试。
   - 建议: 先靠宪章引导跑一两周, 看 lead 手工建 worktree 的错误率 (命名不一致、忘清理、忘基线) 再决定; 若做, 只做「建」不做「自动删 / 自动合」, 合并清理仍归 lead。
 
-③ **`wizard_roster` / 看门狗对 worktree 的可见性** (小): `git worktree list` 里有 `wt/*` 但名下没有活 wizard 的 → overdue 式提醒 lead 清理 (防遗留)。同样先观察再说。
+③ **`wizard_roster` / 看门狗对 worktree 的可见性** (小): `git worktree list` 里有 `wt/*` 但名下没有活成员的 → overdue 式提醒 lead 清理 (防遗留)。同样先观察再说。
 
 ④ **不建议做**: daemon 自动合并 / 自动解冲突 / 自动派发 —— 违背「daemon 不代替 owner 推进」的既有原则 (plan 章节同理)。

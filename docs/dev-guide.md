@@ -63,7 +63,7 @@
 - `applyOp` 的 `switch (op.op)` **没有 `default`**: 读到不认识的 `op` 会被静默忽略, 所以旧 daemon 读新账本不会炸, 但也读不到新语义。新 op 要在这里加 `case`。
 - 会开 / 关 duty 的: 改 `dutiesOpenedBy` (开) 与 `judge` 的 ③ 段 `closes` (关)。duty 不落第二份, 全是 fold 派生。
 - **发言权**: `judge` ① 段, `system` / `trigger` 只允许 `isDaemon`; 新的 daemon 专用 kind 要加进那条 403。status 写入权在 ③。
-- **唤醒**: `wakeTargets(s, row, ctx)` 的 `switch (row.kind)`, 未列的 kind 走 `default` = 唤醒 `to` 里点名的 wizard (+ 绑定 room 里无人点名的人话 → host)。新 kind 若不该唤醒谁, 要显式加 `case`。预算 (`WAKE_BUDGET`) 在 judge ⑧ 统一扣。
+- **唤醒**: `wakeTargets(s, row, ctx)` 的 `switch (row.kind)`, 未列的 kind 走 `default` = 唤醒 `to` 里点名的成员 (+ 绑定 room 里无人点名的人话 → host)。新 kind 若不该唤醒谁, 要显式加 `case`。预算 (`WAKE_BUDGET`) 在 judge ⑧ 统一扣。
 - **镜像进企微**: `mirrors(row)` 的规则是「绑定 room ∧ `msg` ∧ origin 非 inbound/migrate ∧ kind 非 trigger」, **新 `MsgKind` 默认会被镜像出去**。不该进群的得改这条规则 (并更新契约 §3a); 靠字段区分可见性不行 — 契约明说「没有别的例外」。
 - 要占 seq 的是 `msg`; `open/name/notice/join/leave/seen/move/watch` 不占。
 
@@ -179,7 +179,7 @@ reminder = 挂在一句话尾巴上的 `<system-reminder corps="<kind>" …>…<
 
 - **改 daemon 后**: `npm run build && ./cli/corps.sh reload && systemctl --user restart corps-svr.service` (macOS 用 `launchctl kickstart -k "gui/$(id -u)/com.corps.svr"`)。`reload` 只重启 daemon, 不动 svr; 只改了 rolepage / svr 数据面时 svr 也要重启才生效。先 `npm run typecheck`, 它不含 tests。
 - **测试**是单个脚本, 没有 `npm test`: `npx tsx tests/<f>.test.ts` (`.mjs` 用 `node`)。改哪块跑哪块, 并看 [docs/room/test-baseline.md](room/test-baseline.md) 里的基线。
-- **改 charter**: 改 `renderCharter` 的代码本身**不会**通知在跑的 wizard — 它们只在 `/new`、`/clear`、压缩、死 pane 重生、spare 池认领时重新读到。但经 `config_set` 改配置、而 charter 里读了该配置时, daemon 会渲染前后两份 charter 并让受影响的 wizard (和调用者) `handoff`。因此动 charter 相关配置要**攒成一批**再改, 别逐项 `config_set` 把全员折腾几遍; 档位行被当作出生快照, 改档位不触发。
+- **改 charter**: 改 `renderCharter` 的代码本身**不会**通知在跑的成员 — 它们只在 `/new`、`/clear`、压缩、死 pane 重生、spare 池认领时重新读到。但经 `config_set` 改配置、而 charter 里读了该配置时, daemon 会渲染前后两份 charter 并让受影响的成员 (和调用者) `handoff`。因此动 charter 相关配置要**攒成一批**再改, 别逐项 `config_set` 把全员折腾几遍; 档位行被当作出生快照, 改档位不触发。
 - **前端改动** (`web/chat.js` / `web/chat.css` / rolepage 渲染): 改完 build + reload (它截的是正在跑的 daemon) 后 `node scripts/shot.mjs --role <名字>` 截图, 用 `Read` 亲眼看; 窄屏加 `--mobile`; 首次先 `sh scripts/shot-setup.sh`。本机内存小, 截图脚本有单实例锁, 别多个分身同时截。
-- **共用工作区提交**: 多个 wizard 共用一个 git index, 提交前用临时 index 只放自己的文件 (`I=$(mktemp); GIT_INDEX_FILE=$I git read-tree HEAD; GIT_INDEX_FILE=$I git add <paths>; GIT_INDEX_FILE=$I git diff --cached --stat; GIT_INDEX_FILE=$I git commit …; git reset -q -- <paths>`)。别用 `git stash`。
+- **共用工作区提交**: 多个成员共用一个 git index, 提交前用临时 index 只放自己的文件 (`I=$(mktemp); GIT_INDEX_FILE=$I git read-tree HEAD; GIT_INDEX_FILE=$I git add <paths>; GIT_INDEX_FILE=$I git diff --cached --stat; GIT_INDEX_FILE=$I git commit …; git reset -q -- <paths>`)。别用 `git stash`。
 - **版本号变更必须同步 [CHANGELOG.md](../CHANGELOG.md)** (见 CLAUDE.md「Release / changelog」)。
