@@ -239,7 +239,8 @@ for (const [label, panel] of [["桌面", { w: 575, h: 690 }], ["手机", { w: 39
   }
   assert.equal(roomOverlap, 0, `${label}: 框把 room 节点挤到互相重叠`);
   rects.forEach(({ f, b }) => assert.ok(b.x1 - b.x0 <= panel.w - 12, `${label}: 框「${f.name}」比画布还宽`));
-  assert.ok(L.frameTitle(by[c1.id]).tail.includes("🎩 HostDe"), `${label}: 标题 = 频道名 + 🎩 host`);
+  const tail = L.frameTitle(by[c1.id]).tail;
+  assert.ok(tail.includes("领主 HostDe") && !tail.includes("🎩"), `${label}: 标题 = 频道名 + 领主冠 + 领主名`);
   console.log(`graph-layout ${label} 频道框: ${g.frames.length} 个框 · ${rs.length} 个 room · 框内 ${by[c1.id].nodes.length} 个`);
 }
 

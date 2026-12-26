@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-26
+
+### Changed
+- **rolepage 关系图换帽子: 领主戴领主冠, 队长 (room host / lead) 戴队长帽 (人 a519e283.256 / .264)** — 取代原来的紫色礼帽 (host) 与金色皇冠 (lead)。一个节点只戴一顶, 领主优先 (领主兼 host / lead 也只戴领主冠, 兼有的身份写进 tooltip); room 胶囊上不画帽子。领主兼某 room 的 host 时, room → 领主的 host 边画粗边 (`.rv-edge.host`)。频道框标题与频道图例的 🎩 host 改为领主冠 +「领主 名字」(未绑显示「未绑领主」)。图例 (领主 / 队长 / host 边)、成员栏角标、名片同步用同一套帽子素材 (内联 path, 颜色走 CSS class)。
+  - `WorldNode` 新增 `steward` 字段 (取自 `WorldFactWizard.steward`); 不带该字段的老快照按非领主画。
+- **README banner 重做 (人 a519e283.274)** — `images/banner.svg` 改成「接入端 → 领主 / 成员 / room」的关系图画法, 领主戴金冠、队长戴制帽, 与 rolepage 新帽子一致; README 顶部 alt 同步; `images/banner.svg` 加进 npm 包 `files`, npm 页面的 banner 随包走。
+
 ## [0.3.1] - 2026-12-26
 
 ### Changed
@@ -149,7 +156,8 @@
 - **`wezard update` / `uninstall` 跟上 npm 包名 `corps-cli`, 并迁走旧全局包** — `cli/wezard.sh update` 的 `npm view` / `npm root -g` 下的目录 / `npm i -g` / 各条提示全部改为 `corps-cli` (命令名 `agentteam` / `wezard*`、状态目录、插件与 marketplace 名 `wezard@wezard-local` 不变); `uninstall` 末尾提示、重装提示、帮助行同步。机器上全局装的还是旧包 `wezard` (或占位包 `agentcorps` / `squadchat`) 时, 它们与 corps-cli 提供同名 bin, 直接 `npm i -g corps-cli` 会 `EEXIST`: 现在「已是最新」只按 corps-cli 的全局目录判, 有旧包 (哪怕 corps-cli 已最新) 一律算需要更新, 并**先 `npm uninstall -g` 旧包 (有 corps-cli 则一并卸, 让重装重建 bin 链), 再 `npm i -g corps-cli@<ver>`**, 不用 `--force` —— 实测先 `--force` 装新包、再卸旧包会把新包的 `agentteam` / `wezard` bin 链一并删掉。update 本身可能就跑在旧包目录里的脚本上: bash 已把整段 `case` 解析进内存、被 unlink 的文件靠已打开的 fd 照读, 之后只 `exec` 新副本的 `__update-finish`; 装新包失败则尽力把原先那个包装回去并退出非 0。`__update-finish` 认得 daemon 的 unit / plist 仍指向 `…/node_modules/{wezard,agentcorps,squadchat}`, 打印专门提示并 repoint 到新目录 (这类路径不再可能被误判成 dev 检出); 若 Claude 的 `wezard-local` marketplace (目录源, 绝对路径) 仍指向旧包目录, 打印重新注册的命令 (只提示不自动改)。`scripts/postinstall.sh` / `install.sh` / `uninstall.sh` 不含包名或全局目录名依赖, 未改。
   - 测试: `tests/update-pkg-migrate.test.ts` (新: 假 `npm` 放进 PATH 驱动真的 `wezard.sh update`, 断言 npm 调用及顺序 —— 只装旧 `wezard` / 已是最新 corps-cli / 旧版 corps-cli, 另含脚本跑在被卸的旧包目录里、装新包失败回装、corps-cli 旁残留旧包、`__update-finish` 认旧目录)。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/guxi11/wezard/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/guxi11/wezard/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/guxi11/wezard/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/guxi11/wezard/compare/v0.2.1...v0.2.2
