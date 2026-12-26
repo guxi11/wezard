@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+### Added
+- **同时接多个企业微信智能机器人: 命名企微账号 `transports.accounts.<名> = {kind:"wecom", botId, secret}`** — 复用飞书 / Slack 的命名账号抽象: id 前缀 `wecom@<名>:` (`wecom@b2:chat:…` / `wecom@b2:user:…`, 人 `wecom@b2:<userid>`), 注册键 `wecom#<名>`, 凭据可放 `secrets.json`。每个命名 bot 一条独立长连接 (`daemon/wecom-accounts.ts`); 收发文本 / markdown、审批卡与 5s 改卡 (点击句柄带 account, 只回原 bot)、占位气泡 (句柄带 account 落 `bubble-frames.json`, reload 后回原 bot)、媒体上传 / 下载都走自己的连接; 补丁栈 (footer / 空消息 gate / 分页 / 记账) 经 registry 出站中间件对命名实例同样生效。
+  - **准入 / 审批按实例**: 准入 = 全局 ∪ 实例 `allowFrom`, 点卡名单 = 实例 `approvers` (没有才用全局, 全局裸 id 对不上命名实例, 要写带前缀的 id); 每实例一条暗号 `claim.phrases.wecom#<名>`, 认领人进该实例 `allowFrom` / `defaultChat` (全局 `defaultChat` 为空时同时写成首个认领人的私聊, 与飞书一致); 别的实例的暗号无效, 命名账号永不自动认领。botId 与默认 bot 或其它命名 bot 重复 (trim 后比较) 的账号整条拒绝。
+  - **同群两 bot 先到先得**: 同一企微群里默认 bot 与命名 bot 共存时, 先接待的 bot 当主人, 后来者不落账、不唤醒、只给已准入的人提示一次; 主人实例被删 / 被摘 (stopped / failed / kicked) 时让出主人位, 当前 bot 照常接待并重新落主。同一个人私聊两个 bot = 两个 room。
+  - **故障隔离**: 命名实例认证失败 / 重连耗尽 / 被踢只摘该实例 (不 `process.exit`、不 unhandled rejection), 被摘实例不再随切网重连、出站立即失败 (不等满 30s); 默认 bot 的 fatal 行为不变。
+  - `corps init` 可「再加一个企业微信账号」(非交互 `--endpoint wecom --account <名>`); `/status.transports` 按实例报。
+  - 默认企微 bot (`bot.botId/secret`) 的 room id / 人 id / 注册键 / 行为逐字不变, 无需迁移。文档: README「接入平台与多账号」、`docs/transports.md`「企业微信的第二个及更多 bot」、`docs/claim.md`、`config.example.jsonc`。测试 `tests/wecom-multi*.test.ts` (fake WSClient)。
+
+### Fixed
+- **带命名空间但没有实例认领的 room 不再退回默认企微 bot 发出** — `/message`、`/card`、`deliverToChat` 遇到 `wecom@old:…` / `feishu@gone:…` / 未配置的 `feishu:` `slack:` 等 room 直接 404「账号 X 未配置或未连接」; 原先会剥掉第一段前缀、发给默认 bot 里同名的人。`registry.of()` 对这类 room 也返回 undefined, 不兜底。
+- **命名账号的「上一条回复」键读写不一致** — 命名飞书写 `oc_x`、读 `chat:oc_x`, 入站引用去重读不到; 现在带命名空间的 room 整串当键 (默认飞书 / Slack 同), 默认企微仍是裸 id, 两个 bot 的同名 userid 不再互相覆盖。
+
+### Known limitations
+- 命名企微回话非流式; 不支持频道 / topic 帖; 定时任务的预告 (announce) 直连默认 client, 目标是命名企微 / 飞书时预告被拒 (任务本身照常触发); 改 `transports` 要 `corps reload` (`config_set` 动不了)。
+- **真机待验** (单测全是 fake WSClient, 第二个企微 bot 待人提供): 第二 bot 认证 / 重连 / 被踢; 真 SDK 帧形状与群里 @ 判定; 同一群在两个 bot 下 chatid 是否一致 (先到先得依赖它); 占位流收口; 5s 改卡; 媒体大文件; 暗号认领; `corps init` 交互流程。
+
 ## [0.2.2] - 2026-12-26
 
 ### Changed
@@ -122,7 +140,8 @@
 - **`wezard update` / `uninstall` 跟上 npm 包名 `corps-cli`, 并迁走旧全局包** — `cli/wezard.sh update` 的 `npm view` / `npm root -g` 下的目录 / `npm i -g` / 各条提示全部改为 `corps-cli` (命令名 `agentteam` / `wezard*`、状态目录、插件与 marketplace 名 `wezard@wezard-local` 不变); `uninstall` 末尾提示、重装提示、帮助行同步。机器上全局装的还是旧包 `wezard` (或占位包 `agentcorps` / `squadchat`) 时, 它们与 corps-cli 提供同名 bin, 直接 `npm i -g corps-cli` 会 `EEXIST`: 现在「已是最新」只按 corps-cli 的全局目录判, 有旧包 (哪怕 corps-cli 已最新) 一律算需要更新, 并**先 `npm uninstall -g` 旧包 (有 corps-cli 则一并卸, 让重装重建 bin 链), 再 `npm i -g corps-cli@<ver>`**, 不用 `--force` —— 实测先 `--force` 装新包、再卸旧包会把新包的 `agentteam` / `wezard` bin 链一并删掉。update 本身可能就跑在旧包目录里的脚本上: bash 已把整段 `case` 解析进内存、被 unlink 的文件靠已打开的 fd 照读, 之后只 `exec` 新副本的 `__update-finish`; 装新包失败则尽力把原先那个包装回去并退出非 0。`__update-finish` 认得 daemon 的 unit / plist 仍指向 `…/node_modules/{wezard,agentcorps,squadchat}`, 打印专门提示并 repoint 到新目录 (这类路径不再可能被误判成 dev 检出); 若 Claude 的 `wezard-local` marketplace (目录源, 绝对路径) 仍指向旧包目录, 打印重新注册的命令 (只提示不自动改)。`scripts/postinstall.sh` / `install.sh` / `uninstall.sh` 不含包名或全局目录名依赖, 未改。
   - 测试: `tests/update-pkg-migrate.test.ts` (新: 假 `npm` 放进 PATH 驱动真的 `wezard.sh update`, 断言 npm 调用及顺序 —— 只装旧 `wezard` / 已是最新 corps-cli / 旧版 corps-cli, 另含脚本跑在被卸的旧包目录里、装新包失败回装、corps-cli 旁残留旧包、`__update-finish` 认旧目录)。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/guxi11/wezard/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/guxi11/wezard/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/guxi11/wezard/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/guxi11/wezard/compare/v0.1.2...v0.2.0
