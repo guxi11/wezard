@@ -1,4 +1,4 @@
-// .me 用户全局分身 (daemon/me-room.ts + inbound 分流 + approval 卡路由):
+// .me 用户全局克隆 (daemon/me-room.ts + inbound 分流 + approval 卡路由):
 // ① 惰性身份 ② me-room 开房/judge 语义 (duty/host/humanCloses/唤醒/占位覆盖)
 // ③ meRowMirror 出站 (标注/兜底私聊) ④ 审批卡 targetChatId 剥 #me → 用户 DM
 // ⑤ inbound .me 分流 (resolve → 说话人自己的 me)。

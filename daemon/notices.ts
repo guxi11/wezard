@@ -1,7 +1,7 @@
 // 名册增量 —— 「你不在场的时候, 这个网络变了」。
 //
 // charter (wizard.ts) 是 spawn 那一刻的快照: 它列出出生时群里有谁。快照只会越来
-// 越假 —— 新分身出生、老 wizard 收工、谁改了职责, 它一概不知道, 除非自己去
+// 越假 —— 新克隆出生、老 wizard 收工、谁改了职责, 它一概不知道, 除非自己去
 // wizard_roster 问。问一次要花一轮, 于是实际上没人问。
 //
 // 这里是另一半。变动发生时不打扰任何人, 只把一条事件投进每个相关 wizard 的信箱;
@@ -64,10 +64,10 @@ export interface NoticeBox {
   post: (audience: readonly string[], n: Notice | string) => void;
   /** 取走并清空某个 wizard 的待投递变动。 */
   drain: (target: string) => Notice[];
-  /** 这一次注入的整条尾巴 (前置段 + 类公告 + 名册 + 挂起事项), 并把挂了什么记进窗口。
+  /** 这一次注入的整条尾巴 (前置段 + 管家公告 + 名册 + 挂起事项), 并把挂了什么记进窗口。
    *  `carried` = 同一次注入里尾巴之前的文本 (宪章 preamble + 正文)。 */
   suffix: (target: string, via: Via, lead: readonly Part[], carried?: string) => string;
-  /** 注入确认成功 (`pasted` = 真正贴进去的整段): 需要确认才推进的 (类公告游标) 在这里推进。 */
+  /** 注入确认成功 (`pasted` = 真正贴进去的整段): 需要确认才推进的 (管家公告游标) 在这里推进。 */
   commit: (target: string, pasted: string) => void;
   /** 它的上下文不再含有之前挂过的那些 (/clear / 压缩 / 新宪章): 窗口清零。 */
   forget: (target: string) => void;
@@ -158,7 +158,7 @@ const templateOf = (n: Notice, cwd: string): string =>
   n.op === "born" || n.op === "ended" ? renderNotice({ ...n, name: HOLE }, cwd) : renderNotice(n, cwd);
 const listNames = (xs: readonly string[]): string => (xs.length <= 4 ? xs.join(" ") : `${xs.slice(0, 3).join(" ")} …(+${xs.length - 3})`);
 
-/** 同一模板的几条并成一行, 名字依次列出 —— 一批分身一起收掉只占一行, 不是九行。 */
+/** 同一模板的几条并成一行, 名字依次列出 —— 一批克隆一起收掉只占一行, 不是九行。 */
 export const groupRows = (ns: readonly Notice[], cwd: string): string[] => {
   const groups = ns.reduce(
     (acc, n) => ((k) => acc.set(k, [...new Set([...(acc.get(k) ?? []), nameOf(n) ?? ""])]))(templateOf(n, cwd)),
@@ -255,7 +255,7 @@ export const createNoticeBox = (o: {
   snapshot?: (target: string) => (() => readonly SnapRow[]) | undefined;
   seen?: SeenRing;
   cwdOf?: (target: string) => string;
-  /** 类公告栏 (class-bulletin.ts): 尾巴现算 + 确认后推进游标。 */
+  /** 管家公告栏 (class-bulletin.ts): 尾巴现算 + 确认后推进游标。 */
   bulletin?: { tail: (target: string, carried: string) => string; commit: (target: string, pasted: string) => void };
 } = {}): NoticeBox => {
   const max = o.max ?? 24;
@@ -275,7 +275,7 @@ export const createNoticeBox = (o: {
     drain,
     suffix: (target, via, lead, carried = "") => {
       const seen = ring.of(target);
-      // 类公告不进去重窗口: 它有自己的游标, 只在确认贴进去后推进。
+      // 管家公告不进去重窗口: 它有自己的游标, 只在确认贴进去后推进。
       const bulletin: Part = () => ({ text: o.bulletin?.tail(target, carried) ?? "", keys: [] });
       const parts = [...lead, bulletin, rosterPart(drain(target), o.cwdOf?.(target) ?? "", o.snapshot?.(target)), ...(o.digest ? [o.digest(target, via)] : [])];
       const secs = parts.map((p) => p(seen));
@@ -297,7 +297,7 @@ export const noticeBox = (): NoticeBox | undefined => bound;
 /** 注入边界上取一次尾巴。`lead` 是排在名册前面的段 (人那条路径上的点名提示)。
  *  slash 命令按行解析, 尾巴上多挂一段会让它不再被识别成命令 —— 这类注入直接跳过
  *  (信箱不清空, 窗口不前进, 等下一条普通消息)。没绑信箱时前置段照样给, 只是不去重。
- *  `text` 可以带着宪章 preamble (preamble 只挂在非斜杠注入上, 所以斜杠判定不变): 类公告据此不重挂。 */
+ *  `text` 可以带着宪章 preamble (preamble 只挂在非斜杠注入上, 所以斜杠判定不变): 管家公告据此不重挂。 */
 export const noticeSuffixFor = (target: string, text: string, via: Via = {}, lead: readonly Part[] = []): string => {
   if (text.trimStart().startsWith("/")) return "";
   const box = noticeBox();
@@ -312,8 +312,8 @@ export interface Subject { parent?: string; description?: string; owners?: reado
 
 /** 收件人 `t` 该不该听到关于 `who` 的变动 —— 只有会改变它接下来怎么做的才算:
  *  - 长住且有职责的 (没有 parent、写了 description): 同群都该知道, 别人照它的职责派活、按名字找它。
- *  - 分身 / 帮手 (有 parent): 只是生它那位与拉它进工单那位手上的活。不往上走家谱 —— 孙辈是子
- *    wizard 自己的事: 回归测试的一整批临时分身曾这样从跑测试那位一路刷到群管家。
+ *  - 克隆 / 帮手 (有 parent): 只是生它那位与拉它进工单那位手上的活。不往上走家谱 —— 孙辈是子
+ *    wizard 自己的事: 回归测试的一整批临时克隆曾这样从跑测试那位一路刷到群管家。
  *  - 没有 parent 也没写职责的 (还没自我介绍的新会话、forget 之后残留的冷记录): 谁也不告诉;
  *    它写下职责那一刻 (job 事件) 才算登场。 */
 export const hears = (who: Subject) => (t: string): boolean =>

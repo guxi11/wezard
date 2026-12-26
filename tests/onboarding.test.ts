@@ -426,8 +426,8 @@ try {
   assert.match(opening, /· corps @ \/home\/x\/corps — 主仓管家/, "开场话术列出类名 + 工作区 + 简述");
   assert.ok(opening.includes(GUIDE_TWO_WAYS), "开场话术讲清两条路: 回类名新开实例 / 给目录新建");
   assert.match(renderGuideRetry("没认出目录", cands), /没认出目录[\s\S]*· corps @/, "重试话术同样带候选");
-  assert.doesNotMatch(renderGuideOpening(), /本机已有的管家类/, "没有候选: 整段省略, 不留空标题");
-  assert.doesNotMatch(renderGuideRetry(""), /本机已有的管家类/, "重试无候选同样省略");
+  assert.doesNotMatch(renderGuideOpening(), /本机已有的管家/, "没有候选: 整段省略, 不留空标题");
+  assert.doesNotMatch(renderGuideRetry(""), /本机已有的管家/, "重试无候选同样省略");
 
   // ── 在途豁免 → room 口径 (fix-task §8.2) ──────────────────────────
   // 出站门已废: 引导说话不再需要 speech 豁免, 在途与否同一读数; 盘上残留的旧键在

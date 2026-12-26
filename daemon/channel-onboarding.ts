@@ -14,10 +14,10 @@
 //   ① 引导期不建 perceptron —— shared/room.ts 的唤醒规则「有 perceptron 只唤醒它」会把每一条
 //      没点名的人话从引导化身手里抢走, 引导就再也接不到话。
 //   ② 引导是**频道**粒度: 一个频道一个管家、一条引导。topic room 在绑定前没有 host (人话归引导),
-//      绑定后由管家每个 room 各坐一个实例 (settleBoundChannel)。
+//      绑定后由管家每个 room 各坐一个分身 (settleBoundChannel)。
 //   ③ 绑定落 wrc.channel.steward.<topic_id> (bindSteward 经 channelOf 认频道, channel-posts
 //      的 learnChannel 保证未配对过帖子的频道也认得出), 落定后对引导所在的每个 topic room 做
-//      guideHandoffOps, 各 room 坐本 room 的 steward 实例当 host。
+//      guideHandoffOps, 各 room 坐本 room 的 steward 分身当 host。
 import type { Config } from "../shared/config.js";
 import { DAEMON, leaveOps, whoKey, type Draft, type RoomOp, type RoomState, type Who } from "../shared/room.js";
 import { channelBaseOf } from "../shared/topic-room.js";
@@ -64,7 +64,7 @@ export const channelMonitorLeaveOps = (s: RoomState, at: number): RoomOp[] =>
 export const hostJoinOps = (s: RoomState, who: Who, at: number): RoomOp[] =>
   s.members.has(whoKey(who)) ? [] : [{ op: "join", at, room: s.id, who, ord: s.nextOrd, via: "invite", by: DAEMON }];
 
-/** topic room 诞生的行: 频道已绑定 (有 host 身份在本 room 的实例) 就把它当 founder; 未绑定 / 引导期
+/** topic room 诞生的行: 频道已绑定 (有 host 身份在本 room 的分身) 就把它当 founder; 未绑定 / 引导期
  *  只开 room —— 人话此刻归引导, 绑定后落定时补 host (口径②)。 */
 export const topicRoomBirthOps = (room: string, founder: Who | undefined, at: number): RoomOp[] => [
   { op: "open", at, room, kind: "topic-post", by: DAEMON },

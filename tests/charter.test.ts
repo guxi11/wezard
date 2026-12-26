@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { renderCharter, renderLeadPlaybook, type CharterArgs } from "../daemon/wizard.js";
+import { renderCharter, renderLeadPlaybook, renderRoster, type CharterArgs, type RosterRow } from "../daemon/wizard.js";
 
 const base: CharterArgs = {
   self: { name: "worker", address: "worker", description: "test role", cwd: "/workspace" },
@@ -169,6 +169,30 @@ assert.ok(renderLeadPlaybook().join("\n").includes("拆分看宽度"), "lead 打
   assert.ok(variants.plain!.includes("# 你是 corps 的一名成员"), "宪章标题改成「成员」");
   assert.ok(variants.spawned!.includes("生的子成员 —— 白板起步"), "子成员出身行");
   assert.ok(variants.spawned!.includes("## 出生时同群的成员"), "出生名册章名");
+}
+
+// 术语 (0.2.2): 「类」→ 管家, 「类实例」→ 分身, 原「分身」(clone) → 克隆。宪章 (含管家分身 / 有公告 /
+// host / lead / 克隆几种) 与名册里不再出现「类实例」、作术语的「类」; clone 不再叫「分身」(出身行 / 名册)。
+{
+  const sib = { name: "peer", address: "peer", description: "同群成员", cwd: "/workspace" };
+  const classed = renderCharter({ ...base, classOf: { name: "corps", role: "steward", workspace: "/workspace" }, bulletins: ["- [12:00] corps-2: 注意 X"], steward: true, lead: true });
+  const cloned = renderCharter({ ...base, parent: sib, forkOf: sib, inherited: true, siblings: [sib] });
+  const inherited = renderCharter({ ...base, parent: sib, inherited: true, siblings: [sib] });
+  const row = (over: Partial<RosterRow>): RosterRow => ({ name: "corps-1", address: "corps-1", busy: false, alive: true, self: false, lastActivity: 0, summary: "", clones: [], ...over } as RosterRow);
+  const roster = renderRoster([row({ className: "corps", clones: [{ name: "c1", address: "c1" } as never] })], Date.now());
+  const rosterWithout = renderRoster([row({})], Date.now());
+  const all: Record<string, string> = { plain: charter, classed, cloned, inherited, roster, lead: renderLeadPlaybook().join("\n"), host: renderCharter({ ...base, steward: true }) };
+  // 「类」作术语: 排除「这类 / 一类 / 发布类 / 核对类 / 分类」等普通量词用法
+  const classTerm = /(?<![这那种各哪别其人一此两之核对布每该同发分])类(?![型别似])/;
+  for (const [name, text] of Object.entries(all)) {
+    assert.ok(!text.includes("类实例"), `${name}: 不再出现「类实例」`);
+    assert.ok(!classTerm.test(text), `${name}: 不再有作术语的「类」: ${text.match(/.{0,10}(?<![这那种各哪别其人一此两之核对布每该同发分])类(?![型别似]).{0,10}/)?.[0]}`);
+    assert.ok(!text.split("\n").some((l) => /^- 出身:/.test(l) && l.includes("分身")), `${name}: 出身行 (clone) 不说「分身」`);
+  }
+  assert.ok(classed.includes("**`corps`** 的分身") && classed.includes("## 本管家公告"), "管家分身: 「管家 X 的分身」+「本管家公告」");
+  assert.ok(cloned.includes("的克隆") && inherited.includes("的克隆"), "克隆的出身行写「克隆」");
+  assert.ok(roster.includes("管家 corps") && roster.includes("克隆 "), "名册行: 「管家 X」「克隆 …」");
+  assert.ok(!rosterWithout.includes("管家 ") && !roster.includes("分身"), "没有管家的成员不画「管家」; 名册的 clones 不叫「分身」");
 }
 
 console.log("Charter structure and conditional guidance passed");

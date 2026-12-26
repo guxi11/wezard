@@ -94,9 +94,9 @@ const Mirror = z.object({
   handoffsFile: z.string().default(() => homeRef("handoffs.json")).describe("在飞交接 (handoff) 的登记文件"),
   // 同理扛 reload: 纯内存的话 reload 之后每个 pane 头一条注入又把整段说明挂一遍。
   noticeSeenFile: z.string().default(() => homeRef("notice-seen.json")).describe("每个成员近几次注入尾巴上挂过哪些提示 (去重用)"),
-  // 不是能力上限, 是"忘了收"的刹车: 分身能递归生分身, 而每个都是一个 tmux pane +
+  // 不是能力上限, 是"忘了收"的刹车: 克隆能递归生克隆, 而每个都是一个 tmux pane +
   // 一份上下文, 一次跑飞的编排足以把 fd 吃光 (见 launchd plist 的 NumberOfFiles)。
-  cloneMax: hot(z.number().int().positive().default(8).describe("一个成员名下同时活着的分身上限")),
+  cloneMax: hot(z.number().int().positive().default(8).describe("一个成员名下同时活着的克隆上限")),
   // liveStream 仍活时不受影响——直接走 typewriter。
   standaloneDebounceMs: hot(z.number().int().nonnegative().default(30000).describe("非流式推送的防抖聚合窗口 (ms), 窗口内多条合并; 0 = 关闭")),
   // 窗口内 item 累积:
@@ -508,7 +508,7 @@ const Models = z.object({
 // 口令不在这里 (在 <corps home>/external/<名字>.token, 0600), 配置只决定谁能进、进多少; 登记免审批 (首连凭 daemon 口令自动登记, 见 external-gateway.md 第 4 步)。
 const ExternalPrincipal = z.object({
   name: z.string().regex(/^[\w.-]+$/, "只许字母数字 _ - .").describe("调用方名字 (账本里的作者 = ext:<名字>, 也是口令文件名)"),
-  reception: z.string().min(1).describe("接待成员的实例名: 外部请求只在这一个成员名下开 duty, 它再自己 delegate"),
+  reception: z.string().min(1).describe("接待成员的名字: 外部请求只在这一个成员名下开 duty, 它再自己 delegate"),
   owner: z.string().default("").describe("调用方的归属 room id (绑定 room, 如主群 chat:…): 逾期与额度告警发到这里; 空 = 不通知"),
   enabled: z.boolean().default(true).describe("关掉 = 这个调用方一律 403, 不影响别的"),
   perMinute: z.number().int().min(1).default(10).describe("每分钟最多新请求数 (超出 429)"),

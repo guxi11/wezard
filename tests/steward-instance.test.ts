@@ -72,9 +72,9 @@ const srcOf = (dir: string) => { const p = join(dir, "config.jsonc"); writeFileS
   // 完成确认要分清「本 room 新建的实例」与「本 room 已有的实例」—— 人 2026-11-23 看到「已有的 .X」
   // 以为绑的是别处那个实例。
   assert.equal(b1.instanceOpened, true, "本 room 新领号 = 新建");
-  assert.match(renderOnboardingDone(b1), /\.OliveBrown-2 \(\.OliveBrown 类在本群新建的实例\)/, "完成确认说新建");
+  assert.match(renderOnboardingDone(b1), /\.OliveBrown-2 \(\.OliveBrown 管家在本群新建的分身\)/, "完成确认说新建");
   assert.equal(b1again.instanceOpened, undefined, "本 room 本来就有 → 不是新建");
-  assert.match(renderOnboardingDone(b1again), /已有的实例/, "完成确认说已有的");
+  assert.match(renderOnboardingDone(b1again), /已有的分身/, "完成确认说已有的");
   assert.equal(classes.get("chat:wrD")!.nextOrdinal, 4, "只领了 2 / 3 两个号");
 
   // ③ 人给实例名 / 类名 → 都落类名。

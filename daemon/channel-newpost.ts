@@ -38,7 +38,7 @@ export interface NewPostCaller {
   monitor: boolean;
   /** 引导化身 (只在本群 room 说话)。 */
   guide: boolean;
-  /** 是该频道 host 类 (`wrc.channel.steward.<T>` 绑的身份) 的某个实例。 */
+  /** 是该频道 host 管家 (`wrc.channel.steward.<T>` 绑的身份) 的某个分身。 */
   hostClass: boolean;
   /** 是存档频道 room `chat:<T>` 的成员。 */
   archiveMember: boolean;
@@ -47,7 +47,7 @@ export interface NewPostCaller {
 export type NewPostGate = { ok: true } | { ok: false; status: 403; reason: string };
 
 /** 开新帖要过的硬门 —— **在 send_post 之前**判 (先发后判 = 帖子已经出去了才被拒, 外发收不回): 拒 monitor / 引导化身;
- *  其余调用方须是该频道 host 类的实例, 或存档频道 room 的成员。judge 管不到这条路 (帖子 room 此刻还没有)。 */
+ *  其余调用方须是该频道 host 管家的分身, 或存档频道 room 的成员。judge 管不到这条路 (帖子 room 此刻还没有)。 */
 export const newPostGate = (c: NewPostCaller): NewPostGate => {
   if (c.monitor) return { ok: false, status: 403, reason: "perceptron 不发言, 更不开新帖 (它只 room_activate)" };
   if (c.guide) return { ok: false, status: 403, reason: "引导会话不开新帖" };
@@ -55,7 +55,7 @@ export const newPostGate = (c: NewPostCaller): NewPostGate => {
   return { ok: false, status: 403, reason: "不是这个频道的 host (或频道存档 room 的成员), 不能开新帖: 请频道 host 发帖" };
 };
 
-/** 新帖 room 的座位行: 诞生时 founder (= host) 取频道 host 身份在**本 room** 的实例, 频道没绑 (founder 缺省) 才退成
+/** 新帖 room 的座位行: 诞生时 founder (= host) 取频道 host 身份在**本 room** 的分身, 频道没绑 (founder 缺省) 才退成
  *  调用方; 调用方作为普通成员入座 (账本行仍记它为作者); room 已存在则只保证调用方在里面。 */
 export const newPostSeatOps = (s: RoomState | undefined, room: string, founder: Who | undefined, me: Who, at: number): RoomOp[] =>
   s ? hostJoinOps(s, me, at) : [
@@ -83,7 +83,7 @@ export interface NewPostDeps {
   caller: NewPostCaller;
   /** 真发帖 (传输层抛错 = 发帖失败)。 */
   send: () => Promise<TopicPostResult>;
-  /** 新 room 不存在就开 (调用方入座成员, 频道 host 实例照常入座); 已存在则只保证调用方在里面。 */
+  /** 新 room 不存在就开 (调用方入座成员, 频道 host 分身照常入座); 已存在则只保证调用方在里面。 */
   ensureRoom: (room: string) => void;
   /** 把这句话记进新 room, 不外发。 */
   record: (room: string) => Verdict;

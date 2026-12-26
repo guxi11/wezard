@@ -57,7 +57,7 @@ export const REMINDER_KINDS = {
   chatlog: { chat: "M", from: "M", to: "M", owes: "M" },
   roster: {},
   pending: {},
-  /** 类公告栏 (daemon/class-bulletin.ts): 同类其他实例发的公告; 游标由 daemon 自己记, 不读回属性。 */
+  /** 管家公告栏 (daemon/class-bulletin.ts): 该管家的其他分身发的公告; 游标由 daemon 自己记, 不读回属性。 */
   bulletin: {},
   /** 宪章 preamble: 只随一个 pane 的**首条注入**打头 (mirror-bridge charterPending),
    *  永远不在尾巴上 —— 所以 TAIL_ORDER 不收它。没有属性: 谁的宪章看正文,

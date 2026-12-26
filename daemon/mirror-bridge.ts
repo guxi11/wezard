@@ -4123,7 +4123,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       // reload 后的第一轮续写: 内存里的频道随进程没了, 缺省 = home 会把一段私聊的
       // 后续记成群里公开说的 (rolepage 上私聊窗口从此不再更新), 私聊的终句还会推进群。
       // 先信这一轮开头那句自带的信封; 没有 (人在 home / CLI 里说的) 才接回最近一轮的印章 ——
-      // 刚出生的分身没有「最近一轮」, 只能靠信封。
+      // 刚出生的克隆没有「最近一轮」, 只能靠信封。
       const opening = openingOf(a);
       const last = opening ?? lastChannelOf(a.target);
       if (last) {
@@ -4135,7 +4135,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       return opening?.query;
     }
     // 私聊派来的活 (不是回执) 这一轮必是私聊, 不论印章带没带频道: 进群的只能是人问的事的
-    // 交代与显式公开。带 task 的 fork 分身就只有出处、没有频道印章, 退回 home 就把私聊派的活答进了群。
+    // 交代与显式公开。带 task 的 fork 克隆就只有出处、没有频道印章, 退回 home 就把私聊派的活答进了群。
     if (from?.kind === "peer" && !from.public && !from.receipt && !from.transferred) {
       a.channel = "";
       a.speaker = undefined;
@@ -5123,7 +5123,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     sanitizeId(override?.trim() || cfg.wrc.mirror.pushChat.trim() || cfg.defaultChat.trim());
 
   // 身份提供者。newSession / 重生 / clone / attach 全都从这里取「这个 target 是谁」, 于是
-  // 无论是群里手打的 /new、pane 死了的自愈重生, 还是编排生出来的分身, 新进程一
+  // 无论是群里手打的 /new、pane 死了的自愈重生, 还是编排生出来的克隆, 新进程一
   // 睁眼就知道自己是谁 —— 而不是只有走 wizard 路由那一条路才有身份。
   // 由 index.ts 在启动时装上 (注册表活在那边); 没装 = 退回无身份行为, 全链路无回归。
   // 声明在 attach 之前: 重启后按 pinned sessionId 直接 attach 的路径在 startMirror 的
@@ -5347,7 +5347,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   // 文件。同一个 cwd 下别的 target 的迁移 / 自愈 / 分叉跟随也在扫这个目录里「新出现的
   // jsonl」, 不挡住的话它会先一步把别人的新会话认走, 正主 attach 时反撞 "already bound"。
   const inFlightSids = new Set<string>();
-  // 已 spawn、还没 attach 的 pane: 分身要先说开场白、等分叉文件才能绑定, 这段里它在
+  // 已 spawn、还没 attach 的 pane: 克隆要先说开场白、等分叉文件才能绑定, 这段里它在
   // tmux 里活着却不在任何绑定上 —— 孤儿清扫必须认得它, 不能只靠进程年龄宽限。
   const spawningPanes = new Set<string>();
   // 正在出生 (newSession / cloneSession 还没 attach) 的 target: 这段里 store 还没有绑定,
@@ -6418,7 +6418,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   };
 
   // ── Clone ───────────────────────────────────────────────────────────
-  // 分身 = `--resume <父 sid> --fork-session` 起的新 pane: CLI 把父亲的 transcript
+  // 克隆 = `--resume <父 sid> --fork-session` 起的新 pane: CLI 把父亲的 transcript
   // 复制成一份新的再继续写, 于是子进程开局就带着父亲此刻读过的一切 (规范、目录、
   // 刚啃完的那份文档), 而父亲毫发无损。这正是「先把公共材料载进一个基座, 再从它
   // 身上分出 N 个干活的」所需要的语义: 材料只读一遍, 却进了 N 份上下文。
@@ -6432,7 +6432,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   //     (attach 也会正当地拒绝), 一个干净的失败远比一条错绑好收拾。
   const FORK_POLL_MS = 400;
   const FORK_WAIT_MS = 45_000;
-  // 认下的分叉文件同样记进 inFlightSids: 同一个父亲并发克隆出几个分身时, 每个分叉的首行
+  // 认下的分叉文件同样记进 inFlightSids: 同一个父亲并发克隆几次时, 每个分叉的首行
   // 都与父亲相同, 不预留的话两个 awaitFork 会认下同一个文件。
   const awaitFork = async (
     projectDir: string,
@@ -6475,14 +6475,14 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     target: string;
     windowName?: string;
     cli?: CliBackendName;
-    /** 省略 = 跟被克隆者跑同一个模型、同一档 effort (空白分身则是 CLI 默认)。 */
+    /** 省略 = 跟被克隆者跑同一个模型、同一档 effort (空白克隆则是 CLI 默认)。 */
     model?: string;
     effort?: Effort;
     cwd?: string;
     systemPrompt?: string;
-    /** false = 空白分身 (只继承身份, 不继承上下文)。 */
+    /** false = 空白克隆 (只继承身份, 不继承上下文)。 */
     inherit?: boolean;
-    /** 分身的第一句话。继承路径上它是**必需**的 (分叉文件要靠它才生成), 省略则用
+    /** 克隆的第一句话。继承路径上它是**必需**的 (分叉文件要靠它才生成), 省略则用
      *  一句自我介绍兜底; 空白路径上它只是普通的首条消息。 */
     bootstrap?: string;
     /** 开场白其实是一件派下来的活时, 它的出处与原话 (不带信封) —— 同 injectText 的 from:
@@ -6492,7 +6492,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
   }): Promise<{ ok: boolean; reason?: string; sessionId?: string; cwd?: string; inherited: boolean; model?: string; modelWarning?: string; effort?: Effort }> => {
     if (args.guard && !args.guard("paste")) return { ok: false, reason: "spawn guard withdrew permission", inherited: false };
     const p = byTarget.get(args.parent) ?? (await restoreFromStore(args.parent, undefined, () => !args.guard || args.guard()));
-    // 继承上下文要求父亲有一个活着的 transcript, 且分身必须待在同一个项目目录 ——
+    // 继承上下文要求父亲有一个活着的 transcript, 且克隆必须待在同一个项目目录 ——
     // `--resume` 是按项目目录寻址 session 的。调用方点名换目录 = 明确放弃继承。
     const sameCwd = !args.cwd?.trim() || expandHome(args.cwd.trim()) === (p?.runningCwd ?? "");
     const canInherit = args.inherit !== false && !!p?.sessionId && !!p.jsonlPath && existsSync(p.jsonlPath) && sameCwd;
@@ -6506,7 +6506,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     const projectDir = dirname(parent.jsonlPath);
     const baseline = listJsonls(projectDir);
     const lg = log.child({ sub: "clone", target: args.target });
-    // 分身默认跑被克隆者此刻真在跑的那个: 记下的模型, 没记 (CLI 默认) 就取它 transcript 里的 id。
+    // 克隆默认跑被克隆者此刻真在跑的那个: 记下的模型, 没记 (CLI 默认) 就取它 transcript 里的 id。
     const parentCli = backendForPath(parent.jsonlPath).name;
     const model = args.model?.trim() || parent.model || lastModel(parent.jsonlPath);
     const effort = args.effort ?? parseEffort(parent.effort);
@@ -6531,10 +6531,10 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     let fork: { sessionId: string; jsonlPath: string };
     try {
       // 分叉文件不是开机就有的: CLI 在这个 pane **收到第一条消息**的那一刻才把父亲的
-      // transcript 复制成新文件。所以必须先说一句话, 分身才会有自己的 sid —— 这句话
+      // transcript 复制成新文件。所以必须先说一句话, 克隆才会有自己的 sid —— 这句话
       // 顺便就是它的开场白 (「你是谁、继承了什么、准备接什么」)。
       const hello = args.bootstrap?.trim()
-        || "（corps 分身初始化）用一句话说明: 你是谁、从谁那里继承了哪些上下文、准备接什么活。不要复述这条指令。";
+        || "（corps 克隆初始化）用一句话说明: 你是谁、从谁那里继承了哪些上下文、准备接什么活。不要复述这条指令。";
       // 子宪章随开场白一起进 pane (此刻还没有附着, 不走 charterPending): 分叉继承了
       // 父亲转录里父亲的 preamble, 子宪章必须声明取代那份继承来的身份。codex 例外 ——
       // 它的宪章仍在 developer_instructions 里。
@@ -6547,7 +6547,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       });
       if (!boot.ok) {
         await runTmux(["kill-pane", "-t", r.tmuxPane ?? ""]);
-        return { ok: false, reason: `分身开场白注入失败: ${boot.reason ?? "unknown"}`, inherited: false };
+        return { ok: false, reason: `克隆开场白注入失败: ${boot.reason ?? "unknown"}`, inherited: false };
       }
       const forked = parentCli === "codex" ? { sessionId: r.sessionId!, jsonlPath: r.jsonlPath! } : await awaitFork(projectDir, baseline, sidsClaimedByOthers(args.target), parent.jsonlPath, {
         homeDir: backendForPath(parent.jsonlPath).homeDir, pane: r.tmuxPane ?? "", parentSid: parent.sessionId,
@@ -6557,7 +6557,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       // 所以连 pane 一起杀掉, 调用方拿到的是一个干净的失败。
       if (!forked) {
         await runTmux(["kill-pane", "-t", r.tmuxPane ?? ""]);
-        return { ok: false, reason: "分身没能在超时内分叉出自己的会话 (CLI 可能不支持 --fork-session)", inherited: false };
+        return { ok: false, reason: "克隆没能在超时内分叉出自己的会话 (CLI 可能不支持 --fork-session)", inherited: false };
       }
       fork = forked;
       if (args.guard && !args.guard("submit")) {
@@ -6585,7 +6585,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     if (!att.ok) return { ok: false, reason: att.reason, inherited: false };
     const spawned = byTarget.get(args.target);
     if (spawned) {
-      // muteUntilInject 是给"全新 pane 的 greeting 噪音"准备的; 分身的开场白是正经
+      // muteUntilInject 是给"全新 pane 的 greeting 噪音"准备的; 克隆的开场白是正经
       // 内容 (rolepage 上它的第一轮), 所以这里不静音 —— 进不进群由下面的频道印章定。
       spawned.justSpawned = true;
       // 开场白早在 attach 之前就落进分叉文件了 (tail 从 EOF 起, 读不到那一行): 第一轮懒建时
@@ -7949,7 +7949,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         }
         if (backend.name === "codebuddy") {
           // 完成只有这个进程自己说得准: /clear 之后端点上的会话换成新的, 同目录同时多出
-          // 一份 <newSid>.jsonl (首条是人类行被 /clear 顶掉的那几条兄弟记录)。注册表在这
+          // 一份 <newSid>.jsonl (首条是人管家行被 /clear 顶掉的那几条兄弟记录)。注册表在这
           // 里一个字都不会变 —— 别拿它当判据。
           for (const end = Date.now() + 20_000; Date.now() < end; await sleep(250)) {
             if (!(await sameProcess())) return { ok: false, reason: "codebuddy CLI process changed during /clear" };
@@ -8293,14 +8293,14 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         sessionId: sid, eventId: opts?.eventId, jsonlPath: a.jsonlPath, tmuxTarget: a.tmuxPane, freshSpawn: fresh,
         physicalGuard: opts?.handoff ? async (phase) => { const ok = permission() && await verifyClearInput(target, opts.handoff!, phase, permission) && permission(); if (!ok) pinRejected = true; return ok; } : undefined,
         requireIdle: opts?.requireIdle ? () => idleNow(target) : undefined,
-        // 交给尾巴的是 pre + text: 类公告据此跳过宪章 preamble 里已带的行 (斜杠判定不变, 见 noticeSuffixFor)。
+        // 交给尾巴的是 pre + text: 管家公告据此跳过宪章 preamble 里已带的行 (斜杠判定不变, 见 noticeSuffixFor)。
         prepareText: () => (full = pre + text + renderTail(envelope, noticeSuffixFor(target, pre + text, opts?.tail?.via, opts?.tail?.lead))),
         beforeInput,
       });
       if (pinRejected) return { ...r, ok: false, retryable: false, reason: "handoff process/session or continuation authority changed at physical input; carry withheld" };
       // 带进去的宪章随这一条落定; 失败可重试 (r.ok=false) 的不清 —— 重投的下一条接着带。
       if (r.ok) setCharterPending(a, undefined);
-      // 要确认才推进的提示 (类公告游标) 按真正贴进去的整段推进; 失败的这一次下次照挂。
+      // 要确认才推进的提示 (管家公告游标) 按真正贴进去的整段推进; 失败的这一次下次照挂。
       if (r.ok) noticeCommitFor(target, full);
       if (r.ok && a.tmuxPane && permitted()) {
         if (preClearBaseline) {

@@ -665,7 +665,7 @@ export interface ChannelHuman {
 export interface ChannelFacts {
   /** topic_at_bot 等原生帧认领的时长 (ms); 缺省 3000, 测试注入短值。 */
   nativeWaitMs?: number;
-  /** 人话落 room (入站写账本的唯一出口)。room 不在由 ingest 开 (founder = 频道 host 身份在本 room 的实例)。 */
+  /** 人话落 room (入站写账本的唯一出口)。room 不在由 ingest 开 (founder = 频道 host 身份在本 room 的分身)。 */
   ingest?: (e: ChannelHuman) => void;
   /** (频道, 帖子, opk?) → 落哪个 room (topicRoomOf 的接线: 索引 / 账本由 daemon 注入)。
    *  缺省 = 不看索引与账本, 只按配对表 + 新口径 (测试桩 / 旧接线)。 */

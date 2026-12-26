@@ -73,7 +73,7 @@ export const isGuideTag = (target: string): boolean => GUIDE_TAG_RE.test(tagOfKe
 
 /** 群的默认会话就是 router; 统一取 models.router, 非管家不套档。
  *  内部 key (daemon 内建的记忆整理执行体, `wezard:internal#steward`) 同属管家型: 它带着 slot 名,
- *  但既不属于任何群、也不是谁的分身 —— 不给档它就落 CLI 自己的默认模型, 比 router 那档重得多。真 slot 分身才不套档。
+ *  但既不属于任何群、也不是谁的克隆 —— 不给档它就落 CLI 自己的默认模型, 比 router 那档重得多。真 slot 克隆才不套档。
  *  引导化身 (guide / guide-N) 同为「替一个聊天接待人」的常驻会话: 首建、/new、死 pane 重生都走 router。 */
 export const stewardTierOf = (cfg: Config, target: string): TierName | undefined =>
   isInternalKey(target) || !tagOfKey(target) || isGuideTag(target) ? cfg.models.router : undefined;

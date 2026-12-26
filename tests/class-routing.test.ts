@@ -169,7 +169,7 @@ try {
     });
     assert.equal(pl.classes.length, 0, "有成员已经是类 → 整组不并, 且成员不被 ② 拆成独立类");
     assert.deepEqual(pl.renames, [], "被顶掉的合并成员不动名字 / 不落 ordinal");
-    assert.ok(pl.conflicts.some((c) => c.includes("已是类 g2")), "报告里说清是哪个成员已类化");
+    assert.ok(pl.conflicts.some((c) => c.includes("已是管家 g2")), "报告里说清是哪个成员已类化");
   }
 
   // ── 9. 自由名落进类名字空间: 自动让位成 类名-wN (不需要人先改) ────────

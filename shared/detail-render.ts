@@ -694,7 +694,7 @@ ${renderJsonSection(use.toolInput)}`;
 // 实际的投递方式), 没回来 (运行中 / 失败) 才退回 input。delegate 与带活的 clone / spawn
 // 也是一次移交 (守护进程同样给活号、守回执), 只是动词不同。
 export interface Handoff {
-  /** 怎么交出去的: 直接 chat_ask / delegate 选人 / 克隆一个分身带活 / 白板新生一个带活。 */
+  /** 怎么交出去的: 直接 chat_ask / delegate 选人 / 克隆一个成员带活 / 白板新生一个带活。 */
   via: "tell" | "dispatch" | "clone" | "spawn";
   /** delegate 的决定: 交给已有的 / 新生一个; 理由在 why。 */
   decision?: { kind: "existing" | "spawn"; why: string };
@@ -712,7 +712,7 @@ export interface Handoff {
   /** 投的那一刻对方在忙 —— priority 只在这时才真起作用。undefined = 回包没说。 */
   busy?: boolean;
   kind?: "ask" | "fyi";
-  /** 交过去的那段原文 (chat_ask 的 text / dispatch 与分身的 task)。 */
+  /** 交过去的那段原文 (chat_ask 的 text / dispatch 与克隆的 task)。 */
   text: string;
   /** 带 `re` = 续问同一件活, 不是新活。 */
   re: boolean;
@@ -726,7 +726,7 @@ export interface Handoff {
 /** 其余 corps 调用的提示行: 一句人看得懂的摘要, 能跳就跳 (以新 wizard 为 viewpoint 的往来 / 工单页 / 日程)。 */
 export type Hint =
   | ({ k: "handoff" } & Handoff)
-  /** 生了一个不带活的分身: 名字 + 职责。 */
+  /** 生了一个不带活的克隆: 名字 + 职责。 */
   | { k: "born"; via: "clone" | "spawn"; name: string; text: string; state?: Handoff["state"]; reason?: string }
   | { k: "stop"; name: string; end: boolean; forgotten: boolean; turn?: string; state?: Handoff["state"]; reason?: string }
   /** 排了一个定时任务: when / next 取回包里渲染好的那两句, text = prompt。 */

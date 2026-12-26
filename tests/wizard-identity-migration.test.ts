@@ -19,7 +19,7 @@ import { foldLegacyRoutes } from "../shared/legacy-routes.js";
 const ROOT = mkdtempSync(join(tmpdir(), "wiz-ident-"));
 const scratch = (name: string): string => { const d = join(ROOT, name); mkdirSync(d, { recursive: true }); return d; };
 
-// v2 形状的存量名册: 群默认会话 (untagged)、分身 (tagged, 含一个 clone)、
+// v2 形状的存量名册: 群默认会话 (untagged)、克隆 (tagged, 含一个 clone)、
 // 没 claim 过名字的空名记录、私聊默认会话。
 const V2_ROSTER = {
   "chat:wrGROUPA": { target: "chat:wrGROUPA", name: "groupa", description: "群A管家", bornAt: 1700000000000, memory: [] },
@@ -47,7 +47,7 @@ const bytes = (f: string): string => readFileSync(f, "utf8");
   assert.equal(r1.backup, file + MIGRATION_BACKUP_SUFFIX);
   // 备份必须是原文件的原样字节 —— 回滚 = 把它拷回去。
   assert.equal(bytes(r1.backup!), original);
-  // 1:1: identity = 自己的 target; kind: untagged 默认会话 = steward, 分身 = worker; role 留空。
+  // 1:1: identity = 自己的 target; kind: untagged 默认会话 = steward, 克隆 = worker; role 留空。
   for (const [t, rec] of store.all().map((w) => [w.target, w] as const)) {
     assert.equal(rec.identity, t, `${t}: identity 1:1`);
     assert.equal(rec.role, undefined);

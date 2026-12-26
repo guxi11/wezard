@@ -74,7 +74,7 @@ assert.equal(clash.fresh?.name, "gsw");
 
 // ── 6. isStewardTarget: 手闸判定跟随绑定 ─────────────────────────────────
 assert.equal(isStewardTarget(cfgFree, store, "chat:A"), true, "未绑定: 旧默认会话仍是管家 (1:1 行为)");
-assert.equal(isStewardTarget(cfgFree, store, "chat:A#fix"), false, "未绑定: 普通分身不 arm");
+assert.equal(isStewardTarget(cfgFree, store, "chat:A#fix"), false, "未绑定: 普通克隆不 arm");
 assert.equal(isStewardTarget(cfgBound, store, "chat:A#fix"), true, "绑定后: 指定化身 arm (虽是 tagged)");
 assert.equal(isStewardTarget(cfgBound, store, "chat:A"), false, "绑定后: 旧默认会话不再 arm");
 assert.equal(isStewardTarget(cfgFree, store, "user:home"), true, "家 = 全局管家化身, 也是管家");

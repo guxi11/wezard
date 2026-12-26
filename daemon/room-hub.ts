@@ -27,7 +27,7 @@ import { STATUS_GUIDE } from "../shared/room-overdue.js";
 import { parseThreadRoomId } from "../shared/topic-room.js";
 
 /** gone = 目标没有任何会话绑定 (stop_wizard end / /kill 丢掉了它): 重试也贴不进去, 要有人重生或改派。
- *  唯一例外是先过 coldStart (帖子 / 频道 room 只落记录的实例, 第一次唤醒时由它起会话)。
+ *  唯一例外是先过 coldStart (帖子 / 频道 room 只落记录的分身, 第一次唤醒时由它起会话)。
  *  modal = 目标停在 CLI 原生确认框上, 注入会被拒 (不能替你点掉框)。 */
 export type PasteResult = "ok" | "uncertain" | "failed" | "gone" | "modal";
 /** 投递失败 (failed / gone / modal) 按 (uid, room, msg) 退避 + 上限: 第 n 次失败后等 base × 2^(n-1)
@@ -67,7 +67,7 @@ export interface HubPorts {
   interrupt: (target: string) => Promise<void>;
   /** `tail` = 这次唤醒要挂的提醒尾巴 (见 tailOf); pane 放行之后才由 injectText 渲染。 */
   paste: (target: string, text: string, tail?: WakeTail) => Promise<PasteResult>;
-  /** `paste` 拿到 gone 之后的一次冷启动 (帖子 / 频道 room 的实例只落记录、不预起 pane —— 第一次被
+  /** `paste` 拿到 gone 之后的一次冷启动 (帖子 / 频道 room 的分身只落记录、不预起 pane —— 第一次被
    *  唤醒时由它起会话)。返回:
    *   "started"  = 会话已起好 (newSession 已返回), 立刻重投这一批;
    *   "birthing" = 已经在起了 (出生窗口), 这次不重复 spawn, 也不写 undelivered 行, 30s 后重投;
@@ -440,7 +440,7 @@ export const createRoomHub = (p: HubPorts) => {
     const { text, seen, msgs, hintGiven, shown } = render(uid, rooms);
     const tail = p.tailOf?.(w.target, [...rooms.values()].flat());
     let res = await p.paste(w.target, text, tail);
-    // 帖子 / 频道 room 的实例不预起 pane: 第一次唤醒由这里冷启动, 起好再投一次。
+    // 帖子 / 频道 room 的分身不预起 pane: 第一次唤醒由这里冷启动, 起好再投一次。
     // revived = 这次 gone 不是「没有会话」的终态 (起上了 / 正在起) —— 不写 undelivered 系统行。
     let revived = false;
     if (res === "gone" && p.coldStart) {
