@@ -1,6 +1,6 @@
 {
   "name": "corps-cli",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Organize your local AI coding agents (Claude Code, CodeBuddy, Codex…) into a team inside the group chats you already use (WeCom / Feishu / Slack / WeChat): people and agents collaborate on one shared room ledger, with approval cards for risky tool calls",
   "type": "module",
   "license": "MIT",
