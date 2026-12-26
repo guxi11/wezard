@@ -12,7 +12,7 @@
 
 人的原话 (2026-11-24):
 
-> 在 channel room 里说话时, room host 好像没有处理, 直接新起一个 room 和 host 接待了。预期是 room host 在自己收到了信息之后再判断: 自己处理 / 新起 room。为此彻底加一个新能力: 允许企业微信里的群聊和 channel 里的 topic 与 wezard room 变成多对一的关系 —— 一个 room 可以绑定多个信息源, 并可以灵活地在多个信息源里回复。应用: ① channel host 判定是自己的任务, 就直接绑定自己要回复的这个帖子的 topic 进当前的 room; ② host 判定这个对话和之前的某个 room 高度相关, 也可以绑定。绑定时要看条件和相关程度, 与「是否复用已有 wizard」的逻辑相通。
+> 在 channel room 里说话时, room host 好像没有处理, 直接新起一个 room 和 host 接待了。预期是 room host 在自己收到了信息之后再判断: 自己处理 / 新起 room。为此彻底加一个新能力: 允许企业微信里的群聊和 channel 里的 topic 与 wezard room 变成多对一的关系 —— 一个 room 可以绑定多个信息源, 并可以灵活地在多个信息源里回复。应用: ① channel host 判定是自己的任务, 就直接绑定自己要回复的这个帖子的 topic 进当前的 room; ② host 判定这个对话和之前的某个 room 高度相关, 也可以绑定。绑定时要看条件和相关程度, 与「是否复用已有成员」的逻辑相通。
 
 现状追踪 (为什么人会看到「直接新起 room 和 host」):
 
@@ -113,7 +113,7 @@ roomOf(source) = bindIndex.get(source) ?? source        // 恒等回落 = 存量
 
 **兜底 〔已删: `decideTimeoutMin` 随首触一起删〕**: host 被唤醒后 `rooms.binding.decideTimeoutMin` (缺省 10) 内没有 bind 也没有显式「另起」→ daemon 自动走出口 3 (不丢话、不卡接待: 现行行为就是兜底)。监督线: overdue 两级提醒照常生效。
 
-### 5.2 证据与相关度 (与复用 wizard 同构)
+### 5.2 证据与相关度 (与复用成员同构)
 
 `room_bind` 不带参数 dry-run (或配一个 `binding_candidates` 只读工具) 时, daemon 给出**候选 room + 证据行**, 排序与否决与 `route_candidates` 同一套词汇:
 
@@ -130,11 +130,11 @@ roomOf(source) = bindIndex.get(source) ?? source        // 恒等回落 = 存量
 
 阈值归 `rooms.binding.*` 配置 (simMin / busyWindowMin; `decideTimeoutMin` 已删), 全部 hot-read。
 
-### 5.3 与「复用已有 wizard」的关系
+### 5.3 与「复用已有成员」的关系
 
-| | 复用 wizard (delegate/route_candidates) | 绑定源 (本设计) |
+| | 复用成员 (delegate/route_candidates) | 绑定源 (本设计) |
 |---|---|---|
-| 复用什么 | 身份 (哪个 wizard 干) | 对话 (哪份账本承载) |
+| 复用什么 | 身份 (哪个成员干) | 对话 (哪份账本承载) |
 | 判定者 | daemon `decide` 确定性取首个 + veto | **host 模型判**, daemon 只给证据 + 硬门 |
 | 成本线 | 冷缓存大 ctx → 唤醒成本 | 绑定 = 0 新实例 (省一份上下文); 另起 = 新实例一份 |
 | 否决词 | 弱证据 / busy / 不值 / 冷缓存 | 空 room / 死 room / 跨 bot / 已绑定 |
@@ -152,7 +152,7 @@ roomOf(source) = bindIndex.get(source) ?? source        // 恒等回落 = 存量
 - **存量零数据迁移**: 无绑定 → 恒等回落, 现行为逐字节不变。唯一「迁移」是 boot 索引重建 + 对账闸 (§3.2), 属代码路径非数据改写; 红线照走: 线上先备份 `~/.wezard/state/rooms` (字节原样), 演练至少一遍真 daemon (临时 HOME + 临时端口) 验「内存索引 = 账本重放」。
 - reload: bind 索引随 boot 重建; 在途轮次不受影响 (行上 src 已落死)。
 - 解绑: 源回落恒等 —— 帖子源下一条消息时帖子 room 才按需诞生 (现行 lazy 语义); 群源回到自己的 1:1 room (原 room 与管家实例原样保留, 解绑即恢复)。
-- **〔已删 2026-11-27: 频道没有 room, 无补拉〕 频道成员补拉自愈**: boot (与 `settleBoundChannel` / `channel-rebind` 同钩子) 幂等补拉**存量**帖子 room 的 host 实例进频道 room —— 条件: 频道已绑定、频道 room 有 host、实例仍在册 (stop/忘掉的跳过)。与 channel-rebind 的补座位同风格; 一频道一帖一实例本是现状实例数, 成员表变长只是把它们显出来。若频道 room 尚无 wizard host (引导期), 不拉 —— 首个被拉者会按最早序变成 host。
+- **〔已删 2026-11-27: 频道没有 room, 无补拉〕 频道成员补拉自愈**: boot (与 `settleBoundChannel` / `channel-rebind` 同钩子) 幂等补拉**存量**帖子 room 的 host 实例进频道 room —— 条件: 频道已绑定、频道 room 有 host、实例仍在册 (stop/忘掉的跳过)。与 channel-rebind 的补座位同风格; 一频道一帖一实例本是现状实例数, 成员表变长只是把它们显出来。若频道 room 尚无成员 host (引导期), 不拉 —— 首个被拉者会按最早序变成 host。
 - `channel-rebind` (频道换绑工作区) 正交: 换的是类与实例; 本设计换的是话的去处。帖子源被绑进别的 room 时, 频道换绑不动绑定。
 - 出站占位气泡 / 审批卡 / AskUserQuestion: 按「发生源」路由 (§4.2 表), 审批卡投 asker 私聊的现行逻辑不变。
 

@@ -9,9 +9,9 @@
 
 > **修订 (2026-11-24, monitor → perceptron, 人拍板 9e7dbc47.4 / 090407fa.3; 门控二次纠正 9e7dbc47.9)**:
 > ① 判决输出**名单** (多目标) + `reason`, 落一条 `perceive` op (`{duty, to[], asker, by, why?}`) —— 仍不写消息行, 名单逐个开 duty, fold 记 verdict 供 rolepage (人话行挂「感知 → .A, .B · 理由」chip); **空判决不落任何记录**。
-> ② **门控替换 §2.2 的「频道落定即建」, 且不按成员数 (人二次拍板: channel 里只有一个 wizard 也需要感知)**: 是否建 / 是否接管 = 该 room 是否存在 wizard 成员 (含单管家 room / 频道), 频道 / 帖子 / **群**一视同仁, **不回落 host 兜底**; 例外: 单聊 (人私聊 = 直接说给全局管家) / `.me` 独立对话 / 引导中的群与频道 (`needsOnboarding` / `channelMonitorWanted` 守卫) —— 这几类照旧落 host。judge 的 `toMonitor` 另加 `origin!=="migrate"`。
+> ② **门控替换 §2.2 的「频道落定即建」, 且不按成员数 (人二次拍板: channel 里只有一个成员也需要感知)**: 是否建 / 是否接管 = 该 room 是否存在 agent 成员 (含单管家 room / 频道), 频道 / 帖子 / **群**一视同仁, **不回落 host 兜底**; 例外: 单聊 (人私聊 = 直接说给全局管家) / `.me` 独立对话 / 引导中的群与频道 (`needsOnboarding` / `channelMonitorWanted` 守卫) —— 这几类照旧落 host。judge 的 `toMonitor` 另加 `origin!=="migrate"`。
 > ③ **懒建不预起 pane**: 建 perceptron 的唯一入口是 room-hub append 钩子 (第一条需要感知的人话触发), 只建身份 + join; 首次唤醒由泵冷启动 (档位由 steward-model 强制), 闲时可被 pane 资源回收。原 ensureMonitor 的预建调用点 (boot / 频道落定 / 换绑 / steward 自愈) 全部删除。
-> ④ 宪章 / 工具描述改写: 候选 = 本 room wizard 成员减自己, 逐个**结合其职责**判断, 名单「少而准」; 概念面改叫 perceptron (账本 role 值与 WizardKind 沿用 "monitor", 旧 assign op / activate trigger 行重放兼容)。
+> ④ 宪章 / 工具描述改写: 候选 = 本 room 的 agent 成员减自己, 逐个**结合其职责**判断, 名单「少而准」; 概念面改叫 perceptron (账本 role 值与 WizardKind 沿用 "monitor", 旧 assign op / activate trigger 行重放兼容)。
 
 人在 wezard dev 群里拍板 (6b664ebb.361 → .370)。术语: **频道** = 企微 channel (代码 topic_id); **帖子** = 人说的 topic (代码 post_id, 原生帧 chatid = 帖子自己的 chat:opk…)。
 
@@ -38,7 +38,7 @@
    (人 2026-11-23「绑定工作区为 cc-wecom」; `POST /mirror/channel/rebind`, 实现在 daemon/channel-rebind.ts)。
    - 频道 = 一条 `<bot, steward, workspace>` 的类绑定 (`wrc.channel.steward.<topic>` 存**类名**);
      换绑后这个频道的管家身份就是新目录的类, 帖子级的旧 `chatPolicy.<帖子>.steward` 一并清掉。
-   - 新实例坐 **1 号座** (host = 加入序最小的 wizard 成员), 所以 host 真的换人。
+   - 新实例坐 **1 号座** (host = 加入序最小的成员), 所以 host 真的换人。
    - **旧 host 不离开 room**: 它手上可能还有没交代的件, leave 会把它们全部 canceled (那是人的提问)。
      它只是不再是 host / 不再算本 room 的管家 (手闸与宪章随之不再算它), 会话、名字、记录一个都不动。
    - 幂等: 已绑这个类 = 只补座位; 本 room 已有这个类的实例 = 不写任何 op。
@@ -58,7 +58,7 @@
   - 唤醒泵: 行本身在未读里且有 assign op 开的未关 duty = 待唤醒 (不靠 trigger 行的 wake 列表);
   - to 为空 = 判定不回应: 不落 op、不开 duty、不留账本行。
   - **存量兼容**: 旧账本的 trigger sys:"activate" 行照旧重放开 duty (dutiesOpenedBy 的 activate 分支与 t8 渲染保留), 新行为不再产生。
-- **judgeActivate 校验**: 只有 monitor 能判决; re 必须是本 room 最后一条人话; to 是本 room 的 wizard 成员; 同一条人话只能激活一次 (含存量 trigger 行)。
+- **judgeActivate 校验**: 只有 monitor 能判决; re 必须是本 room 最后一条人话; to 是本 room 的 agent 成员; 同一条人话只能激活一次 (含存量 trigger 行)。
 - **move 行**: 读侧 fold 保留, 老账本里的 move 行照常折叠; 写入方随 room_transfer 一起删。
 
 ### 2.2 monitor 身份与生命周期 (daemon)
@@ -68,7 +68,7 @@
 - **工具面硬限** (参照 approval.ts:2140 guideRefusal, REPL 下钻同 25179b4):
   - 只放行 room_read、read_channel、wizard_roster、room_activate、handoff;
   - 其余工具一律拒绝, 包括 chat_say / chat_reply / chat_ask / notify / send_file / 改文件。
-- **MCP 新工具 room_activate({re, to?})**: re 是最后一条用户消息的 id, to 是名字; 不给 to = 不回应。判决只落 assign op + daemon.log, **不写消息行**(2026-11-23)。charter 里给 monitor 一段专用说明, 其它 wizard 的 charter 不列这个工具。
+- **MCP 新工具 room_activate({re, to?})**: re 是最后一条用户消息的 id, to 是名字; 不给 to = 不回应。判决只落 assign op + daemon.log, **不写消息行**(2026-11-23)。charter 里给 monitor 一段专用说明, 其它成员的 charter 不列这个工具。
 - **失败处理**: monitor 没确认收到 (粘贴失败 / uncertain / pane 死了) → 不投递给任何人; 游标不动, 由 wake pump 重试, pane 死了按冷启动重生。
   - 不写 undelivered 行, 不回落 host; 日志在状态变化时记一行 warn。
   - room-watchdog 不对 monitor 写 canceled, 它名下本来就没有 duty。

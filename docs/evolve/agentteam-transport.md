@@ -135,7 +135,7 @@ interface Transport {
 
 ### room id 与身份: **企微旧 id 一个不改**
 
-- 现存 `chat:<id>` / `user:<id>` / `topic:<T>/<P>` / `chat:wx_…` 隐式归 `wecom` / `weixin` —— 账本、`allowFrom`、`chatPolicy`、`defaultChat`、wizard target key 全部原样可读, **不做账本迁移**。
+- 现存 `chat:<id>` / `user:<id>` / `topic:<T>/<P>` / `chat:wx_…` 隐式归 `wecom` / `weixin` —— 账本、`allowFrom`、`chatPolicy`、`defaultChat`、成员 target key 全部原样可读, **不做账本迁移**。
 - 新传输带命名空间: `feishu:chat:<oc_…>` / `feishu:user:<ou_…>` / `feishu:thread:<chat>/<root>`, `slack:chat:<C…>` / `slack:user:<U…>` / `slack:thread:<C>/<ts>`。人的 `Who.id` 同理 (`feishu:ou_…`), `human:<id>` 寻址不变。
 - `session-label.ts` 的 `baseOfKey` / `tagOfKey` 本来就按 `#` 切, 对新前缀天然成立; 散落各处的「剥 `chat:|user:` 前缀拿 chatid」(outbound / ask / approval / claim / aibot-media / reach / last-response 九处) 全收进各适配器的 `addrOf`。
 
@@ -150,7 +150,7 @@ interface Transport {
 | `thread` | 容器里的一个帖子 / 线程 (一帖一 room) | topic-post | ✓ | `threads` + `send` 回根帖; `createThread` 才能「chat_say 到容器 = 开新帖」 | 传输无 threads → 该传输不提供 thread room; 卡片走 `cardTarget` 改投 |
 | `container` | 帖子容器 (频道 / Slack channel / 飞书话题群), 本身不是可写 room, 只是开新帖的地址 + host 类绑定点 | channel (`chat:<topic_id>`) | — | `createThread`, 可选 `history` | — |
 | `me` | `.me` 路由 | me | ✓ | 在原发生地 cover 占位 | 回落 direct |
-| `dm` / `adhoc` | wizard 之间 | 同 | ✗ | 无 | — |
+| `dm` / `adhoc` | 成员之间 | 同 | ✗ | 无 | — |
 
 规则从 id 前缀挪到 kind 表上: `bound` (镜像 msg 行)、无点名人话交给 host / perceptron、是否 onboarding、host 类按容器绑定 (`wrc.channel.steward.<container>`) 再每帖一实例 —— 这些今天散在 `isBoundRoom` / `roomMark` / `ensureTopicRoom` 的 if 里, 改成查表。入站选 room 收成一个 `resolveInboundRoom(HumanLine)`: bind > 已有 thread room > 适配器遗留钩子 (企微 `opk` 配对) > 新 id。
 
@@ -215,7 +215,7 @@ P2-contract ──┬─► P2-wecom ──► P2-cut-{room,cards,bridge} ─┐
 
 ## 6. 待 admin 拍板
 
-1. **企微旧 room id 不迁移** (隐式归 wecom, 新传输带前缀) —— 推荐, 否则要改写全部账本 / 配置 / wizard key。
+1. **企微旧 room id 不迁移** (隐式归 wecom, 新传输带前缀) —— 推荐, 否则要改写全部账本 / 配置 / 成员 key。
 2. **飞书、Slack 真机凭据**: 阶段 2 适配器节点先靠 mock 契约测试交付, 真机冒烟需要你建飞书自建应用 (App ID / Secret, 开长连接事件 + 卡片回调) 与 Slack app (Socket Mode 的 app token + bot token), 放进 `secrets.json` 的 `transports.*`。
 3. **改名范围**: 推荐上表「用户可见层全改 + 数据标识读两种写新的 + 旧 `wezard` bin 别名保留一个大版本」。
 4. 审批卡点击不校验 approvers (§1 末): 是否在 P2-cut-cards 顺手加闸。

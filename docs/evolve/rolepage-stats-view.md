@@ -1,7 +1,7 @@
 # rolepage 整体统计视图: 可行性与设计
 
 状态: 设计稿, 未改代码。2026-12-07, 需求来自群消息 `7aeb85fc.708`。
-目标: 在 rolepage 里看 **模型什么时候变慢**、**wizard 什么时候停下来**, 用来调并行度 / 协作方式 / daemon 行为。
+目标: 在 rolepage 里看 **模型什么时候变慢**、**成员什么时候停下来**, 用来调并行度 / 协作方式 / daemon 行为。
 
 标记: **[测]** 本机实测 · **[读]** 读代码得到 · **[推]** 推断, 未验证。
 
@@ -47,17 +47,17 @@
 - `system.subtype = turn_duration` 行带 `durationMs` (7 天 2068 行)。
 - 全机 1.5GB, 本工作区 162 个文件, 最早 11-20。`~/.claude/settings.json` 没设 `cleanupPeriodDays`; CLI 自己多久清一次 **没查证**, 回填要趁早。
 - 调用耗时的定义: `上一行 (user / tool_result) 的时刻 → 该 message.id 最后一行的时刻`。它是 **排队 + 首字 + 生成** 的合计, 含 thinking; 拿不到纯 TTFT。「首块耗时」(到第一条 assistant 行) 可作 TTFT 的上界。tok/s = `output_tokens / 耗时`, 只统计输出 ≥ 300 tok 的调用 (`TPS_MIN_OUT`) —— 短调用的耗时全由排队 + 首字主导, 速率被压得没有意义。
-- 坑: clone 的 transcript 以父会话的历史开头 (codebuddy 是字节拷贝), 回填必须按 `message.id` 全局去重; 实时路径不受影响 (mirror 本来就丢 `bornAt` 之前的轮)。subagent 在 `<sid>/subagents/agent-*.jsonl`, 记在父 wizard 名下并打标。codex 的 rollout 格式不同 (`shared/codex.ts`), 一期只给轮粒度。
+- 坑: clone 的 transcript 以父会话的历史开头 (codebuddy 是字节拷贝), 回填必须按 `message.id` 全局去重; 实时路径不受影响 (mirror 本来就丢 `bornAt` 之前的轮)。subagent 在 `<sid>/subagents/agent-*.jsonl`, 记在父成员名下并打标。codex 的 rollout 格式不同 (`shared/codex.ts`), 一期只给轮粒度。
 
 ### 1.3 room 账本 (`<stateDir>/rooms/*.jsonl`, 402 个文件, 11.6MB) [测]
 - 永久保留, 每行有 `at`。`sys` 行累计: `overdue-remind` 450 · `pane-revive` 109 · `overdue-group` 66 · `undelivered` 64。
 - 叫醒延迟 = `msg` 行 (`wake∋uid`) 的 `at` → 该成员 `seen` 行的 `at` (贴入确认) → 那一轮第一条 assistant 行。前半段是「pane 忙着排队 + 冷启动」, 后半段是模型首响。
-- duty 开着的区间 (`openDuties` / `dutyFacts`, `shared/room-view.ts`) 减去处理人的轮区间 = **账开着但没人在跑** 的时间, 这是「wizard 停下来」最直接的口径。
+- duty 开着的区间 (`openDuties` / `dutyFacts`, `shared/room-view.ts`) 减去处理人的轮区间 = **账开着但没人在跑** 的时间, 这是「成员停下来」最直接的口径。
 
 ### 1.4 busy / parked / pane [读]
 - `collectWorldFacts` (`daemon/index.ts:3334` 附近) 逐 pane 问 tmux 得 `busy` / `alive` / `parked` (`m.parkedNow`) / `waiting` (挂着的审批) / `cacheCold`, 5s 缓存, **只在页面轮询时才算, 不留历史**。
 - `metrics.jsonl` (`daemon/store-metrics.ts`): 5 分钟一行, `panes{total,cli}` / `rssMb` / `fd` / `loopLagMs` / `slowTasks` / `toolP50Ms`; 5MB 轮转留 1 份, 现在 2051 行 1.2MB ≈ 7 天, 所以大约能留 40 天 [推]。
-- 缺: 分状态的 wizard 计数、MemAvailable / swap、未投递的唤醒数。earlyoom 杀 pane 没有任何记录, 只能拿 `pane-revive` 行当代理。
+- 缺: 分状态的成员计数、MemAvailable / swap、未投递的唤醒数。earlyoom 杀 pane 没有任何记录, 只能拿 `pane-revive` 行当代理。
 
 ## 2. 设计
 
@@ -93,7 +93,7 @@
 - **存直方图不存分位数** (对数分箱, 0.5s 起每档 ×2, 12 档): 直方图可以相加, 所以 5 分钟桶能无损并成 30 分钟 / 2 小时桶, 分位数在出口处从直方图读 (误差 ≤ 一档)。
 - 过去的日子不可变: 第一次被请求时算一份 `YYYY-MM-DD.agg.json` (5 分钟桶, 稀疏, 估 30~60KB), 之后直接读。今天的那份每次从原始日文件现算 (≤0.6MB), 30s 缓存。
 - 窗口 → 步长: 6h / 24h → 5 分钟 (≤288 桶) · 7d → 30 分钟 (336) · 30d → 2 小时 (360)。回包 ≤ ~100KB。
-- 泳道另给: 窗口内最活跃的前 N 个 wizard 的 `t` 区间原样返回 (24h 约 340 段), 只在 6h / 24h 窗口提供。
+- 泳道另给: 窗口内最活跃的前 N 个成员的 `t` 区间原样返回 (24h 约 340 段), 只在 6h / 24h 窗口提供。
 
 ### 2.3 路由与 svr
 
@@ -113,7 +113,7 @@
 2. **用量**: 按模型堆叠柱; 切换 输出 tokens / 总 tokens / 调用数。
 3. **延迟**: 每个模型一条 p50 实线 + p90 虚线; 切换成 tok/s; `<synthetic>` 行在轴上打点。这张图回答「模型什么时候变慢」。
 4. **并行**: 阶梯面积 —— 工作中 / 卡审批 / 闲着但欠账; 叠一条「同时在跑的轮」的 max 线和一条细的 MemAvailable 线。采样行出现之前的历史只有 max 线。
-5. **停滞泳道** (6h / 24h): 一行一个 wizard, 轮画成段, 段内按 模型 / 工具 / 审批 着色; 段之间的空白若落在它有 duty 开着的时候就标红底; `overdue-remind` / `undelivered` / `pane-revive` / 叫醒慢 (超阈值) 打标记。点一段 → 用现有 `/api/turn` 打开那一轮 (turn store 还留着才有, 即约 24h 内)。这张图回答「wizard 什么时候停下来、停在哪」。
+5. **停滞泳道** (6h / 24h): 一行一个成员, 轮画成段, 段内按 模型 / 工具 / 审批 着色; 段之间的空白若落在它有 duty 开着的时候就标红底; `overdue-remind` / `undelivered` / `pane-revive` / 叫醒慢 (超阈值) 打标记。点一段 → 用现有 `/api/turn` 打开那一轮 (turn store 还留着才有, 即约 24h 内)。这张图回答「成员什么时候停下来、停在哪」。
 6. **daemon**: loop lag p99 · RSS · 慢后台任务, 直接读 `metrics.jsonl`, 5 分钟粒度。
 
 **后续 (2026-12-23, admin 消息 824)**: ① 泳道图例分三组 (条带·状态 / 标记·账本事件 / 连线·依赖), 底色与标记各自画出图上的样子, 含义不再靠颜色词互指; ② 泳道间画依赖连线 = duty 的 `for` 血缘 (父账处理人 → 子账处理人, 落在子账开账那一刻; `shared/lane-deps.ts`, `/api/stats?lanes=1` 回 `deps`), 可开关; ③ 并行图可选桶宽 实时(15s) / 1 分 / 30 分 / 1h / 3h / 6h / 24h, 上限 = 所选时间窗, 细桶读原始行 (`/api/stats?bucket=` 回 `parallel`)。
@@ -145,7 +145,7 @@
 
 **P3 · 状态采样 + 停滞**
 - 60s 采样行 · `room-hub` 追加门后的 `r` 行 · 并行图的分状态面积 · 停滞泳道 · 时间分解 · daemon 那张图。
-- 验收: (a) 人为让一个 wizard 卡在审批卡上 3 分钟, 并行图出现 parked、泳道该段标审批; (b) 一条 `overdue-remind` 在泳道上有标记, 时刻与账本行一致; (c) 叫醒延迟的 p50 与手工从账本算的一致。
+- 验收: (a) 人为让一个成员卡在审批卡上 3 分钟, 并行图出现 parked、泳道该段标审批; (b) 一条 `overdue-remind` 在泳道上有标记, 时刻与账本行一致; (c) 叫醒延迟的 p50 与手工从账本算的一致。
 
 **之后可选, 本次不做**: 延迟超过自身 7 天基线 N 倍时往 home 群发一行 notice; 按 tier / 按 workspace 分组; codex 的逐调用数据。
 
