@@ -75,7 +75,7 @@ import { bindCandidates, planBind, planUnbind } from "./room-bind.js";
 import { stewardRoute as resolveSteward } from "./steward.js";
 import { repairStewardInstances, unspawnedStewards } from "./steward-repair.js";
 import { createRoomWatchdog, parsePaneIds, watchedPaneOf } from "./room-watchdog.js";
-import { createBubbleTable, gcBubbles, isHandleBubble, type Bubble } from "./bubble-table.js";
+import { createBubbleTable, gcBubbles, isHandleBubble, rowOpenIn, type Bubble } from "./bubble-table.js";
 import { recordStatRows } from "./stats-log.js";
 import { owesSplitOf, readMem, sampledCandidatesOf, sampleOf } from "./stats-sampler.js";
 import { statEventsOfOps } from "../shared/stats-events.js";
@@ -1510,8 +1510,7 @@ const main = async (): Promise<void> => {
       closeCard: async (h) => { await registry.byId(h.transport, h.account)?.placeholder?.close(h); },
       rowOpen: (room, row) => {
         try {
-          const s = roomState(room);
-          return s?.byId.has(row) ? [...s.duties.values()].some((d) => d.msg === row && !d.closed) : undefined;
+          return rowOpenIn(roomState(room), row);
         } catch { return undefined; }
       },
       log: bubbleLog,

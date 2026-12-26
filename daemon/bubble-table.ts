@@ -8,6 +8,7 @@
 //
 // 本模块只管表与时机, 不认识企微 SDK / 传输: 真正的 open / cover / close 全从 deps 注入 (测试 = 假实现)。
 import type { JsonMap } from "../shared/json-map-store.js";
+import { wasActivated, type RoomState } from "../shared/room.js";
 import type { ReplyHandle } from "../shared/transport.js";
 
 export interface FrameBubble { frame: Record<string, unknown>; expires: number }
@@ -31,6 +32,17 @@ export const dueHandles = (
     if (b.expires <= now) return [{ msgid, why: "expired" as const }];
     return rowOpen(b.room, b.row) === false ? [{ msgid, why: "settled" as const }] : [];
   });
+
+/** 这行人话的账还挂着吗 (纯; undefined = 账本里没有这行, 不动)。
+ *  有未关的 duty 算挂着; **交给 monitor 且还没判** 也算 —— monitor 行本身不开 duty, 判决 (activate / perceive) 才在被点名者名下开,
+ *  判之前 duty 为空 ≠ 已了结。把它当「已了结」会在占位卡刚开出的下一拍就把它撤回 (飞书话题群里人看到的「corps recalled a message.」);
+ *  monitor 判不回应 / 一直没判的, 由卡自己的 expires 兜底撤回。 */
+export const rowOpenIn = (s: Pick<RoomState, "byId" | "duties" | "msgs"> | undefined, row: string): boolean | undefined => {
+  const m = s?.byId.get(row);
+  if (!s || !m) return undefined;
+  if ([...s.duties.values()].some((d) => d.msg === row && !d.closed)) return true;
+  return m.kind === "say" && m.monitor === true && !wasActivated(s as RoomState, row);
+};
 
 export interface BubbleLog {
   info: (o: Record<string, unknown>, msg: string) => void;
