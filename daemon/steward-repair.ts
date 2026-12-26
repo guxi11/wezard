@@ -41,7 +41,13 @@ export const instanceAliases = (store: WizardStore | undefined): Array<{ from: s
   return out;
 };
 
-/** 这个 room 里属于**别的 room** 的分身成员 (按身份去重: 一个管家在别人的 room 里只用一条)。 */
+/** 这条成员是 daemon 自己落的座位 (旧 bind-existing 把别的 room 的分身 join 进来当 host 就是 by=daemon 的
+ *  invite / founder)。人 / host / 成员邀请、点名、批准入座的 (by 是人或成员, 或 via 是 mention / approve / spawn …)
+ *  是明确的入座意图, 不是坏数据 —— 自愈不碰。 */
+const seatedByDaemon = (m: { by: Who; via: string }): boolean =>
+  m.by.kind === "daemon" && (m.via === "invite" || m.via === "founder");
+
+/** 这个 room 里属于**别的 room** 且由 daemon 自己落座的分身成员 (按身份去重: 一个管家在别人的 room 里只用一条)。 */
 export const foreignClassMembers = (
   store: WizardStore | undefined,
   room: string,
@@ -52,7 +58,7 @@ export const foreignClassMembers = (
   const out: Array<{ identity: string; who: Who; target: string }> = [];
   const seen = new Set<string>();
   for (const m of s.members.values()) {
-    if (m.who.kind !== "wizard") continue;
+    if (m.who.kind !== "wizard" || !seatedByDaemon(m)) continue;
     const rec = store.byUid(m.who.id);
     if (!rec || rec.ordinal === undefined || baseOfKey(rec.target) === room) continue;
     const identity = identityOf(rec);
