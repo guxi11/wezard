@@ -12,6 +12,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { BRAND_EMOJI } from "../shared/brand-ids.js";
 import { daemonRequest } from "../shared/daemon-client.js";
 import { DAEMON_TOKEN_HEADER, readDaemonToken } from "../shared/daemon-token.js";
 import { EFFORTS } from "../shared/effort.js";
@@ -133,7 +134,7 @@ const unwrapCandidates = (r: DaemonReply) =>
 // 地址语法只有一套, 每个吃地址的工具都把它原样重述一遍: 模型单看一个 schema
 // 时没有别的地方能学到它, 而猜出来的地址会安静地指向另一个 wizard 的终端。
 const ADDRESS_DOC =
-  "成员的名字 —— 全机唯一, 它就是地址: 写裸名 `'fix'` 即可 (人面前的气泡头显示 `👮 fix`, emoji 随成员档位变; 成员之间与 rolepage 都显示裸名; 带 `'.fix'` / `'👮 fix'` 前缀也认), 不分它住在哪个群。`''` = 你这个聊天的默认成员。永远别自己拼 key: wizard_roster / spawn_wizard / clone_wizard 返回的名字 (或 409 里的 `address`) 原样传回来。";
+  "成员的名字 —— 全机唯一, 它就是地址: 写裸名 `'fix'` 即可 (人面前的气泡头显示 `" + BRAND_EMOJI + " fix`, 所有成员同一个 emoji, 不随档位变; 成员之间与 rolepage 都显示裸名; 带 `'.fix'` 前缀也认, 旧的带 emoji 前缀写法同样认), 不分它住在哪个群。`''` = 你这个聊天的默认成员。永远别自己拼 key: wizard_roster / spawn_wizard / clone_wizard 返回的名字 (或 409 里的 `address`) 原样传回来。";
 
 // 生 wizard 的三个工具共用: 模型名是口语, 落地的是 `/model` 列表里最接近的那一项。
 const MODEL_DOC =
@@ -207,7 +208,7 @@ const runDelegate = async (tool: string, a: z.infer<z.ZodObject<typeof DELEGATE_
   return unwrap(tool, await daemonPost("/dispatch", a));
 };
 
-// 生孩子与分身是两个操作, 不是一个开关的两档: 一个白纸起步、可以去别的目录;
+// 生孩子与克隆是两个操作, 不是一个开关的两档: 一个白纸起步、可以去别的目录;
 // 一个 fork 调用方此刻的上下文、必须留在原地。拆成两个工具, 模型选的是动词,
 // 而不是在一个布尔上猜。两者落到同一条路由 (`inherit` 由工具定死)。
 const offspringShape = {
@@ -254,7 +255,7 @@ const bear = (tool: string, inherit: boolean) => async (a: Offspring) => {
 
 const OFFSPRING_TAIL =
   "选 `tier:\"ultra\"` 时只给真正复杂 / 重要 / 策略性的事, 并同时拉一个 `tier:\"standard\"` 进同一 room 承担执行 (ultra 禁止亲自 push、禁止做简单 / 机械的活)。" +
-  "名字全局唯一: 撞上的成员静默超过一天就直接顶掉它、名字归新的; 撞上一个还在的成员返回 409, 附 `alive` / `busy` / `idleForMs` —— 据此分辨它是真在干活 (换个名字) 还是冷绑定 (先 stop_wizard 再同名重生); 返回里的 `name` 是落定的名字。 它自己也能再生分身, 层级不限; 名下同时活着的有上限。" + " " + DISPATCH_SAID_DOC + RESULT_IS_JSON_TEXT;
+  "名字全局唯一: 撞上的成员静默超过一天就直接顶掉它、名字归新的; 撞上一个还在的成员返回 409, 附 `alive` / `busy` / `idleForMs` —— 据此分辨它是真在干活 (换个名字) 还是冷绑定 (先 stop_wizard 再同名重生); 返回里的 `name` 是落定的名字。 它自己也能再生克隆, 层级不限; 名下同时活着的有上限。" + " " + DISPATCH_SAID_DOC + RESULT_IS_JSON_TEXT;
 
 // Every call builds a fresh server: the SDK binds one server to one transport (and
 // JSON-RPC ids are per-connection), so a daemon-side http endpoint that serves many
@@ -448,14 +449,14 @@ export const createCorpsServer = (): McpServer => {
       description:
         "**只有新群引导会话能调** (引导期由 daemon 起在 <chat>#guide 的那个), 其余调用 403 —— 已绑过 / 绑定完成就不要再调。"
         + "把本群管家定下来: 给 workspace (目录; 要新建就 create:true —— 只建最后一级, 父目录必须已存在, 且必须在 $HOME 下) 或给 name (已有管家)。"
-        + "人一句话里的三件事可以一次办完: workspace + create (目录) + name (给**新**管家起的名字, 与 workspace 同给; 实例会叫 <name>-1) + roomName (本群显示名)。"
+        + "人一句话里的三件事可以一次办完: workspace + create (目录) + name (给**新**管家起的名字, 与 workspace 同给; 分身会叫 <name>-1) + roomName (本群显示名)。"
         + "成功 = 绑定完成、引导结束: 管家进 room 接手, 人的原话连 duty 一起转给它; 你这一轮到此为止, 不要再说话、不要再调工具。"
         + "失败 = 4xx 带原因 (目录不存在 / 父目录不在 / 名字没认出 / 管家名被占用或非法), 引导继续, 用 chat_reply 向人追问或如实回报。"
         + "绑定之外的任何要求都不要自己做 —— 绑定后连原话一起交给管家。",
       inputSchema: currentAddressSchema({
         workspace: z.string().optional().describe("管家的工作目录 (绝对路径或 ~ 开头)。要建目录就同时给 create:true。"),
         create: z.boolean().optional().describe("workspace 不存在时建它 (只建最后一级; 父目录必须已存在; 必须在 $HOME 下)。"),
-        name: z.string().optional().describe("给新管家起的名字 (与 workspace 同给; 类名, 实例为 <name>-1, 全机唯一); 只给 name 不给 workspace = 绑一个已有管家。"),
+        name: z.string().optional().describe("给新管家起的名字 (与 workspace 同给; 管家名, 分身为 <name>-1, 全机唯一); 只给 name 不给 workspace = 绑一个已有管家。"),
         roomName: z.string().optional().describe("顺手把本群起个显示名 (rolepage 用)。"),
       }),
     },
@@ -581,7 +582,7 @@ export const createCorpsServer = (): McpServer => {
     {
       title: "Perceive who should answer the last human message (perceptron only)",
       description:
-        "perceptron 的感知判决: 把本 room 最后一条人话在 `to` 名单里**每个成员**名下开成 duty 并唤醒。**判决不写消息行** —— 被激活者只看到人的原话; 名单与理由落在判决记录 (perceive op), rolepage 可见。不给 `to` (或空) = 判不回应: 不开 duty、不投递、不落任何记录。同一条人话只能判一次。只有本 room 的 perceptron 能调, 别的成员一律 403。`to` 里的 `host` 是保留地址 = 本 room 此刻的 host（新帖 room 的 host 刚领号诞生、从没发过言, 账本和名册里都看不到名字: 写 `host`, 不要猜实例名, 更不要填别的 room 的实例）。",
+        "perceptron 的感知判决: 把本 room 最后一条人话在 `to` 名单里**每个成员**名下开成 duty 并唤醒。**判决不写消息行** —— 被激活者只看到人的原话; 名单与理由落在判决记录 (perceive op), rolepage 可见。不给 `to` (或空) = 判不回应: 不开 duty、不投递、不落任何记录。同一条人话只能判一次。只有本 room 的 perceptron 能调, 别的成员一律 403。`to` 里的 `host` 是保留地址 = 本 room 此刻的 host（新帖 room 的 host 刚领号诞生、从没发过言, 账本和名册里都看不到名字: 写 `host`, 不要猜分身名, 更不要填别的 room 的分身）。",
       inputSchema: currentAddressSchema({
         re: z.string().describe("最后一条人话的消息 id (账本行首方括号里的 id)。"),
         to: z.union([z.string(), z.array(z.string())]).optional().describe("应回应的成员名单 (成员名, 可多个; `host` = 本 room 的 host); 省略 / 空 = 不回应。"),
@@ -681,7 +682,7 @@ export const createCorpsServer = (): McpServer => {
     "room_unbind",
     {
       title: "Unbind an info source from this room (host / human only)",
-      description: "解除本 room 对一个信息源的绑定 (只有目标 room 的 host 或人能解)。解绑后源**回落恒等**: 群源回到自己的 1:1 room (原 room 与管家实例原样保留); 存量的帖子源 (早先 room_bind 过的) 回落成帖子自己的 room (下一条消息时才按需诞生, lazy)。之后再想合并对话就重新 room_bind。",
+      description: "解除本 room 对一个信息源的绑定 (只有目标 room 的 host 或人能解)。解绑后源**回落恒等**: 群源回到自己的 1:1 room (原 room 与管家分身原样保留); 存量的帖子源 (早先 room_bind 过的) 回落成帖子自己的 room (下一条消息时才按需诞生, lazy)。之后再想合并对话就重新 room_bind。",
       inputSchema: currentAddressSchema({
         source: z.string().describe("要解绑的源 base principal (与 room_bind 时给的一样)。"),
         room: z.string().optional().describe("从哪个 room 解: 缺省 = 唤醒你这一轮的 room。"),
@@ -746,7 +747,7 @@ export const createCorpsServer = (): McpServer => {
     {
       title: "Post a message into a room for people to read",
       description:
-        "把一段 markdown 发进一个或多个 room **给人看**: 不唤醒任何成员、不点名、不开 duty。绑定 room 里它作为一条消息进企微 (气泡头自动署你的名字), dm / adhoc 只在 rolepage。和 chat_say 的区别只在落点: notify 发去别的 room, chat_say 说在你此刻所在的 room。长活跑完通知另一个群、批量分身收工后把汇总播给发起方、定时任务把结论送到该看的人那里, 都用它。\n" +
+        "把一段 markdown 发进一个或多个 room **给人看**: 不唤醒任何成员、不点名、不开 duty。绑定 room 里它作为一条消息进企微 (气泡头自动署你的名字), dm / adhoc 只在 rolepage。和 chat_say 的区别只在落点: notify 发去别的 room, chat_say 说在你此刻所在的 room。长活跑完通知另一个群、批量克隆收工后把汇总播给发起方、定时任务把结论送到该看的人那里, 都用它。\n" +
         "给谁看是 room 的事 —— 说话的对象是 room, 不再是某个收件人。",
       inputSchema: currentAddressSchema({
         room: z
@@ -920,15 +921,15 @@ export const createCorpsServer = (): McpServer => {
 
   // ── Wizard: 会话的身份 ─────────────────────────────────────────────────────
   // 一个绑定到聊天的会话就是一个 wizard —— 有名字、有工作区、有职责、有记忆、能生
-  // 分身。这些工具是它认识自己、认识同伴、以及扩编/收编的全部入口。身份本身在
+  // 克隆。这些工具是它认识自己、认识同伴、以及扩编/收编的全部入口。身份本身在
   // spawn 时已经写进了系统提示, 所以这里回答的是"此刻"的部分: 上下文用到哪了、
-  // 分身还剩几个、别人是谁。
+  // 克隆还剩几个、别人是谁。
   server.registerTool(
     "wizard_whoami",
     {
       title: "Who am I",
       description:
-        "返回当前动态状态: name、cwd / pendingCwd、model、cli、effort、contextTokens、handoffSuggested、clones 与 peers。用户问你在哪、上下文是否该交接或手上有哪些分身时调用。",
+        "返回当前动态状态: name、cwd / pendingCwd、model、cli、effort、contextTokens、handoffSuggested、clones 与 peers。用户问你在哪、上下文是否该交接或手上有哪些克隆时调用。",
       inputSchema: {},
     },
     async () => unwrap("wizard_whoami", await daemonPost("/wizard/whoami", {})),
@@ -939,10 +940,10 @@ export const createCorpsServer = (): McpServer => {
     {
       title: "Name yourself / declare your job",
       description:
-        "修改 name、description 或 expertise。不给 to = 改自己; 给 to (实例名, 带不带点都认) = 改那个成员 —— 只有它的直属 parent 或管家实例能改。目标是类实例时 name 是**新类名** (该类的全部实例同步成 新类名-N, 序号不变; 形如 X-3 的名字直接拒)。返回落定名; 类改名附类名与实例清单。",
+        "修改 name、description 或 expertise。不给 to = 改自己; 给 to (分身名, 带不带点都认) = 改那个成员 —— 只有它的直属 parent 或管家分身能改。目标是分身时 name 是**新管家名** (该管家的全部分身同步成 新管家名-N, 序号不变; 形如 X-3 的名字直接拒)。返回落定名; 管家改名附管家名与分身清单。",
       inputSchema: currentAddressSchema({
-        to: z.string().optional().describe("要改谁: 成员的地址 (实例名 / 类名, 例如 `corps-2` 或 `.corps-2`)。不传 = 改自己。"),
-        name: z.string().optional().describe("新名字, 1-32 位字母/数字/`_`/`-`, 全机唯一。类实例 = 新类名 (不以 -数字 结尾)。不改就别传。"),
+        to: z.string().optional().describe("要改谁: 成员的地址 (分身名 / 管家名, 例如 `corps-2` 或 `.corps-2`)。不传 = 改自己。"),
+        name: z.string().optional().describe("新名字, 1-32 位字母/数字/`_`/`-`, 全机唯一。分身 = 新管家名 (不以 -数字 结尾)。不改就别传。"),
         description: z.string().optional().describe("一句话职责, 例如 '盯 corps 主仓的重构与发版'。不改就别传。"),
         expertise: z.string().optional().describe("一句话专长: 熟哪块代码 / 领域, 例如 'rolepage 前端 (web/chat.js · role-view)'。名册与 delegate 候选行都显示它, 任务与它重叠时可据此选择。传 '-' 清掉。"),
       }),
@@ -971,7 +972,7 @@ export const createCorpsServer = (): McpServer => {
         cwd: z.string().optional().describe("只看工作区路径包含这一段的成员 —— 「谁在 /path 下干活」的反查。"),
         alive: z.boolean().optional().describe("true = 只看 pane 还活着的。默认全给 (冷会话发消息就会被唤醒)。"),
         scope: z.enum(["all"]).optional().describe("升级到 L2: 全机分群概览, 每个聊天一行 (名字串, ≤60 行)。"),
-        classes: z.boolean().optional().describe("true = 只列**管家类目录** (类名 · 工作区 · 简述 · 已有实例), 不看成员。人让你把本群 / 本单聊「绑定某个项目 / 身份」时先看它: 已有对应的类就 `config_set chatPolicy.<本 room 全 id>.steward = 类名`, 别 set_workspace。名册行里的「类 X」是同一个名字。"),
+        classes: z.boolean().optional().describe("true = 只列**管家目录** (管家名 · 工作区 · 简述 · 已有分身), 不看成员。人让你把本群 / 本单聊「绑定某个项目 / 身份」时先看它: 已有对应的管家就 `config_set chatPolicy.<本 room 全 id>.steward = 管家名`, 别 set_workspace。名册行里的「管家 X」是同一个名字。"),
       },
     },
     async ({ query, chat, cwd, alive, scope, classes }) =>
@@ -1048,8 +1049,8 @@ export const createCorpsServer = (): McpServer => {
     {
       title: "Clone a member, context and all",
       description:
-        "**克隆**一个成员出分身 —— fork 它此刻的上下文: 分身开局就拥有它已经读过的一切 (规范、目录结构、刚啃完的那份文档), 不必重读; 被克隆的那个毫发无损。默认克隆你自己; `from` 点名就克隆别的成员 (比如一个已经把某个模块啃透的同伴) —— 分身仍归你管 (占你的名额), 只是上下文来自它。分身留在被克隆者的工作区。\n" +
-        "要白纸一张、或要去别的目录, 用 spawn_wizard。被克隆者正在干活时, 分身拿到的是它此刻为止的上下文 —— 想要它读完再分: 等它那条 chat_reply, 或看 wizard_roster 的忙闲。\n" +
+        "**克隆**一个成员 —— fork 它此刻的上下文: 克隆开局就拥有它已经读过的一切 (规范、目录结构、刚啃完的那份文档), 不必重读; 被克隆的那个毫发无损。默认克隆你自己; `from` 点名就克隆别的成员 (比如一个已经把某个模块啃透的同伴) —— 克隆仍归你管 (占你的名额), 只是上下文来自它。克隆留在被克隆者的工作区。\n" +
+        "要白纸一张、或要去别的目录, 用 spawn_wizard。被克隆者正在干活时, 克隆拿到的是它此刻为止的上下文 —— 想要它读完再分: 等它那条 chat_reply, 或看 wizard_roster 的忙闲。\n" +
         "带上 `task` 就是在它就位的同时开一条 duty (分叉本来就由第一句话触发, 省一次往返)。返回 name、cwd、继承状态、实际模型/档位与警告。" +
         OFFSPRING_TAIL,
       inputSchema: currentAddressSchema({
@@ -1100,11 +1101,11 @@ export const createCorpsServer = (): McpServer => {
     {
       title: "Write something into your long-term memory",
       description:
-        "写一条长期记忆。它不在对话里 —— 每次成员 (重)开会话时重新压进系统提示, 所以能跨 /clear、跨交接、跨重启活下来。作用域: `self` (默认) 只属于你 —— 你若是某个类的实例 (宪章「我是谁」写着), self 就是**全类共享**的长期设定, 同类每个实例的宪章都带它; `chat` 是**本群共享**的记忆 (这个群里人的习惯、约定), 在这个群出生的每个成员都会读到; `workspace` 是**本工作区共享**的记忆 (这个仓库的硬约束、踩过的坑、'发版前必须更新 CHANGELOG' 这种规矩), 在这个目录下干活的每个成员都会读到; `class` 是**本类公告** (只限类实例): 不是长期记忆, 是要同类其他实例**下一条消息**就知道的事, 立即生效、随它们下一次收到的消息带到、新会话随宪章带到, 7 天后自动过期 (只用 note, 不支持 forget)。chat / workspace 存成 markdown (`~/.corps/memory/…`), 人也会直接改; 你写的只是一条**提议**, 由定时的记忆整理者去重、改写、合并 (半小时内), 所以不必先读全文查重, 也别为改一个字反复提交。一条一句话, 越具体越有用; 选对作用域 —— 属于群/仓库的别只记在自己身上。传 forget (子串匹配) 删掉 / 提议删掉过时的那条。别拿它存这次任务的临时状态 —— 那种东西属于交接简报。",
+        "写一条长期记忆。它不在对话里 —— 每次成员 (重)开会话时重新压进系统提示, 所以能跨 /clear、跨交接、跨重启活下来。作用域: `self` (默认) 只属于你 —— 你若是某个管家的分身 (宪章「我是谁」写着), self 就是**该管家所有分身共享**的长期设定, 该管家每个分身的宪章都带它; `chat` 是**本群共享**的记忆 (这个群里人的习惯、约定), 在这个群出生的每个成员都会读到; `workspace` 是**本工作区共享**的记忆 (这个仓库的硬约束、踩过的坑、'发版前必须更新 CHANGELOG' 这种规矩), 在这个目录下干活的每个成员都会读到; `class` 是**本管家公告** (只限分身): 不是长期记忆, 是要该管家的其他分身**下一条消息**就知道的事, 立即生效、随它们下一次收到的消息带到、新会话随宪章带到, 7 天后自动过期 (只用 note, 不支持 forget)。chat / workspace 存成 markdown (`~/.corps/memory/…`), 人也会直接改; 你写的只是一条**提议**, 由定时的记忆整理者去重、改写、合并 (半小时内), 所以不必先读全文查重, 也别为改一个字反复提交。一条一句话, 越具体越有用; 选对作用域 —— 属于群/仓库的别只记在自己身上。传 forget (子串匹配) 删掉 / 提议删掉过时的那条。别拿它存这次任务的临时状态 —— 那种东西属于交接简报。",
       inputSchema: {
         note: z.string().optional().describe("要记住的一句话。"),
         forget: z.string().optional().describe("要忘掉的记忆里的一个子串, 命中的整条删除。"),
-        scope: z.enum(["self", "chat", "workspace", "class"]).optional().describe("记在哪: self (默认, 只属于你; 类实例 = 全类共享设定) / chat (本群共享) / workspace (本工作区共享) / class (本类公告, 同类实例下一条消息收到, 7 天过期)。"),
+        scope: z.enum(["self", "chat", "workspace", "class"]).optional().describe("记在哪: self (默认, 只属于你; 分身 = 该管家所有分身共享设定) / chat (本群共享) / workspace (本工作区共享) / class (本管家公告, 同管家的分身下一条消息收到, 7 天过期)。"),
       },
     },
     async ({ note, forget, scope }) =>

@@ -29,7 +29,7 @@ import type { ScheduledDispatchOptions, ScheduledResult } from "./scheduled-deli
 // 而这句话的意思一直写在 prompt 里。否定说法 (「不用新建」「无需另起」) 不算。
 const SPAWN = "(?:新建|新起|新开|另起|创建|建立|拉起|开|起|建|spawn|create|new)";
 const COUNT = "\\s*(?:一|两|二|三|四|五|[0-9]+)?\\s*(?:个|名|只)?\\s*";
-const AGENT = "(?:wizard|成员|agent|分身|clone|会话|session)";
+const AGENT = "(?:wizard|成员|agent|克隆|分身|clone|会话|session)";
 const WISH = new RegExp(SPAWN + COUNT + AGENT, "i");
 // 否定说法先抹掉再判: 「不用新建 wizard」里的「建 wizard」照样能被 WISH 咬住,
 // 单靠 lookbehind 拦不住 —— 它只挡得住整句里最长的那一次匹配。

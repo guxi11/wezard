@@ -191,18 +191,18 @@ const rosterText = renderRoster([
 ], NOW);
 const wezLine = rosterText.split("\n").find((l) => l.includes("corps-1"))!;
 const wsLine = rosterText.split("\n").find((l) => l.includes("`workspace`"))!;
-assert.match(wezLine, /类 corps/, "实例行写出所属类: " + wezLine);
-assert.ok(!wsLine.includes("类 "), "没有类的身份不画「类」: " + wsLine);
+assert.match(wezLine, /管家 corps/, "实例行写出所属类: " + wezLine);
+assert.ok(!wsLine.includes("管家 "), "没有类的身份不画「类」: " + wsLine);
 
 // ── 6. C: 列类入口 (复用 guideCandidatesOf) ──
 const cands = guideCandidatesOf(classes.all());
 const catalog = renderClassCatalog(cands.map((c) => ({ ...c, instances: c.name === "corps" ? ["corps-1"] : [] })));
-assert.match(catalog, /管家类 \(2\)/);
+assert.match(catalog, /管家 \(2\)/);
 assert.match(catalog, /· corps @ \/tmp\/corps-ws — corps dev 群管家/, "类名 · 工作区 · 简述");
-assert.match(catalog, /实例 corps-1/, "带已有实例");
+assert.match(catalog, /分身 corps-1/, "带已有实例");
 assert.match(catalog, /· lisct @ \/tmp\/lisct-ws/);
 assert.match(catalog, /chatPolicy\.<本 room 全 id>\.steward/, "目录自带怎么绑");
-assert.match(renderClassCatalog([]), /还没有管家类/, "没有类也明说");
+assert.match(renderClassCatalog([]), /还没有管家/, "没有类也明说");
 
 // ── 7. B: 宪章覆盖单聊 ──
 const charterArgs: CharterArgs = {
@@ -210,7 +210,7 @@ const charterArgs: CharterArgs = {
   chat: "", principal: DM, inherited: false, siblings: [], memory: [], chatMemory: "", workspaceMemory: "", steward: true, stewardBudget: 4, lead: false, tiers: [],
 };
 const charter = renderCharter(charterArgs);
-for (const frag of ["单聊", "user:", "不走引导", "wizard_roster({classes:true})", "不要 `set_workspace`", "绑定 xx 项目", "解绑", "chatPolicy.<本 room 的全 id>.steward = 类名"])
+for (const frag of ["单聊", "user:", "不走引导", "wizard_roster({classes:true})", "不要 `set_workspace`", "绑定 xx 项目", "解绑", "chatPolicy.<本 room 的全 id>.steward = 管家名"])
   assert.ok(charter.includes(frag), "宪章缺: " + frag);
 assert.ok(!charter.includes("类名查 `wizard_roster`;"), "旧的「类名查 wizard_roster」(roster 里根本没有类) 已改");
 

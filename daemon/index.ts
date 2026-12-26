@@ -298,14 +298,14 @@ const main = async (): Promise<void> => {
   // Restore auto-approve windows persisted across daemon restarts —
   // otherwise a `corps reload` silently drops the user's "10min" choice.
   initAutoWindowPersistence(cfg.daemon.stateDir);
-  // rolepage 的频道 / 帖子 kind 与归属读时算 (channel-posts), 不落账本; host = 频道绑的身份 (wrc.channel.steward → 类)。
-  // 各 room 现任 host 的身份 (账本里 ord 最小的 wizard → 它的类); roomStore 在后面才建, 建好后接线。
+  // rolepage 的频道 / 帖子 kind 与归属读时算 (channel-posts), 不落账本; host = 频道绑的身份 (wrc.channel.steward → 管家)。
+  // 各 room 现任 host 的身份 (账本里 ord 最小的 wizard → 它的管家); roomStore 在后面才建, 建好后接线。
   let roomHostsOfChannel: (topic: string) => Array<{ identity: string; name: string }> = () => [];
   const hostOfChannel = (topic: string): { identity: string; name: string } | undefined => {
     const store = wizardStore();
     const named = (identity: string, fallback: string): { identity: string; name: string } =>
       ({ identity, name: store?.classes?.get(identity)?.name ?? fallback });
-    // ① 频道表绑定 (类名 → 类; 不是类就是普通身份名)。
+    // ① 频道表绑定 (管家名 → 管家; 不是管家就是普通身份名)。
     const bound = ((cfg.wrc.channel.steward ?? {})[topic] ?? "").trim();
     if (bound) {
       const cls = store?.classes?.byName(bound);
@@ -314,7 +314,7 @@ const main = async (): Promise<void> => {
     // ② 接待口径的有效身份 (chatPolicy 老绑定 / 频道键的默认会话) —— 与实际接待同一判据, 框上不再写「未绑」而 room 里明明有人接待。
     const eff = stewardIdentityOf(cfg, store, channelBaseOf(topic));
     if (eff) return named(eff, store?.all().find((w) => identityOfRec(w) === eff)?.name ?? eff);
-    // ③ 表空、接待也没有: 看各 room 现任 host 的类 (只在这里推断 —— 表一写上就以表为准, 不会随 host 换人闪烁); 取最多的那个。
+    // ③ 表空、接待也没有: 看各 room 现任 host 的管家 (只在这里推断 —— 表一写上就以表为准, 不会随 host 换人闪烁); 取最多的那个。
     const tally = new Map<string, { identity: string; name: string; n: number }>();
     for (const h of roomHostsOfChannel(topic)) tally.set(h.identity, { ...h, n: (tally.get(h.identity)?.n ?? 0) + 1 });
     const top = [...tally.values()].sort((a, b) => b.n - a.n || a.identity.localeCompare(b.identity))[0];
@@ -523,7 +523,7 @@ const main = async (): Promise<void> => {
     // room 块还没装上 (启动竞态) 或落行被拒 → 退回老路径, 人话不能丢。
     const author: Who = { kind: "human", id: String(a.speaker ?? "").replace(/^user:/, "") };
     const routed = wizardStore()?.get(a.principal);
-    // .me 分流 (人 2026-11-24 拍板): 路由到说话人自己的分身 (kind "me") → 这句人话不落
+    // .me 分流 (人 2026-11-24 拍板): 路由到说话人自己的克隆 (kind "me") → 这句人话不落
     // 发生地 room, 落他的私有 me-room (幂等开房, me/人入座)。发生地零行: 不 ensureRoom、
     // monitor/host 看不见、不耗发生地预算; duty 开在 me 名下 (host 槽位 —— me 是唯一 wizard
     // 成员), 占位气泡照开在发生地 (回发由 roomMirror 的 me 分支覆盖它)。
@@ -868,7 +868,7 @@ const main = async (): Promise<void> => {
       const set = m.setPendingCwd(target, cwd);
       if (!set.ok) { json(res, 400, { ...set, target }); return; }
       // 管家的工作区是身份级的: 记在锚点上, 该身份在别的新化身也从这里起。
-      // 类实例的真相在类行 (identityWorkspaceOf 读它), 两处同写 —— 旧读者仍看锚点。
+      // 分身的真相在管家行 (identityWorkspaceOf 读它), 两处同写 —— 旧读者仍看锚点。
       if (anchor && store && set.pendingCwd) {
         store.upsert(anchor.target, { workspace: set.pendingCwd });
         if (id && store.classes?.get(id)) store.classes.upsert(id, { workspace: set.pendingCwd });
@@ -886,9 +886,9 @@ const main = async (): Promise<void> => {
         ? { ok: true, target, sessionId: r.sessionId, cwd: r.cwd }
         : { ok: false, reason: r.reason, target, runningCwd: set.runningCwd, pendingCwd: set.pendingCwd });
     });
-    // 频道换绑 (人 2026-11-23: 「绑定工作区为 cc-wecom」): 频道 = 一条类绑定; 换绑 = 建 / 复用
-    // 该目录的管家类 + 写 wrc.channel.steward + 该频道每个 topic room 坐上新类的**本 room**
-    // 实例 (旧 host 不离开: leave 会把它手上没交代的件全 canceled)。只动这一个频道。
+    // 频道换绑 (人 2026-11-23: 「绑定工作区为 cc-wecom」): 频道 = 一条管家绑定; 换绑 = 建 / 复用
+    // 该目录的管家 + 写 wrc.channel.steward + 该频道每个 topic room 坐上新管家的**本 room**
+    // 分身 (旧 host 不离开: leave 会把它手上没交代的件全 canceled)。只动这一个频道。
     // 2026-11-27: 频道自己没有 room —— 不再要求频道账本存在, 也不再往频道里留一条系统行 (每帖一行
     // 会变成每个帖子下的评论); 谁换的、换成什么在 charterGuard 的通知与日志里。
     http.register("POST /mirror/channel/rebind", async (req, res) => {
@@ -907,7 +907,7 @@ const main = async (): Promise<void> => {
         (r) => r.ok ? { what: "频道 " + r.topicId + " 换绑到 ." + r.className, self, byHuman: true } : undefined,
       );
       if (!out.ok) { json(res, 400, out); return; }
-      // 帖子 room 的实例只落记录、不预起 pane: 第一次被唤醒时泵会冷启动它 (每帖一个常驻 pane 会顶到上限);
+      // 帖子 room 的分身只落记录、不预起 pane: 第一次被唤醒时泵会冷启动它 (每帖一个常驻 pane 会顶到上限);
       // 被 stop_wizard 显式结束过的记录 (endedAt) 不重生 —— 那是人的动作, 照旧报没有会话。
       roomLog.info({ ...out }, "channel: rebind");
       json(res, 200, { ...out, charter: await note });
@@ -1154,8 +1154,8 @@ const main = async (): Promise<void> => {
         const reserve = (target: string): { ok: true } & BirthSlot => {
           // No await between uniqueness check and durable registration.
           const token = randomUUID();
-          // 新生的记录一律是**自由 wizard** (临时 worker / 分身): 明确清掉从复用的冷记录上
-          // 可能带过来的类归属 —— 克隆一个管家出来是独立的人, 不是那个类的实例。
+          // 新生的记录一律是**自由 wizard** (临时 worker / 克隆): 明确清掉从复用的冷记录上
+          // 可能带过来的管家归属 —— 克隆一个管家出来是独立的人, 不是那个管家的分身。
           // endedAt 清掉: 复用的冷记录可能被人结束过 —— 这一条重生是新的开始。
           wizards.upsert(target, { name: candidate, spawning: BOOT_ID, birthToken: token, identity: target, ordinal: undefined, endedAt: undefined });
           return { ok: true, target, name: candidate, token };
@@ -1450,13 +1450,13 @@ const main = async (): Promise<void> => {
 
     // ── Wizard: 会话的身份层 ────────────────────────────────────────────
     // 一个会话 (`chat:xxx#k`) 从此是一个 wizard: 一个全局唯一的名字 (默认会话出生时
-    // 取聊天名, 分身取自己的名字)、一句职责、一份跨会话的记忆、一条家谱。身份不靠"在对话里讲一遍"
+    // 取聊天名, 克隆取自己的名字)、一句职责、一份跨会话的记忆、一条家谱。身份不靠"在对话里讲一遍"
     // 维持 —— spawn 时以 `--append-system-prompt` 压进那个进程, `/clear` 抹不掉、
     // 上下文窗口也挤不掉。
-    // 这里只做三件事: 读身份、改身份、按身份生/收分身。tmux 一概不碰, 动作全在
+    // 这里只做三件事: 读身份、改身份、按身份生/收克隆。tmux 一概不碰, 动作全在
     // mirror-bridge。
     const bornOf = (t: string): number | undefined => firstStamp(m.sessionInfo(t)?.jsonlPath ?? "");
-    // 类表 (人 2026-11-18): <bot, role, workspace> 唯一的人物设定; wizard 记录是它的实例。
+    // 管家表 (人 2026-11-18): <bot, role, workspace> 唯一的人物设定; wizard 记录是它的分身。
     const classes = loadClassStore(join(expandHome(cfg.daemon.stateDir), "classes.json"));
     const wizards = bindWizardStore(loadWizardStore(cfg.wrc.mirror.wizardsFile, bornOf, classes));
     // v3 身份迁移必须先于任何别的写盘 (backfillBorn/settleAll 都会 upsert, 会把老记录
@@ -1816,7 +1816,7 @@ const main = async (): Promise<void> => {
         if (r.ok) roomActivityTouch(target); // 注入成功 = 该 wizard 有新事件, 看门狗的 stale 窗口重置
         return r.ok ? "ok" : r.uncertain ? "uncertain" : r.gone ? "gone" : r.modal ? "modal" : "failed";
       },
-      // 帖子 / 频道 room 的实例、perceptron 只落记录、不预起 pane: 泵第一次唤醒它时报 gone 时
+      // 帖子 / 频道 room 的分身、perceptron 只落记录、不预起 pane: 泵第一次唤醒它时报 gone 时
       // 在这里冷启动 (该不该起由 coldStartSession 判 —— 被 stop_wizard 显式结束过的不许重生)。
       coldStart: async (uid, target) => (coldStartSession ? coldStartSession(uid, target) : "declined"),
     });
@@ -1960,7 +1960,7 @@ const main = async (): Promise<void> => {
       if (isUid(raw) && wizards.byUid(raw)) return { kind: "wizard", id: raw };
       return undefined;
     };
-    /** 名册里已经没有的身份只剩一条成员行 (迁移 / 实例结束留下, 迁移带进来的无名成员就是这样):
+    /** 名册里已经没有的身份只剩一条成员行 (迁移 / 分身结束留下, 迁移带进来的无名成员就是这样):
      *  按地址找「本 room 的人」的路径 (room_leave) 要能认出它, 否则它永远移不掉。
      *  只认本 room 现有的成员 —— uid (可带 uid: 前缀) 优先, 其次成员显示名。 */
     const memberRefOf = (s: RoomState, ref: string): Who | undefined => {
@@ -2111,7 +2111,7 @@ const main = async (): Promise<void> => {
         const foreign = isForeignId(newPostTopic);
         if (refuseReception(res, "POST /room/say", self, { rooms: [archive] })) return;
         // 硬门由 channelNewPost 在 send_post **之前**判 (先发后判 = 外发收不回): monitor / 引导化身一律拒;
-        // 其余须是频道 host 类实例或存档 room 成员。
+        // 其余须是频道 host 分身或存档 room 成员。
         const rec = wizards.get(self);
         const hostIdentity = stewardIdentityOf(cfg, wizardStore(), archive) ?? "";
         const out = await channelNewPost(newPostTopic, {
@@ -2133,12 +2133,12 @@ const main = async (): Promise<void> => {
               linkTags(archive, withBubbleFooter(headed(ownHead(self), text, "\n\n"), self))),
           remember: (post) => selfPosts.add(post),
           ensureRoom: (room) => {
-            // founder = 频道 host 身份在**本 room**的实例 (与人话诞生的帖子 room 同口径); 频道没绑才退成调用方。
+            // founder = 频道 host 身份在**本 room**的分身 (与人话诞生的帖子 room 同口径); 频道没绑才退成调用方。
             // 调用方作为普通成员入座, 账本行仍记它为作者。
             const s0 = roomState(room);
             const ops = newPostSeatOps(s0, room, s0 ? undefined : roomStewardOf(room, archive), me, Date.now());
             if (ops.length) hub.write(room, ops);
-            seatChannelRoom(room, archive); // 兜底: 频道 host 类的本 room 实例 (已绑才有; 只落记录不起 pane)
+            seatChannelRoom(room, archive); // 兜底: 频道 host 管家的本 room 分身 (已绑才有; 只落记录不起 pane)
           },
           record: (room) => hub.append(room, { author: me, kind: "say", text, origin: "tool" }, {}, { noMirror: true }),
           logShape: (o) => roomLog.info(o, "channel: send_post 回包形状 (确认 post_id 字段用)"),
@@ -2556,8 +2556,8 @@ const main = async (): Promise<void> => {
       }
       // to = 应回应名单 (可多个, 2026-11-24 人定); 空 / 缺省 = 判不回应, 不落任何记录。
       // `host` 是保留字 = 本 room 的 host 槽位 (读时求值, 2026-12-04 人报): 新帖 room 的 host 刚领号
-      // 诞生、从未发言, 账本 / 降级的名册里都看不到它的名字 —— perceptron 只能猜别的帖的实例名 (全被拒)
-      // 或空判决。频道帖子 room 还没有 host 时就地领号新开**本 room** 的实例 (绝不借用别的 room 的
+      // 诞生、从未发言, 账本 / 降级的名册里都看不到它的名字 —— perceptron 只能猜别的帖的分身名 (全被拒)
+      // 或空判决。频道帖子 room 还没有 host 时就地领号新开**本 room** 的分身 (绝不借用别的 room 的
       // host, 与 room 诞生 / boot 自愈同一条路)。
       const hostNow = (): Who | undefined => {
         if (!roomHost(s)) {
@@ -2739,7 +2739,7 @@ const main = async (): Promise<void> => {
       }
       roomLog.info({ room, source, by: me.id }, "room: 源已解绑 (回落恒等, lazy)");
       json(res, 200, { ok: true, room, source,
-        text: "已解绑 " + source + ": 它的消息回落恒等 —— 群源落回它自己的群 room; 频道帖子源下一条消息起按 (频道, 帖子) 落 `topic:<频道>/<帖子>` room (没有就在那一刻诞生, 由该频道 host 身份在本 room 的实例接待)。" });
+        text: "已解绑 " + source + ": 它的消息回落恒等 —— 群源落回它自己的群 room; 频道帖子源下一条消息起按 (频道, 帖子) 落 `topic:<频道>/<帖子>` room (没有就在那一刻诞生, 由该频道 host 身份在本 room 的分身接待)。" });
     });
     // ── 新群引导的受控绑定 (onboard_bind): 只有引导化身能调 ────────────────
     // 引导的唯一动作面: 校验 (create 只建最后一级 / 父目录必须已在 / 必须在 $HOME 下) 与落盘都在
@@ -2801,7 +2801,7 @@ const main = async (): Promise<void> => {
       resolve: roomResolve,
       isMember: (room, who) => roomState(room)?.members.has(whoKey(who)) ?? false,
     }, roomSelfOf(self), String(ref ?? "").trim());
-    /** 实例退役: 从所有 room 退出, 手上的 duty 由 daemon 写 canceled (契约 §4)。 */
+    /** 分身退役: 从所有 room 退出, 手上的 duty 由 daemon 写 canceled (契约 §4)。 */
     const leaveRooms = (target: string, why: string): void => {
       const rec = wizards.get(target);
       if (!rec?.uid) return;
@@ -2866,8 +2866,8 @@ const main = async (): Promise<void> => {
     /** 一个 room 一个 perceptron (原 monitor, 2026-11-24 人定): 门控 = 存在 wizard 成员 (含单管家,
      *  人二次拍板 9e7dbc47.9)。**不预起 pane** —— 只建身份 + 入座, 首次唤醒由
      *  泵冷启动 (档位走 steward-model 的 monitor 规则, 不落 CLI 默认), 闲时 pane 可被资源回收。 */
-    /** 一个 room 自己的管家实例 (人 2026-11-23: 不同的 room 要用不同的实例): 频道绑的那个身份在
-     *  **这个 room** 的化身 —— 没有就领号新开 (类) / 另落一条同身份记录。绝不把别的 room 的实例
+    /** 一个 room 自己的管家分身 (人 2026-11-23: 不同的 room 要用不同的分身): 频道绑的那个身份在
+     *  **这个 room** 的化身 —— 没有就领号新开 (管家) / 另落一条同身份记录。绝不把别的 room 的分身
      *  拉过来当这个 room 的 host。名册 / 绑定缺席 = undefined。会话不在这里起: 第一条人话被唤醒时
      *  泵会把它冷启动 (一个帖子一个常驻 pane 会顶到上限)。 */
     const roomStewardOf = (room: string, channelRoom: string): Who | undefined => {
@@ -2912,7 +2912,7 @@ const main = async (): Promise<void> => {
       roomLog.info({ target, room }, "perceptron: 建 room perceptron (懒建, 首次唤醒冷启动)");
     };
     /** topic room 不存在就开一个 (docs/evolve/channel-topic-rooms.md §3.1): 频道已绑 host 身份就让它在
-     *  **本 room** 的实例作 founder (只落记录, 不起 pane —— 首次唤醒由泵冷启动); 没绑 (引导期) 只开 room,
+     *  **本 room** 的分身作 founder (只落记录, 不起 pane —— 首次唤醒由泵冷启动); 没绑 (引导期) 只开 room,
      *  人话交引导, 落定时补 host。已存在的 room 里没有 host 而频道已绑 → 顺手补座 (自愈), 幂等。 */
     const ensureTopicRoom = (room: string): void => {
       const key = channelKeyOf(cfg, room);
@@ -3067,7 +3067,7 @@ const main = async (): Promise<void> => {
      *   - 频道帖子的原生 @ 帧 (base = 帖子自己的 chat:opk…, 配上对了): 落 topicRoomOf 定的 topic room
      *     (room 不在就开), 接待 = 该 room 的 host; 行不带 src / post。频道还在引导期 → undefined,
      *     交 inbound 的频道引导 (guideGate);
-     *   - 源已绑进 room R (群源, 或存量的帖子源 bind) → 落 R, 接待 = R 的 host (不是源自己的类绑定化身);
+     *   - 源已绑进 room R (群源, 或存量的帖子源 bind) → 落 R, 接待 = R 的 host (不是源自己的管家绑定化身);
      *   - 普通群 / 恒等路径 → undefined (现行为, stewardReception)。
      *  host 必须是 wizard 且还在名册上; 解析不出就回落恒等 (主流程不因绑定出错)。 */
     sourceRouteHook = (base, o) => {
@@ -3146,7 +3146,7 @@ const main = async (): Promise<void> => {
       rooms: roomStore.ids,
       stateOf: roomState,
       // pane 不在了、会话绑定还在 → 落一条 trigger 行把它叫起来 (2026-11-24): 泵投递时
-      // injectText 探活 gone 会 --resume 重生 pane 再贴。不开预算、不判实例结束。
+      // injectText 探活 gone 会 --resume 重生 pane 再贴。不开预算、不判分身结束。
       revive: (room, uid, duties, text) => hub.append(room, {
         author: DAEMON, kind: "trigger", origin: "daemon", sys: "pane-revive",
         to: [{ kind: "wizard", id: uid }], re: [...duties], text,
@@ -3500,7 +3500,7 @@ const main = async (): Promise<void> => {
       roomLog.info({ room, guide: a.guide, msgId: v.row.id }, "onboarding: 人话进了引导 room");
       return { ok: true };
     };
-    /** 管家实例的会话: 记录在、绑定没有就起一个 (newSession 返回 = 绑定已落)。返回 false = 已经有
+    /** 管家分身的会话: 记录在、绑定没有就起一个 (newSession 返回 = 绑定已落)。返回 false = 已经有
      *  绑定 / 正在起 (出生窗口), 不重复 spawn。群落定 (guideSettleRoom)、频道落定、boot 兜底与
      *  泵的首次唤醒冷启动 (coldStartSession) 共用这一个口子。 */
     const stewardSpawning = new Set<string>();
@@ -3525,7 +3525,7 @@ const main = async (): Promise<void> => {
         .then((ok) => { if (ok) hub.kick(); })
         .catch((e: unknown) => roomLog.warn({ target, err: errText(e) }, "room: 管家 pane 起不来 (有唤醒时泵会再试)"));
     };
-    /** 泵投递拿到 gone 后的冷启动 (room-hub 的 coldStart 口子; 帖子 / 频道 room 的实例与 perceptron
+    /** 泵投递拿到 gone 后的冷启动 (room-hub 的 coldStart 口子; 帖子 / 频道 room 的分身与 perceptron
      *  只落记录、不预起 pane, 第一次被唤醒时在这里起会话)。
      *  只对「**从没**有过会话」的记录做 —— 记录形同一律, 判据只看「有没有过会话的证据」
      *  (见 steward.coldStartVerdict): endedAt (被显式结束) / parent·clonedFrom·forkOf·tier (当年是
@@ -3559,8 +3559,8 @@ const main = async (): Promise<void> => {
       const cands = topic ? [base, ...topicRoomsOf(cfg, topic, roomStore.ids())] : [base];
       return cands.filter((r) => roomState(r)?.members.has(whoKey(guide)));
     };
-    /** 一个 room 的 host 座位: host 一律是**本 room 的**实例 (人 2026-11-23: 不同的 room 要用不同的
-     *  实例), 没有就领号新开。幂等 —— 落定与 boot 自愈共用。channelKey = 频道键 (群 / 非频道 room 不走它)。 */
+    /** 一个 room 的 host 座位: host 一律是**本 room 的**分身 (人 2026-11-23: 不同的 room 要用不同的
+     *  分身), 没有就领号新开。幂等 —— 落定与 boot 自愈共用。channelKey = 频道键 (群 / 非频道 room 不走它)。 */
     const seatChannelRoom = (room: string, channelKey: string): void => {
       const s = roomState(room);
       if (!s) return;
@@ -3588,7 +3588,7 @@ const main = async (): Promise<void> => {
     };
     postNameTrigger = maybeTriggerPostName;
     /** 引导落定: 管家进 room → 引导名下 duty 全部转给它并唤醒 → 引导离开 → 完成系统行。对引导所在的
-     *  **每个** room 做一遍 (群 = 一个; 频道 = 它住过的每个 topic room, 管家各用本 room 的实例)。
+     *  **每个** room 做一遍 (群 = 一个; 频道 = 它住过的每个 topic room, 管家各用本 room 的分身)。
      *  false = 引导不在任何 room 里 (老流程 / 没走过 room), 调用方自己回一句。 */
     const guideSettleRoom = (base: string, bound: OnboardingBound, roomName = ""): boolean => {
       const guideTarget = guideOf(wizards, base);
@@ -3605,7 +3605,7 @@ const main = async (): Promise<void> => {
       }
       for (const room of guideRoomsOf(base, guide)) {
         const s = roomState(room);
-        // 频道: 管家是**本 room** 的实例 (bound.target 只是频道级锚点, 不属于任何 topic room)。
+        // 频道: 管家是**本 room** 的分身 (bound.target 只是频道级锚点, 不属于任何 topic room)。
         const steward = channelBase ? roomStewardOf(room, base) : roomSelfOf(bound.target);
         if (!s || !steward) continue;
         // 频道的 roomName 已在上面写成频道名, 不进帖子 room 的 title —— roomName 只给群。
@@ -3620,16 +3620,16 @@ const main = async (): Promise<void> => {
       }
       return handed;
     };
-    /** 绑定落在**频道**上 (wrc.channel.steward): 该频道每个 topic room 各坐**自己那个**实例当 host
+    /** 绑定落在**频道**上 (wrc.channel.steward): 该频道每个 topic room 各坐**自己那个**分身当 host
      *  (perceptron 照旧每 room 懒建)。引导期这两样都没建, 这里是唯一的补建点 —— 普通群 (channelOf 认不出)
-     *  = 无操作。频道自己没有 room, 不要求有存档频道 room; 实例不预起 pane (首次唤醒由泵冷启动)。 */
+     *  = 无操作。频道自己没有 room, 不要求有存档频道 room; 分身不预起 pane (首次唤醒由泵冷启动)。 */
     const settleBoundChannel = (base: string): void => {
       const topicId = channelOf(cfg, base);
       if (!topicId) return;
       // 坐最前 (同 config_set 写频道表 / 换绑): 话题 room 若早有别的 founder (飞书话题群在引导上线前由全局管家接待过),
       // 追加在末尾换不了 host。引导已在 guideSettleRoom 里交接过的 room 是「已在座」, 一个字节都不写。
       const seats = reseatChannelHosts({ cfg, store: wizards, stateOf: roomState, roomIds: roomStore.ids, write: (room, ops) => { hub.write(room, ops); }, path: ["wrc", "channel", "steward", topicId] });
-      roomLog.info({ room: base, topicId, rooms: seats.length }, "onboarding: 频道交出管家 (每个 topic room 一个实例)");
+      roomLog.info({ room: base, topicId, rooms: seats.length }, "onboarding: 频道交出管家 (每个 topic room 一个分身)");
     };
     /** 引导收尸 (绑定后): 工具调用已经回成功, 等它这一轮结束 (或 60s 上限) 再 kill + drop ——
      *  半路杀 pane 会把这一轮截断在 CLI 里。它已经 leave 过 room, 所以 drop 不会再产生
@@ -3658,12 +3658,12 @@ const main = async (): Promise<void> => {
     hangBubble = (a) => bubbles.hang(a.msgid, a.room, a.row, a.handle, withTagHeader(a.principal, "⏳ 处理中…"), a.expires);
     ensureRoom = ensureBoundRoom;
 
-    // 类 / 实例 (人 2026-11-18): 管家身份 → 一条类 + 一串有序号的实例 (名字 <类名>-N)。
+    // 管家 / 分身 (人 2026-11-18): 管家身份 → 一条管家 + 一串有序号的分身 (名字 <管家名>-N)。
     // 合并清单 (stateDir/class-merges.json 或 wizards.json 同级, 人写) 把同目录上的几个旧
-    // 身份并成一个类。幂等: 已建的类整组跳过。迁移会改名字, 所以旧名 → 类名的映射当场落到
-    // 管家绑定上 —— 迁移后绑定存的都是类名。冲突逐条 warn 并覆盖写 analysis/classes-migration.txt。
+    // 身份并成一个管家。幂等: 已建的管家整组跳过。迁移会改名字, 所以旧名 → 管家名的映射当场落到
+    // 管家绑定上 —— 迁移后绑定存的都是管家名。冲突逐条 warn 并覆盖写 analysis/classes-migration.txt。
     //
-    // **闸门 (人 2026-11-18)**: 只有 stateDir/classes.apply 存在时才真迁 (类 + 成员表改键 +
+    // **闸门 (人 2026-11-18)**: 只有 stateDir/classes.apply 存在时才真迁 (管家 + 成员表改键 +
     // 绑定改写一起放行)。没有它 = 只跑计划、写报告、日志一行 'class migration gated' ——
     // dist 里带着迁移代码而别人随时可能 reload 的那段时间, 不许悄悄改真数据。
     const classLog = log.child({ mod: "class" });
@@ -3672,7 +3672,7 @@ const main = async (): Promise<void> => {
       join(expandHome(cfg.daemon.stateDir), "class-merges.json"),
       join(dirname(expandHome(cfg.wrc.mirror.wizardsFile)), "class-merges.json"),
     );
-    // 推不出 workspace 就是 "" (note + 类 workspace 留空), **不回落兜底目录** —— 那 5 个
+    // 推不出 workspace 就是 "" (note + 管家 workspace 留空), **不回落兜底目录** —— 那 5 个
     // 没附着过的管家曾经全被算成 cc-wecom, 跟 corps 撞 workspace 顶掉合并。
     const classCwdOf = (t: string): string => m.knownCwd(t).runningCwd;
     const gatedPlan = classApply ? undefined : planClasses(wizards.all(), classes.all(), classCwdOf, mergeSpec);
@@ -3693,19 +3693,19 @@ const main = async (): Promise<void> => {
       const rebound = rewriteStewardBindings(cfg, sourcePath, cmig.aliases);
       if (rebound) classLog.info({ rebound }, "steward bindings rewritten to class names");
     }
-    // 绑定自愈 (人 2026-11-23: 不同的 room 要用不同的实例): 早先的 bind-existing 把**别的 room
-    // 的实例名**写进了绑定并把那条化身 join 进来当 host —— 绑定改回类名, 各 room 里换成本 room
-    // 的实例 (没有就领号新开)。幂等; dhtpm 群自己那条不动。
+    // 绑定自愈 (人 2026-11-23: 不同的 room 要用不同的分身): 早先的 bind-existing 把**别的 room
+    // 的分身名**写进了绑定并把那条化身 join 进来当 host —— 绑定改回管家名, 各 room 里换成本 room
+    // 的分身 (没有就领号新开)。幂等; dhtpm 群自己那条不动。
     // **直绑**: 频道表按裸 topic 只对频道 room 自己, chatPolicy 看自己那一条 —— 只用来找
-    // 「该 room 自己该是哪个类」, 帖子 room 按它所属频道查 (channelClassOf)。
+    // 「该 room 自己该是哪个管家」, 帖子 room 按它所属频道查 (channelClassOf)。
     const boundClassOf = (room: string): string => {
       const bare = topicOfChannelBase(room);
       const name = (bare ? (cfg.wrc.channel.steward ?? {})[bare] : "") || appointedSteward(cfg, room);
       return name ? (wizards.classes?.byName(name)?.id ?? "") : "";
     };
-    /** 帖子 room 也是 room: 它的 host 必须是**本 room** 的实例 (人 2026-11-23), 类看所属频道。
-     *  老口径「帖子 room 坐频道管家同一个实例」留下的成员也在这里换掉 —— 只在自愈里用, 不给
-     *  unspawnedStewards (那里按直绑补 pane, 帖子 room 的实例等第一次唤醒再冷启动)。 */
+    /** 帖子 room 也是 room: 它的 host 必须是**本 room** 的分身 (人 2026-11-23), 管家看所属频道。
+     *  老口径「帖子 room 坐频道管家同一个分身」留下的成员也在这里换掉 —— 只在自愈里用, 不给
+     *  unspawnedStewards (那里按直绑补 pane, 帖子 room 的分身等第一次唤醒再冷启动)。 */
     const channelClassOf = (room: string): string => {
       const topicId = channelOf(cfg, room);
       const name = topicId ? (cfg.wrc.channel.steward ?? {})[topicId] ?? "" : "";
@@ -3719,13 +3719,13 @@ const main = async (): Promise<void> => {
         boundClassOf: (room) => boundClassOf(room) || channelClassOf(room),
       });
       if (rep.rebound || rep.rooms || rep.renamed.length) classLog.info({ ...rep }, "steward instances repaired (per-room)");
-      // 自愈只写成员, 起不了会话: 直绑 room 里「记录在、pane 没有」的管家实例这里补起。
+      // 自愈只写成员, 起不了会话: 直绑 room 里「记录在、pane 没有」的管家分身这里补起。
       // 幂等 (有 pane 的不收); 管存量恢复 (频道那个 OliveBrown-2) 与今后任何 pane 丢失的漂移。
       const spawn = unspawnedStewards({ store: wizards, rooms: roomStore.ids(), stateOf: roomState,
         boundClassOf, hasPane: (t) => m.hasMirrorTarget(t) });
       for (const target of spawn) spawnStewardPane(target);
       if (spawn.length) classLog.info({ spawn }, "steward panes spawned at boot (记录在, pane 没有)");
-      // 已绑定频道的 topic room 一个 host 都没有 (绑完就崩 / 老数据): 补本 room 的实例。存档频道
+      // 已绑定频道的 topic room 一个 host 都没有 (绑完就崩 / 老数据): 补本 room 的分身。存档频道
       // room (chat:<topic_id>, 不再收入站) 不补座。
       for (const room of roomStore.ids()) {
         const ref = threadRefOf(cfg, room);
@@ -3830,7 +3830,7 @@ const main = async (): Promise<void> => {
         return `\`${plan.title}\` (${plan.state}; ${completed}/${plan.tasks.length} completed${inProgress ? `, ${inProgress} in progress` : ""})`;
       }).join("; ")}。plan 只记录与提醒进度；由你显式更新 DAG 和状态。`];
     };
-    // 类公告栏: 同类实例之间捎一句, 随下一次注入的尾巴到 (确认贴进去才推进游标), 新会话随宪章到。
+    // 管家公告栏: 同管家的分身之间捎一句, 随下一次注入的尾巴到 (确认贴进去才推进游标), 新会话随宪章到。
     const bulletins = createBulletinBoard({
       classOf: (t) => {
         const rec = wizards.get(t);
@@ -3844,9 +3844,9 @@ const main = async (): Promise<void> => {
       bulletin: { tail: bulletins.tail, commit: bulletins.commit },
       probe: (t) => [...planDigest(t), ...handoffNudge(t), ...memoryNudge(t)],
       digest: pendingDigest,
-      // 群况快照只给长住的 (没有 parent): 分身的协调人是生它的那位, 宪章里的出生快照够用。
+      // 群况快照只给长住的 (没有 parent): 克隆的协调人是生它的那位, 宪章里的出生快照够用。
       // 表里是这个群的常驻面: 管家、长住有职责的、管家生的 (群里的执行者)、收件人自己生的;
-      // 再往下一层的 (分身的分身, 回归测试那批 rr-*) 不进表 —— 同名册变动 hears 的取舍。
+      // 再往下一层的 (克隆的克隆, 回归测试那批 rr-*) 不进表 —— 同名册变动 hears 的取舍。
       snapshot: (t) => (wizards.get(t)?.parent ? undefined : () => {
         const now = Date.now();
         // activeRows: 超阈值没活动的冷绑定不进表 (见 notices.ts); touch 复用冷门控那一次 stat, 不新增 IO。
@@ -3963,7 +3963,7 @@ const main = async (): Promise<void> => {
           // 悬在本地审批框上: isBusy 把它算忙, 但它在等人, 不在干活 (图上单独画, 不亮「工作中」)。
           ...(p.paneAlive && m.parkedNow(p.target) ? { parked: true } : {}),
           ...(waiting ? { waiting } : {}),
-          // 群成员列表 (rolepage): 类实例的序号 + 是不是本群管家, 判定都在 daemon 侧做
+          // 群成员列表 (rolepage): 分身的序号 + 是不是本群管家, 判定都在 daemon 侧做
           // (cfg + 注册表只有这里有), svr 拿快照照画。
           ...(w?.ordinal !== undefined ? { ordinal: w.ordinal } : {}),
           steward: isStewardTarget(cfg, wizards, p.target),
@@ -3978,8 +3978,8 @@ const main = async (): Promise<void> => {
           summary: p.summary,
         };
       });
-      // 注册表里有、但一个 pane / 绑定都不剩的 —— 仍是家谱上的一环 (它的分身还在
-      // 跑), 漏掉它会让那些分身看着像是凭空长出来的。
+      // 注册表里有、但一个 pane / 绑定都不剩的 —— 仍是家谱上的一环 (它的克隆还在
+      // 跑), 漏掉它会让那些克隆看着像是凭空长出来的。
       const cold: WorldFactWizard[] = known
         .filter((w) => !seen.has(w.target))
         .map((w) => ({
@@ -4180,7 +4180,7 @@ const main = async (): Promise<void> => {
       if (gone) notices.post([t], `宪章「我的记忆」里有 ${gone} 条已被你 forget, 别再照它们办`);
     });
 
-    // 所有 spawn 路径 (群里手打 /new、pane 自愈重生、编排出来的分身) 都从这里
+    // 所有 spawn 路径 (群里手打 /new、pane 自愈重生、编排出来的克隆) 都从这里
     // 取身份, 于是「是谁」不再取决于是哪段代码把它生出来的。
     m.setCharterProvider((target, ctx) => {
       // 信箱里装的是相对上一份宪章的变化; 新宪章一渲染就都过期了 (名册、记忆都已在里面)。
@@ -4217,7 +4217,7 @@ const main = async (): Promise<void> => {
       });
     }), 15_000).unref();
 
-    // 家谱只列与观察者同机器人的 (跨机器人的分身生不出来, 这是给老数据 / 手改注册表兜的底)。
+    // 家谱只列与观察者同机器人的 (跨机器人的克隆生不出来, 这是给老数据 / 手改注册表兜的底)。
     const kinOf = (self: string, all: readonly WizardRecord[], target: string) => ({
       // v3: 身份/种类随行 —— roster 金字塔的普查按 identity 去重, L0 永远收学徒。
       identity: wizards.get(target)?.identity || target,
@@ -4308,15 +4308,15 @@ const main = async (): Promise<void> => {
       const { self } = await readPeerBody(req);
       if (!self) { json(res, 400, { ok: false, reason: "cannot resolve caller session" }); return; }
       // 身份已经写在系统提示里了, whoami 回答的是"此刻"的部分: 上下文用了多少、
-      // 分身还剩几个、工作区有没有被换掉。
+      // 克隆还剩几个、工作区有没有被换掉。
       json(res, 200, { ok: true, ...identityOf(self, self), peers: (await m.peers(self)).filter((p) => !p.self).length });
     });
 
     // 改名字 / 写职责。名字全局唯一、与聊天名脱钩 (默认会话只是出生时取了聊天名)。
-    // `to` = 改**别人** (实例名 / 类名, 带不带点都认): 权限 = 同 bot 且 (调用方是它的直属
-    // parent, 或调用方本身就是管家实例); 学徒不可被别人改。目标是类实例时 name 是
-    // **新类名**: 全部实例同步成 <新类名>-<原序号> (序号不动), 名字形如 X-3 直接 400 ——
-    // 那会造出两层实例名。/name 已下线 (人 2026-11-18), 这是唯一的改名入口。
+    // `to` = 改**别人** (分身名 / 管家名, 带不带点都认): 权限 = 同 bot 且 (调用方是它的直属
+    // parent, 或调用方本身就是管家分身); 学徒不可被别人改。目标是分身时 name 是
+    // **新管家名**: 全部分身同步成 <新管家名>-<原序号> (序号不动), 名字形如 X-3 直接 400 ——
+    // 那会造出两层分身名。/name 已下线 (人 2026-11-18), 这是唯一的改名入口。
     http.register("POST /wizard/identity", async (req, res) => {
       const { self, body } = await readPeerBody(req);
       if (!self) { json(res, 400, { ok: false, reason: "cannot resolve caller session" }); return; }
@@ -4348,15 +4348,15 @@ const main = async (): Promise<void> => {
       const cls = rec ? wizards.classes?.get(identityOfRec(rec)) : undefined;
       const isInstance = !!cls && rec?.ordinal !== undefined;
       if (asked && isInstance) {
-        if (parseInstanceName(asked)) { json(res, 400, { ok: false, reason: `"${asked}" 长得像实例名 (<类名>-<数字>): 类名不能以 -数字 结尾` }); return; }
-        if (!validClassName(asked)) { json(res, 400, { ok: false, reason: `"${asked}" 不是合法类名 (1-${CLASS_NAME_MAX} 位名字字符, 不以 -数字 结尾)` }); return; }
+        if (parseInstanceName(asked)) { json(res, 400, { ok: false, reason: `"${asked}" 长得像分身名 (<管家名>-<数字>): 管家名不能以 -数字 结尾` }); return; }
+        if (!validClassName(asked)) { json(res, 400, { ok: false, reason: `"${asked}" 不是合法管家名 (1-${CLASS_NAME_MAX} 位名字字符, 不以 -数字 结尾)` }); return; }
       }
-      // 受影响的实例 (类: 全部; 自由 wizard: 只有它自己) —— 改名后 pane 标题 / 名册 / 宪章都得跟。
+      // 受影响的分身 (管家: 全部; 自由 wizard: 只有它自己) —— 改名后 pane 标题 / 名册 / 宪章都得跟。
       const touched = isInstance && cls ? instancesOf(wizards, cls.id) : (rec ? [rec] : []);
       const was = new Map(touched.map((w) => [w.target, w.name] as const));
       // 名字换了, 指向旧名的管家绑定跟着换 —— 不改的话绑定悬空, 旧名日后被领走会把裸消息劫过去。
       // 与 boot 迁移的绑定改写**同一个实现** (rewriteStewardBindings: chatPolicy + 频道表, 按名
-      // 大小写不敏感匹配), 类改名与自由改名共用一条路径。
+      // 大小写不敏感匹配), 管家改名与自由改名共用一条路径。
       const rebind = (prev: string, next: string): void => {
         if (!prev || prev.toLowerCase() === next.toLowerCase()) return;
         rewriteStewardBindings(cfg, sourcePath, [{ from: prev, to: next }]);
@@ -4366,8 +4366,8 @@ const main = async (): Promise<void> => {
         try {
           const { r } = guardCharter(() => {
             const next = wizards.rename(target, asked);
-            // 绑定里存的是**类名**: 类实例的 before 是实例名 (X-1), 拿它去比对 chatPolicy 的
-            // steward (X) 永不命中 —— 旧类名会悬空, 日后被新 wizard 领走就劫走裸消息。
+            // 绑定里存的是**管家名**: 分身的 before 是分身名 (X-1), 拿它去比对 chatPolicy 的
+            // steward (X) 永不命中 —— 旧管家名会悬空, 日后被新 wizard 领走就劫走裸消息。
             const fromBinding = isInstance && cls ? cls.name : before;
             const toBinding = isInstance && cls ? (wizards.classes?.get(cls.id)?.name ?? next) : next;
             rebind(fromBinding, toBinding);
@@ -4389,7 +4389,7 @@ const main = async (): Promise<void> => {
       if (expertise) wizards.upsertIdentity(target, { expertise: expertise === "-" ? undefined : expertise });
       const me = identityOf(self, target);
       // 职责是别人决定"该不该找你"的依据, 改了就得让同群的知道 —— 否则他们照着
-      // 出生快照里那句旧的 (或者空的) 职责派活。类改名则每个实例在自己的群里各报一次。
+      // 出生快照里那句旧的 (或者空的) 职责派活。管家改名则每个分身在自己的群里各报一次。
       const after = isInstance && cls ? instancesOf(wizards, cls.id) : (wizards.get(target) ? [wizards.get(target)!] : []);
       after.forEach((w) => {
         const prev = was.get(w.target) ?? "";
@@ -4403,9 +4403,9 @@ const main = async (): Promise<void> => {
       // 同上: 同群的知道新名字还不够, 它自己的宪章也写着旧名。
       if (asked && name !== before) recharter(after.map((w) => w.target));
       const instances = isInstance && cls ? after : [];
-      // 类名 (不是实例名 X-N): 响应与 note 都按绑定/寻址用的那个名字说话。
+      // 管家名 (不是分身名 X-N): 响应与 note 都按绑定/寻址用的那个名字说话。
       const className = isInstance && cls ? (wizards.classes?.get(cls.id)?.name ?? cls.name) : "";
-      // 「已被占用」按落定名判定: 类实例落定的是类名, 不是 <类名>-<序号> (后者比出来永远不等)。
+      // 「已被占用」按落定名判定: 分身落定的是管家名, 不是 <管家名>-<序号> (后者比出来永远不等)。
       const notice = renameNotice(asked, className || name);
       json(res, 200, {
         ok: true,
@@ -4414,7 +4414,7 @@ const main = async (): Promise<void> => {
         ...(isInstance && cls
           ? {
             class: { was: cls.name, name: className, instances: instances.map((w) => w.name) },
-            note: `类 ${cls.name} → ${className}, ${instances.length} 个实例: ${instances.map((w) => w.name).join(", ")}`,
+            note: `管家 ${cls.name} → ${className}, ${instances.length} 个分身: ${instances.map((w) => w.name).join(", ")}`,
           }
           : {}),
       });
@@ -4439,7 +4439,7 @@ const main = async (): Promise<void> => {
       const { self, body } = await readPeerBody(req);
       if (!self) { json(res, 400, { ok: false, reason: "cannot resolve caller session" }); return; }
       const b = body as { query?: string; chat?: string; cwd?: string; alive?: boolean; limit?: number; scope?: "chat" | "all"; classes?: boolean };
-      // classes 视图: 管家类目录 (类名 · 工作区 · 简述 · 已有实例), 不走金字塔 —— 绑类的人 / 管家要的是类名。
+      // classes 视图: 管家目录 (管家名 · 工作区 · 简述 · 已有分身), 不走金字塔 —— 绑管家的人 / 管家要的是管家名。
       if (b.classes) {
         const cs = guideCandidatesOf(wizards.classes?.all() ?? []);
         const idOf = new Map((wizards.classes?.all() ?? []).map((c) => [c.name, c.id] as const));
@@ -4488,7 +4488,7 @@ const main = async (): Promise<void> => {
       const now = Date.now();
       // ctx 超线只挡「全机 / 全团」的大表; 显式 chat 收窄到本群 (L1, ≤40 行) 照旧给 —— 降级行自己
       // 就写着「query/chat 收窄」, 不能反过来把收窄也压回 L0 (2026-12-04: perceptron 查本帖成员被
-      // 压成空 L0, 连本 room 的 host 都看不见, 只能猜别的帖的实例名, 全被拒 → 空判决)。
+      // 压成空 L0, 连本 room 的 host 都看不见, 只能猜别的帖的分身名, 全被拒 → 空判决)。
       const chatWanted = (b.chat ?? "").trim().toLowerCase();
       const layer = rosterLayerOf(b, degraded);
       // miss 提示: 按名字问了一个、本群在场名单里没有 —— 全机找得到就给升级提示。
@@ -4727,11 +4727,11 @@ const main = async (): Promise<void> => {
       const forget = (b.forget ?? "").toString().trim();
       const scope = (b.scope ?? "self").toString();
       if (scope === "class") {
-        // 类公告: 不进收件箱、不等整理者 —— 写进类账本, 兄弟实例下一次注入就带上。
+        // 管家公告: 不进收件箱、不等整理者 —— 写进管家账本, 兄弟分身下一次注入就带上。
         if (!note) { json(res, 400, { ok: false, reason: "scope=class 要给 note (公告正文); 公告 7 天后自动过期, 不支持 forget" }); return; }
         const posted = bulletins.post(self, selfAddress(self).replace(/^\./, ""), note);
-        if (!posted) { json(res, 400, { ok: false, reason: "你不是类实例, 没有同类可发公告; 要群 / 仓共享用 scope=chat / workspace" }); return; }
-        json(res, 200, { ok: true, scope, seq: posted.seq, hint: "已发到本类公告栏: 同类其他实例下一条消息随尾巴收到, 新会话随宪章收到; 7 天后过期" });
+        if (!posted) { json(res, 400, { ok: false, reason: "你不是分身, 没有同管家的分身可发公告; 要群 / 仓共享用 scope=chat / workspace" }); return; }
+        json(res, 200, { ok: true, scope, seq: posted.seq, hint: "已发到本管家公告栏: 该管家的其他分身下一条消息随尾巴收到, 新会话随宪章收到; 7 天后过期" });
         return;
       }
       if (scope === "chat" || scope === "workspace") {
@@ -4773,7 +4773,7 @@ const main = async (): Promise<void> => {
       });
     });
 
-    // 生分身。默认 fork 调用方此刻的上下文 —— 这是"先把公共材料读进来, 再分出 N
+    // 生克隆。默认 fork 调用方此刻的上下文 —— 这是"先把公共材料读进来, 再分出 N
     // 个干活的"之所以省事的原因: 材料只读一遍, 却进了 N 份上下文。
     /** spawn_wizard / clone_wizard 的本体 —— HTTP 路由与 dispatch 共用。 */
     const bearAs = async (self: string, body: PeerBody): Promise<Reply> => {
@@ -4805,15 +4805,15 @@ const main = async (): Promise<void> => {
       }
       const askedEffort = parseEffort(b.effort);
       if (b.effort !== undefined && !askedEffort) { return { status: 400, body: { ok: false, reason: `effort 只有这几档: ${EFFORTS.join(" / ")}` } }; }
-      // `inherit` 没有默认值 —— 继承与否是两种完全不同的分身 (一种开局就带着你
+      // `inherit` 没有默认值 —— 继承与否是两种完全不同的克隆 (一种开局就带着你
       // 读过的一切, 另一种白纸一张), 猜错了要么白烧一份上下文, 要么让它从零重读。
       // 逼调用方每次自己说。
       if (typeof b.inherit !== "boolean") {
-        return { status: 400, body: { ok: false, reason: "inherit 必填: true = fork 你此刻的上下文 (它开局就有你读过的材料, 必须留在同一个 cwd); false = 空白分身, 只继承身份" } };
+        return { status: 400, body: { ok: false, reason: "inherit 必填: true = fork 你此刻的上下文 (它开局就有你读过的材料, 必须留在同一个 cwd); false = 空白克隆, 只继承身份" } };
       }
       const inherit = b.inherit;
       // 克隆的源头: 默认是调用方自己; `from` 点名就 fork 那个 wizard 此刻的上下文。
-      // 分身始终归调用方管理 (parent = self), 只有上下文可以来自别处。
+      // 克隆始终归调用方管理 (parent = self), 只有上下文可以来自别处。
       // 空串不能交给 resolvePeer —— 那是「本聊天的默认 wizard」, 不是「我自己」。
       const fromAddr = (b.from ?? "").toString().trim();
       if (fromAddr && !inherit) {
@@ -4854,7 +4854,7 @@ const main = async (): Promise<void> => {
       const short = memShortfall(cfg.wrc.memoryGuard.spawnMinMb, memAvailableMb());
       if (short) {
         log.warn({ self, ...short }, "spawn refused: low host memory");
-        return { status: 503, body: { ok: false, reason: `主机可用内存只剩 ${short.availMb} MB (< ${short.floorMb} MB, wrc.memoryGuard.spawnMinMb), 再起一个 CLI 会把机器推进抖动 —— 先 stop_wizard 收掉用不着的分身, 或把活派给已有的成员` } };
+        return { status: 503, body: { ok: false, reason: `主机可用内存只剩 ${short.availMb} MB (< ${short.floorMb} MB, wrc.memoryGuard.spawnMinMb), 再起一个 CLI 会把机器推进抖动 —— 先 stop_wizard 收掉用不着的克隆, 或把活派给已有的成员` } };
       }
       const askedName = String(b.name ?? "");
       const slotR = await claimSlot(base, askedName, (target) => {
@@ -4865,7 +4865,7 @@ const main = async (): Promise<void> => {
       const { target, name } = slotR;
       const releaseBirth = (): void => releaseSlot(slotR);
       const forkOf = inherit && source !== self ? source : undefined;
-      // 先落身份再 spawn: 宪章是从注册表渲染出来的, 记录不在就渲染出一个无名分身。
+      // 先落身份再 spawn: 宪章是从注册表渲染出来的, 记录不在就渲染出一个无名克隆。
       if (!ownsSlot(slotR)) { releaseBirth(); return { status: 409, body: { ok: false, reason: "birth identity changed during spawn preparation" } }; }
       wizards.upsert(target, {
         description: (b.description ?? "").toString().trim(),
@@ -4873,7 +4873,7 @@ const main = async (): Promise<void> => {
         bornAt: Date.now(),
         clonedFrom: inherit ? sourceInfo?.sessionId ?? "" : "",
         ...(forkOf ? { forkOf } : {}),
-        // fork 了上下文就一并继承 self 记忆: 系统提示不随 fork 走 (分身拿的是自己的宪章),
+        // fork 了上下文就一并继承 self 记忆: 系统提示不随 fork 走 (克隆拿的是自己的宪章),
         // 不拷的话它开局就没有, /clear 或交接重开后更是彻底没了。标上来源; 已经是继承来的不再套一层。
         ...(inherit ? { memory: (wizards.get(source)?.memory ?? []).map((x) => x.startsWith("(继承自 ") ? x : `(继承自 ${displayName(source)}) ${x}`) } : {}),
         tier: pick.tier,
@@ -4887,7 +4887,7 @@ const main = async (): Promise<void> => {
       const charter = charterFor(target, { parent: self, forkOf, inherited: inherit, cli: pick.cli });
       const task = (b.task ?? "").toString().trim();
       // 先盖章再生: 分叉出来的 transcript 里躺着被克隆者的旧回复, 时刻早于这一枚章,
-      // room 的交代才不会把它们当成分身对这件活的答复。
+      // room 的交代才不会把它们当成克隆对这件活的答复。
       const birthGuard = (): boolean => ownsSlot(slotR);
       if (!birthGuard()) { releaseBirth(); return { status: 409, body: { ok: false, reason: "member identity or caller turn changed before spawn" } }; }
       const r = await m.cloneSession({
@@ -4966,13 +4966,13 @@ const main = async (): Promise<void> => {
     });
 
     // 收掉一个 wizard。interrupt = 打断它这一轮 (Esc); end = 结束它并回收 pane。
-    // 自己终结自己是合法的 (分身干完活自我了结), 代价是这次工具调用不会返回 ——
+    // 自己终结自己是合法的 (克隆干完活自我了结), 代价是这次工具调用不会返回 ——
     // 回执只在 rolepage (生命周期事件不进群); 同群的 wizard 从名册增量里得知。
     /** 抹掉一个已经没有未结束计划的 wizard 身份。学徒 (§7) 永不可抹 —— 连续身份。 */
     const forgetWizard = (target: string): boolean => {
       if (isApprentice(wizards, target)) return false;
       if (planRetirementBlock(target)) return false;
-      leaveRooms(target, "实例结束"); // room: 名下未决 duty 落 canceled, 唤醒提问者
+      leaveRooms(target, "分身结束"); // room: 名下未决 duty 落 canceled, 唤醒提问者
       wizards.drop(target);
       return true;
     };
@@ -5009,7 +5009,7 @@ const main = async (): Promise<void> => {
           wizards.upsert(cold.target, { endedAt: Date.now() });
           // 名下的 duty 由 daemon 收掉 (leaveOps: 人问的转 host, 其余落 canceled 唤醒提问者) ——
           // 不离开 room 的话它们会一直开着: 泵投不进去 (endedAt 禁止重生), 提问方永远收到 undelivered。
-          leaveRooms(cold.target, "实例结束");
+          leaveRooms(cold.target, "分身结束");
         }
         json(res, 200, { ok: true, target: cold.target, name: cold.name, mode: "end", forgotten, note: "它本来就没有会话在跑" });
         return;
@@ -5073,7 +5073,7 @@ const main = async (): Promise<void> => {
       // 同时退出各 room (P0-2): 名下每条 open duty 由 daemon 收掉 (leaveOps —— 人问的转下一位
       // host, 其余落 canceled reply 唤醒提问者)。只写 endedAt 不收账的话, 这些 duty 永远不会
       // 被投递 (泵禁止替它重生), 提问方只能干等 (12-07 僵尸账: 146 分钟才被手工消掉)。
-      if (end && !forgotten) leaveRooms(target, "实例结束");
+      if (end && !forgotten) leaveRooms(target, "分身结束");
       // 打断只是停了它这一轮, 它还在; 只有结束才是名册变了。
       if (end) postRoster(baseOfKey(target), [target, self], { op: "ended", name: victim.name || target, by: displayName(self), ...(b.forget ? { why: "forgotten" } : {}) }, subjectOf(victimRec));
       json(res, 200, { ok: true, target, name: victim.name, mode: end ? "end" : "interrupt", forgotten: !!forgotten, ...(canceled ? { canceled } : {}) });
@@ -5422,11 +5422,11 @@ const main = async (): Promise<void> => {
           patchJsonc(sourcePath, [{ path: now.jsonPath, value: now.value }]);
           const wasSkipAll = cfg.approval.mode === "skip_all";
           applyHot(cfg, now);
-          // 频道管家表被写: 该频道每个 topic room 的 host 立刻换成新绑身份在本 room 的实例 (旧 host 不离开, 同 /mirror/channel/rebind)。
+          // 频道管家表被写: 该频道每个 topic room 的 host 立刻换成新绑身份在本 room 的分身 (旧 host 不离开, 同 /mirror/channel/rebind)。
           // 只补座位不预起 pane, 首次被唤醒时泵冷启动它。
           const seats = reseatChannelHosts({ cfg, store: wizards, stateOf: roomState, roomIds: roomStore.ids, write: (room, ops) => { hub.write(room, ops); }, path: now.path });
           if (seats.length) roomLog.info({ path: now.path.join("."), seats }, "config_set: 频道管家表变更, topic room host 已落座");
-          // 单聊的管家绑定被写 / 删: 同理换这个单聊 room 的 host (绑 = 新类的化身, 解绑 = 回全局管家); 否则 bareDefersToHost 会把人话继续投给旧 host。
+          // 单聊的管家绑定被写 / 删: 同理换这个单聊 room 的 host (绑 = 新管家的化身, 解绑 = 回全局管家); 否则 bareDefersToHost 会把人话继续投给旧 host。
           const dmSeats = reseatDmHost({ cfg, store: wizards, stateOf: roomState, write: (room, ops) => { hub.write(room, ops); }, path: now.path });
           if (dmSeats.length) roomLog.info({ path: now.path.join("."), seats: dmSeats }, "config_set: 单聊管家绑定变更, 单聊 room host 已换座");
           // 切到 skip_all 的那一刻, 切换前就挂着的卡 / hook 长轮询要一并放行 (见 releaseForSkipAll)。
@@ -5584,7 +5584,7 @@ const main = async (): Promise<void> => {
       }
       // 这一枪 = runner 名下的一条 trigger 行 (cutmap G-1): pump 把它贴进刚起的白板会话。
       fireTaskTrigger(runner, text, taskId);
-      // 没有人会对这个一次性分身喊 stop_wizard, 只能自己等它闲下来再收。30min
+      // 没有人会对这个一次性克隆喊 stop_wizard, 只能自己等它闲下来再收。30min
       // 内没闲下来就放弃自动回收 (它大概率还在干一个长活), 留给人手动处理 ——
       // 比杀掉一个还在跑的 pane 安全。
       void (async () => {
@@ -5706,7 +5706,7 @@ const main = async (): Promise<void> => {
 
   // pane 回收的共同豁免: 名下有定时任务的 wizard (调度本身会唤醒/需要它), 挂着审批长
   // 轮询的会话 (hook 还停在等点击)。忙着的 / 人正盯着的 / 正在出生或有注入在途的由 bridge
-  // 内部判。管家 (聊天默认会话) 与分身一视同仁, 不额外豁免 —— 只收进程不收身份, 下一条
+  // 内部判。管家 (聊天默认会话) 与克隆一视同仁, 不额外豁免 —— 只收进程不收身份, 下一条
   // 消息 5~7s 冷启动复活, 与 maxPanes 现有口径一致。
   const reapVeto = (): ((target: string, sid: string) => string | undefined) => {
     const taskOwners = new Set(

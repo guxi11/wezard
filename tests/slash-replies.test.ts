@@ -93,7 +93,7 @@ assert.equal(spawned[0]![2].silent, false);
 for (const command of ["/peers"]) {
   const text = await run(command);
   assert.match(text, /worker|done|会话/);
-  assert.doesNotMatch(text, />|协作：|分身：|起名：|寻址：|💡/);
+  assert.doesNotMatch(text, />|协作：|克隆：|起名：|寻址：|💡/);
 }
 assert.match(await run("/help"), /\/new/);
 assert.match(await run("/help"), /\/model/);

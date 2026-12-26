@@ -471,7 +471,7 @@ const strings = (v: unknown, depth = 0, acc: string[] = []): string[] => {
 // command 类入参: Bash.command, 以及任何叫 command/script/cmd 的字段 —— 值会被
 // shell 执行, 做命令级判定 (键表与 REPL 兜底共用一份, 见 shared/repl-script.ts)。
 // 其余顶层入参不扫命令: Edit/Write/Read 直连时本就不进命令判定。
-// 脚本类入参: CodeBuddy REPL (PTC) 把每个工具调用包进 `code` 里 —— 命令在脚本内部,
+// 脚本管家入参: CodeBuddy REPL (PTC) 把每个工具调用包进 `code` 里 —— 命令在脚本内部,
 // 顶层只有一段 JS。不下钻的话 `rm -rf` 藏在字符串里, 危险名单一条也命中不了。
 const SCRIPT_KEYS = new Set(["code"]);
 const commandsOf = (input: unknown): string[] => {

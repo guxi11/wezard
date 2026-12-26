@@ -167,8 +167,8 @@ export const messageOfPost = (p: PostDetailRecord): Msg => ({
 });
 
 /** 全部消息 (轮次折叠出来的 + notify 贴进来的), 按时间合并。
- *  实例之间不做任何改写: 同身份的两个实例 (corps-1 / corps-15) 的 from/to 各是各的 ——
- *  人 2026-11-22 拍板, 同类实例是独立节点、独立会话页, 不混杂。 */
+ *  分身之间不做任何改写: 同身份的两个分身 (corps-1 / corps-15) 的 from/to 各是各的 ——
+ *  人 2026-11-22 拍板, 同管家的分身是独立节点、独立会话页, 不混杂。 */
 export const allMessages = (records: readonly DetailRecord[], now: number): Msg[] => {
   const echoes = injectEchoesOf(records);
   return [...convTurns(records, now).flatMap((r) => messagesOfTurn(r, echoes)), ...records.filter(isPost).map(messageOfPost)]
@@ -220,7 +220,7 @@ export const makeDirectory = (records: readonly DetailRecord[], facts: WorldFact
   };
   const labelOf = (id: string): string =>
     id.startsWith("task:") ? "⏰" : id.startsWith(EXT_AUTHOR_PREFIX) ? "🌐" : id === SYSTEM ? tierEmoji() : wizards.has(id) ? labelFor(nameOf(id)) : "👤";
-  // 地址 = 一个实例的 target, 按 target 或名字解析到它自己。同身份的多个实例各是各的页
+  // 地址 = 一个分身的 target, 按 target 或名字解析到它自己。同身份的多个分身各是各的页
   // (人 2026-11-22 拍板): 不选代表、不改写 —— 之前「同身份收敛到一个规范 target」会让
   // 点 corps-15 落到 corps-1 的页面上。
   const byName = new Map([...wizards].map((t) => [fold(nameOf(t)), t] as const));
@@ -241,7 +241,7 @@ export const makeDirectory = (records: readonly DetailRecord[], facts: WorldFact
       (m, r) => (r.target ? m.set(r.target, Math.max(m.get(r.target) ?? 0, staleAt(r))) : m),
       new Map<string, number>(),
     )).get(id) ?? 0;
-  // 状态只看这一个实例自己的事实: 另一个实例活着不代表它活着 (同身份不合并)。
+  // 状态只看这一个分身自己的事实: 另一个分身活着不代表它活着 (同身份不合并)。
   const status = (id: string, now: number): RoleStatus | undefined => {
     if (!wizards.has(id)) return undefined;
     const f = facts_.get(id);
@@ -328,11 +328,11 @@ export interface RoleInfo extends RoleStatus {
   /** home 聊天的 id (base principal); 前端拿它在 room 列表里取显示名。非 wizard = ""。 */
   chatId: string;
   parent?: { id: string; name: string; label: string };
-  /** 分身: 从某个 session 节点 fork 出来的, 开局带着那一刻的上下文。 */
+  /** 克隆: 从某个 session 节点 fork 出来的, 开局带着那一刻的上下文。 */
   clones: Array<{ id: string; name: string; label: string }>;
   /** 子 wizard: spawn 出来的白板, 只有出身、没有继承。 */
   spawns: Array<{ id: string; name: string; label: string }>;
-  /** fork 自父亲的哪个 sessionId; "" = 不是分身。 */
+  /** fork 自父亲的哪个 sessionId; "" = 不是克隆。 */
   forkedFrom: string;
 }
 

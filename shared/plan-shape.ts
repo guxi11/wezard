@@ -64,8 +64,8 @@ export const planReport = (tasks: readonly PlanTask[], opts: { freshCtx: number 
   const pairs = open.flatMap((a, i) => open.slice(i + 1).filter((b) => parallel(a, b)).map((b) => [a, b] as const));
 
   const ready = open.filter((t) => t.status === "pending" && t.dependsOn.every((d) => all.get(d)?.status === "completed")).map((t) => t.id);
-  const advice = verdict === "串行链" ? "一个执行者串着做, 别为它多开分身"
-    : verdict === "窄" ? "一个执行者串着做, 别为它多开分身"
+  const advice = verdict === "串行链" ? "一个执行者串着做, 别为它多开克隆"
+    : verdict === "窄" ? "一个执行者串着做, 别为它多开克隆"
     : `并行 ${width} 路白板执行者 ≈ ${width}×${Math.round(opts.freshCtx / 1000)}k 起步 ctx 且各读一遍共享材料 —— 共享材料先读进上下文再 clone_wizard`;
   const shape = `形状: ${open.length} 个未完成节点 · 关键路径 ${depth} · 最宽 ${width} → ${verdict}: ${advice}${ready.length ? ` · 就绪: ${ready.join(", ")}` : ""}`;
 

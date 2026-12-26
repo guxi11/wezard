@@ -102,10 +102,12 @@ export const isSelfCliCommand = (command: string): boolean => SELF_CLI_RE.test(c
 // `Skill` 工具的 skill 名形如 `corps:audit`; 读侧各代命名空间都认 (旧 transcript / 旧 pane 的 `wezard:*`)。
 export const skillIsOurs = (skill: string): boolean => BRANDS.some((b) => skill.startsWith(`${b}:`));
 
-// ── wizard 的品牌 emoji (回复头 `👮 名字：` 的第一个字) ───────────────────
-// 写侧按 wizard 的档位 (WizardRecord.tier) 取一个人物 emoji, 像军人按军阶戴不同的帽子; 读侧 (解析回复头 / 点名 / 提及)
-// 认「这五个 + 旧版的 🧙 (含 man-mage 全序列)」。**这是全仓唯一写这些 emoji 字面量的地方**, 别处用 `tierEmoji()` /
-// `SIGIL_SRC`; 浏览器端 (web/chat.js) 经 chat-render 注入的 `WZ.tierEmoji` 取同一份。
+// ── 品牌 emoji (BRAND_EMOJI, 进 IM) 与档位 emoji (TIER_EMOJI, 只给 rolepage) ───────────────────
+// 进 IM 的回复头是 `🫡 名字：` —— 🫡 (BRAND_EMOJI) 对所有成员一样, 不随档位变。档位 emoji 按成员的档位
+// (WizardRecord.tier) 取一个人物 emoji, 像军人按军阶戴不同的帽子, **只在 rolepage 展示** (头像 / 图例), 不进任何消息正文。
+// 读侧 (解析回复头 / 点名 / 提及) 认「🫡 + 这五个档位 emoji + 旧版的 🧙 (含 man-mage 全序列)」—— 存量 transcript / 账本行 /
+// 引用气泡带着旧头。**这是全仓唯一写这些 emoji 字面量的地方**, 别处用 `BRAND_EMOJI` / `tierEmoji()` / `SIGIL_SRC`;
+// 浏览器端 (web/chat.js) 经 chat-render 注入的 `WZ.tierEmoji` 取同一份档位表。
 // 全部是 Unicode ≤ 11 的人物 / 头饰 (🧑‍✈️ 是 ZWJ 序列: 🧑 + U+200D + ✈ + VS16)。
 export const TIER_EMOJI: Readonly<Record<string, string>> = {
   ultra: "\u{1F934}",                    // 🤴 只做策略判断
@@ -114,6 +116,9 @@ export const TIER_EMOJI: Readonly<Record<string, string>> = {
   light: "\u{1F920}",                    // 🤠
   mini: "\u{1F477}",                     // 👷
 };
+/** corps 的品牌 emoji 🫡: **进 IM 的回复头** (`🫡 名字：`、卡片 Source、created 确认、/help …) 一律用它, 所有成员同一个、不随档位变。
+ *  全仓唯一写这个字面量的地方; 档位 emoji (TIER_EMOJI) 只给 rolepage 展示用。读侧 SIGIL_SRC 认它。 */
+export const BRAND_EMOJI = "\u{1FAE1}";
 /** 档位未知 / 老记录 / 人 / 系统 → standard 的那个。 */
 export const DEFAULT_TIER = "standard";
 /** 档位 → emoji; 没有这个档位 (undefined / 自定义档名 / 原型链上的键) 一律回落 standard。
@@ -129,4 +134,4 @@ const emojiSrc = (e: string): string => {
   return Array.from({ length: bare.length }, (_, i) => `\\u${bare.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0")}`).join("") + "\\uFE0F?";
 };
 /** 读侧: 任一档位 emoji 或旧 🧙 的非捕获组正则源。按序列整体匹配 (🧑‍✈️ 不会被拆成 🧑 + ✈)。 */
-export const SIGIL_SRC = `(?:${[...Object.values(TIER_EMOJI).map(emojiSrc), LEGACY_MAGE_SRC].join("|")})`;
+export const SIGIL_SRC = `(?:${[...Object.values(TIER_EMOJI).map(emojiSrc), emojiSrc(BRAND_EMOJI), LEGACY_MAGE_SRC].join("|")})`;
