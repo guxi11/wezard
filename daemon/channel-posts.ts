@@ -1,4 +1,4 @@
-// 频道帖子 → 频道 的映射 (人 2026-11-17 拍板: 整个 channel 需要统一管家; 2026-11-23 频道/帖子
+// 频道帖子 → 频道 的映射 (人 2026-11-17 拍板: 整个 channel 需要统一领主; 2026-11-23 频道/帖子
 // 都是 room 之后, 这里还多记一个 post 组件 —— 帖子 room 的出站 (send_reply) 要同时知道频道与根帖)。
 //
 // 企微频道里 @ 机器人的话以原生帧进来时 (compat_info.source=channel), chatid 是**每个帖子自己的**
@@ -7,7 +7,7 @@
 // 帖子正文 / 回复 1..N —— 里外都没有 topic_id, 也不能当引用用, inbound 按形状丢弃它)。
 // 频道标识 (topic_id) 只在同一句话的
 // topic_at_bot 事件里 —— channel.ts 按「同一发话人、事件前后几秒内」把两路配对, 配上一次就把
-// 帖子 base → {channel, post} 落进这里, 跟帖 room 的诞生 / 出站 / 管家绑定都据此判。
+// 帖子 base → {channel, post} 落进这里, 跟帖 room 的诞生 / 出站 / 领主绑定都据此判。
 //
 // 落盘格式: 新值 { channel: 裸 topic_id, post: 裸 opk… }, 旧盘上是裸 topic_id 字符串 —— 读侧
 // 两种都认 (post 缺省时由 base 反推), 写侧一律新格式。
@@ -58,11 +58,11 @@ export const threadRefOf = (cfg: Config, room: string): ChannelPostRef | undefin
 export const channelOfPost = (cfg: Config, base: string): string => postRefOf(cfg, base)?.channel ?? "";
 
 /** base 所属频道: topic room 从 id 拆, 旧帖子查映射; chat:<topic_id> 本身 (频道键 / 存档频道 room)
- *  在映射值或频道管家表里就是频道。 */
+ *  在映射值或频道领主表里就是频道。 */
 export const channelOf = (cfg: Config, base: string): string => {
   const post = channelOfPost(cfg, base) || parseForeignThreadId(base)?.channel || "";
   if (post) return post;
-  // 频道键本身 (企微 chat:<topic_id> / 外传输的容器 room id): 在映射值或频道管家表里就是频道。
+  // 频道键本身 (企微 chat:<topic_id> / 外传输的容器 room id): 在映射值或频道领主表里就是频道。
   const bare = topicOfChannelBase(base);
   if (!bare) return "";
   const known = bare in (cfg.wrc.channel.steward ?? {})
@@ -86,7 +86,7 @@ export const postsOfChannel = (cfg: Config, topicId: string): string[] =>
 export const learnChannel = (cfg: Config, topicId: string): boolean =>
   learnChannelPost(cfg, channelBaseOf(topicId), topicId, "");
 
-/** 已知频道的裸 topic_id 全集: 映射里出现过的 + 频道管家表里绑过的。 */
+/** 已知频道的裸 topic_id 全集: 映射里出现过的 + 频道领主表里绑过的。 */
 export const knownChannels = (cfg: Config): string[] => [...new Set([
   ...Object.values(storeOf(cfg).all()).flatMap((v) => refOf(v)?.channel ?? []),
   ...Object.keys(cfg.wrc.channel.steward ?? {}),
@@ -113,7 +113,7 @@ export const markChannelPostGhost = (cfg: Config, base: string): boolean => {
 };
 
 /** 读模型用: room id 是频道还是帖子 (帖子带根帖 id); 都不是 = undefined。
- *  频道 = 映射值里出现过的 topic, 或在频道管家表里绑过的 (chat:<topic_id>)。 */
+ *  频道 = 映射值里出现过的 topic, 或在频道领主表里绑过的 (chat:<topic_id>)。 */
 export const channelRefOf = (cfg: Config, room: string): ChannelPostRef | undefined => {
   const post = threadRefOf(cfg, room);
   if (post) return post.post ? post : { ...post, post: "" };

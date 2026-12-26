@@ -1,4 +1,4 @@
-// 人话唤醒时挂的提醒尾巴: 管家自查 (steward hint) 与点名提示 (mention)。
+// 人话唤醒时挂的提醒尾巴: 领主自查 (steward hint) 与点名提示 (mention)。
 //
 // 它们原先由 inbound 拼好、连同人的原话一起写成账本行 text —— 尾巴于是落进了账本,
 // room_read / rolepage 的人话气泡里出现 `<hint>` `<roster>`, 行文本还要和 500 字预算抢位。
@@ -39,7 +39,7 @@ export const peerMentionsOf = (bridge: Pick<MirrorBridge, "resolvePeerTag" | "ge
   };
 
 export interface WakeTailPorts {
-  /** 被唤醒的 wizard 是不是某个群的管家 (stewardTierOf; 引导化身同吃 router 档但不算管家)。 */
+  /** 被唤醒的 wizard 是不是某个群的领主 (stewardTierOf; 引导化身同吃 router 档但不算领主)。 */
   isSteward: (target: string) => boolean;
   mentionsOf: (who: string, text: string) => PeerMention[];
   /** 收件人自己的工作区: 同工作区的同伴点名行不重复写 cwd。 */

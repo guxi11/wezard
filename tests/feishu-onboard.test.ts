@@ -35,7 +35,7 @@ assert.equal(needsOnboarding(cfg, empty, "slack:chat:C9"), true, "Slack 新群�
 assert.equal(needsOnboarding(cfg, empty, "feishu:user:ou_1"), false, "飞书单聊不引导");
 assert.equal(needsOnboarding(cfg, empty, "chat:wrNEW"), true, "企微新群照旧");
 const bound = ConfigSchema.parse({ ...cfg, chatPolicy: { "feishu:chat:oc_new": { steward: "corps" } } });
-assert.equal(needsOnboarding(bound, empty, "feishu:chat:oc_new"), false, "已绑管家 (chatPolicy 键是飞书群 id) 不再引导");
+assert.equal(needsOnboarding(bound, empty, "feishu:chat:oc_new"), false, "已绑领主 (chatPolicy 键是飞书群 id) 不再引导");
 
 // ── ② 纯函数: 裸消息转投 host ──────────────────────────────────
 const W = (id: string): Who => ({ kind: "wizard", id });
@@ -96,8 +96,8 @@ await settle();
 assert.equal(sent.length, 1, "引导期系统话术经飞书发出");
 assert.equal(sent[0]!.room, "feishu:chat:oc_new");
 assert.equal(wireReplies.length, 0);
-assert.equal(dispatched.length, 0, "引导期人话不 dispatch 给管家");
-// 新群普通话: 交给引导化身 (落 room 的 guideInbound), 不走管家 dispatch
+assert.equal(dispatched.length, 0, "引导期人话不 dispatch 给领主");
+// 新群普通话: 交给引导化身 (落 room 的 guideInbound), 不走领主 dispatch
 port.message(line({ msgId: "h2", text: "你好" }));
 await settle();
 assert.deepEqual(guideCalls.map((g) => g.base), ["feishu:chat:oc_new"], "飞书新群的话进引导");

@@ -148,7 +148,7 @@ export interface OpenOp extends OpBase { op: "open"; kind: RoomKind; title?: str
 /** 给 room 起显示名 (host 专用)。名字只是别名, 不参与寻址: 账本文件、消息 id、room 参数
  *  一律用 id 原样; 同名的两个 room 互不干扰。 */
 export interface NameOp extends OpBase { op: "name"; title: string; by: Who }
-/** 自动短名 (频道帖管家总结): 与显式 name/title 分开存 —— 显式 title 永远优先, 自动名不覆盖它。
+/** 自动短名 (频道帖领主总结): 与显式 name/title 分开存 —— 显式 title 永远优先, 自动名不覆盖它。
  *  写入口是 room_name({auto:true}); 空串清掉自动名。 */
 export interface AliasOp extends OpBase { op: "alias"; title: string; by: Who }
 /** 群公告: 每个 room 一条, 让 room 里所有 wizard 一直知道一句话 (本周重点 / 某条规矩)。
@@ -255,7 +255,7 @@ export interface RoomState {
   kind?: RoomKind;
   /** 显示别名 (host 起), 不是索引: 寻址永远用 id。 */
   title?: string;
-  /** 自动短名 (频道帖管家总结; 显式 title 优先, 这个只作回落), 寻址不用它。 */
+  /** 自动短名 (频道帖领主总结; 显式 title 优先, 这个只作回落), 寻址不用它。 */
   alias?: string;
   /** 群公告 (最近一条 notice 行); undefined = 没有 / 已清除。 */
   notice?: string;
@@ -443,7 +443,7 @@ export const hasMonitor = (s: RoomState): boolean =>
 export const perceptronCandidates = (s: RoomState): Who[] =>
   [...s.members.values()].filter((m) => m.who.kind === "wizard" && m.role !== "monitor").map((m) => m.who);
 /** 感知门控 (2026-11-24 人二次拍板 9e7dbc47.9): 存在 wizard 成员 (不含 perceptron 自己) 就需要感知 ——
- *  含单管家 room / 频道: 它也要感知「没点名给它的消息是否需要它回应」, 不再回落 host 兜底。
+ *  含单领主 room / 频道: 它也要感知「没点名给它的消息是否需要它回应」, 不再回落 host 兜底。
  *  单聊 / .me / 引导中的 room 由 daemon 侧不建 perceptron (那几类人话有明确去处)。 */
 export const perceptronWanted = (s: RoomState): boolean => perceptronCandidates(s).length >= 1;
 
@@ -866,7 +866,7 @@ export const judge = (s: RoomState, d: Draft, ctx: JudgeCtx): Verdict => {
 
   // ⑧ 唤醒 + 回合预算
   // 绑定 room 里没点名、也没 @ 机器人的人话: 有 perceptron 且存在候选 (≥1, 2026-11-24 人二次拍板:
-  // 单管家也要感知) 时交给它处置 (只唤醒它, 不在 host 槽位开 duty, 不回落 host); 否则照旧落 host
+  // 单领主也要感知) 时交给它处置 (只唤醒它, 不在 host 槽位开 duty, 不回落 host); 否则照旧落 host
   // (没有 perceptron 的 room: 单聊 / .me / 引导中)。迁移重放的行不进感知。
   const toMonitor = isHuman && d.kind === "say" && isBoundRoom(s.id) && d.mention !== "bot"
     && d.origin !== "migrate" && !to.some((t) => t.kind === "wizard") && hasMonitor(s) && perceptronWanted(s);

@@ -1,5 +1,5 @@
-// 单聊 (DM) 绑管家类: roster 暴露类名 · 列类入口 · 宪章覆盖单聊 · config_set 写 chatPolicy.<单聊>.steward 之后
-// host / 唤醒目标换成新类的实例 (旧管家不离开) · 解绑回落全局管家 · 写入时校验类名 · 群 / 话题群不受影响。
+// 单聊 (DM) 绑领主类: roster 暴露类名 · 列类入口 · 宪章覆盖单聊 · config_set 写 chatPolicy.<单聊>.steward 之后
+// host / 唤醒目标换成新类的实例 (旧领主不离开) · 解绑回落全局领主 · 写入时校验类名 · 群 / 话题群不受影响。
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,12 +24,12 @@ const cfg = ConfigSchema.parse({ bot: { botId: "b", secret: "s" }, daemon: { sta
 const src = join(dir, "config.jsonc");
 writeFileSync(src, "{\n  \"bot\": { \"botId\": \"b\" }\n}\n");
 
-// ── 世界: 全局管家 workspace (锚点 user:G, 在这个 DM 里是 #workspace 化身) + 类 corps ──
+// ── 世界: 全局领主 workspace (锚点 user:G, 在这个 DM 里是 #workspace 化身) + 类 corps ──
 const classes = loadClassStore(join(dir, "classes.json"));
-classes.create({ id: "chat:W", name: "corps", role: "steward", workspace: "/tmp/corps-ws", description: "corps dev 群管家: 分派、收回执", nextOrdinal: 1 });
-classes.create({ id: "chat:L", name: "lisct", role: "steward", workspace: "/tmp/lisct-ws", description: "lisct 管家", nextOrdinal: 1 });
+classes.create({ id: "chat:W", name: "corps", role: "steward", workspace: "/tmp/corps-ws", description: "corps dev 群领主: 分派、收回执", nextOrdinal: 1 });
+classes.create({ id: "chat:L", name: "lisct", role: "steward", workspace: "/tmp/lisct-ws", description: "lisct 领主", nextOrdinal: 1 });
 const store = loadWizardStore(join(dir, "wizards.json"), () => undefined, classes);
-store.upsert("user:G", { identity: "user:G", kind: "global-steward", name: "workspace", workspace: "/tmp/gs-ws", description: "全局管家" });
+store.upsert("user:G", { identity: "user:G", kind: "global-steward", name: "workspace", workspace: "/tmp/gs-ws", description: "全局领主" });
 store.upsert("chat:W", { identity: "chat:W", kind: "steward", name: "corps-1", ordinal: 1, workspace: "/tmp/corps-ws" });
 store.upsert(DM + "#workspace", { identity: "user:G", kind: "global-steward", name: "workspace", workspace: "/tmp/gs-ws" });
 const gsUid = store.get(DM + "#workspace")!.uid!;
@@ -39,7 +39,7 @@ const human: Who = { kind: "human", id: "ou_5062c052522f336e7b30bf1149610689" };
 assert.ok(isDmBase(DM) && isDmBase("user:abc") && isDmBase("feishu@sales:user:ou_x"), "单聊 base: 企微 / 飞书 / 命名账号");
 assert.ok(!isDmBase("chat:wrX") && !isDmBase("feishu:chat:oc_x") && !isDmBase("feishu:thread:oc_x/om_y"), "群 / 话题不是单聊");
 
-// DM room: 全局管家是 founder (host), 已读过一条人话 (seen 游标 + 一笔未关的账 —— 换座位后都要原样留着)
+// DM room: 全局领主是 founder (host), 已读过一条人话 (seen 游标 + 一笔未关的账 —— 换座位后都要原样留着)
 const rooms = new Map<string, RoomState>();
 const write = (room: string, ops: RoomOp[]): void => { ops.forEach((o) => applyOp(rooms.get(room)!, o)); };
 const openRoom = (id: string, kind: "wecom-dm" | "wecom-group", founder?: Who): void => {
@@ -61,18 +61,18 @@ const say = (room: string, text: string): MsgRow => {
   return row;
 };
 const first = say(DM, "你好");
-assert.deepEqual(first.wake, [gsUid], "绑定之前: 单聊人话唤醒全局管家 (host)");
+assert.deepEqual(first.wake, [gsUid], "绑定之前: 单聊人话唤醒全局领主 (host)");
 applyOp(rooms.get(DM)!, { op: "seen", at: 20, room: DM, who: gsWho, seq: first.seq });
 const seenBefore = rooms.get(DM)!.members.get(whoKey(gsWho))!.seen;
 const dutiesBefore = openDuties(rooms.get(DM)!).length;
-assert.ok(seenBefore > 0 && dutiesBefore > 0, "夹具: 旧管家有游标和未关的账");
+assert.ok(seenBefore > 0 && dutiesBefore > 0, "夹具: 旧领主有游标和未关的账");
 
 const args = { cfg, store, stateOf: (r: string) => rooms.get(r), write };
 
-// ── 0. 未绑: 单聊接待身份 = 全局管家, reseat 只是确认座位, 不写任何东西 ──
-assert.equal(dmReceptionIdentity(cfg, store, DM), "user:G", "未绑 → 全局管家");
+// ── 0. 未绑: 单聊接待身份 = 全局领主, reseat 只是确认座位, 不写任何东西 ──
+assert.equal(dmReceptionIdentity(cfg, store, DM), "user:G", "未绑 → 全局领主");
 const seq0 = rooms.get(DM)!.seq;
-assert.deepEqual(reseatDmHost({ ...args, path: ["chatPolicy", DM, "steward"] }).map((s) => s.host), [gsUid], "未绑时 host 仍是全局管家");
+assert.deepEqual(reseatDmHost({ ...args, path: ["chatPolicy", DM, "steward"] }).map((s) => s.host), [gsUid], "未绑时 host 仍是全局领主");
 assert.equal(rooms.get(DM)!.members.size, 1, "未绑: 没拉任何新成员");
 
 // ── 1. 绑定: config_set chatPolicy.<单聊>.steward = corps ──
@@ -94,13 +94,13 @@ const s1 = rooms.get(DM)!;
 const corpsTarget = seats[0]!.seat;
 assert.match(corpsTarget, new RegExp("^" + DM + "#corps-\\d+$"), "新实例是本单聊里的 <类名>-<序号>: " + corpsTarget);
 const corpsUid = store.get(corpsTarget)!.uid!;
-assert.equal(roomHost(s1)?.id, corpsUid, "host 换成新管家的实例");
-assert.ok(s1.members.has(whoKey(gsWho)), "旧管家不离开 room");
-assert.equal(s1.members.get(whoKey(gsWho))!.seen, seenBefore, "旧管家的游标一个字不动 (不会重投已读的行)");
-assert.equal(s1.members.get(whoKey(gsWho))!.ord, 1, "旧管家的序号不动");
-assert.equal(openDuties(s1).length >= dutiesBefore, true, "旧管家名下的账不丢");
-assert.deepEqual(say(DM, "绑定后第一句").wake, [corpsUid], "下一条人话唤醒新管家");
-assert.ok(!say(DM, "再来一句").wake!.includes(gsUid), "旧管家不再被未点名的人话唤醒");
+assert.equal(roomHost(s1)?.id, corpsUid, "host 换成新领主的实例");
+assert.ok(s1.members.has(whoKey(gsWho)), "旧领主不离开 room");
+assert.equal(s1.members.get(whoKey(gsWho))!.seen, seenBefore, "旧领主的游标一个字不动 (不会重投已读的行)");
+assert.equal(s1.members.get(whoKey(gsWho))!.ord, 1, "旧领主的序号不动");
+assert.equal(openDuties(s1).length >= dutiesBefore, true, "旧领主名下的账不丢");
+assert.deepEqual(say(DM, "绑定后第一句").wake, [corpsUid], "下一条人话唤醒新领主");
+assert.ok(!say(DM, "再来一句").wake!.includes(gsUid), "旧领主不再被未点名的人话唤醒");
 
 // 接待与 host 一致: stewardRoute 现在落在这条化身上, bareDefersToHost 不再把人话挡给别人
 const route = stewardRoute(cfg, store, DM);
@@ -119,18 +119,18 @@ reseatDmHost({ ...args, path: ["chatPolicy", DM, "steward"] });
 assert.equal(size(), before, "幂等: 已在座且是 host = 不写");
 assert.equal(store.all().filter((w) => w.identity === "chat:W" && w.target.startsWith(DM)).length, 1, "不会重复开实例");
 
-// ── 2. 解绑回落: unset 这一项, host 回到全局管家, corps 实例留着 ──
+// ── 2. 解绑回落: unset 这一项, host 回到全局领主, corps 实例留着 ──
 // (planSet 的 unset 预览需要盘上真有这个键; 这里直接摘活 cfg, 与 applyHot 落下的结果等价)
 delete (cfg.chatPolicy as Record<string, { steward?: string }>)[DM]!.steward;
-assert.equal(dmReceptionIdentity(cfg, store, DM), "user:G", "解绑后接待身份回到全局管家");
+assert.equal(dmReceptionIdentity(cfg, store, DM), "user:G", "解绑后接待身份回到全局领主");
 const back = reseatDmHost({ ...args, path: ["chatPolicy", DM, "steward"] });
 const s2 = rooms.get(DM)!;
-assert.equal(roomHost(s2)?.id, gsUid, "解绑: host 回到全局管家");
+assert.equal(roomHost(s2)?.id, gsUid, "解绑: host 回到全局领主");
 assert.equal(back[0]!.host, gsUid);
 assert.ok(s2.members.has(whoKey({ kind: "wizard", id: corpsUid })), "corps 实例留在 room (不 leave, 手上的账不被取消)");
 assert.equal(s2.members.get(whoKey(gsWho))!.seen, seenBefore, "回座也不动游标");
-assert.deepEqual(say(DM, "解绑后一句").wake, [gsUid], "解绑后人话又唤醒全局管家");
-assert.equal(stewardRoute(cfg, store, DM).target, DM + "#workspace", "接待 target 回到全局管家的单聊化身");
+assert.deepEqual(say(DM, "解绑后一句").wake, [gsUid], "解绑后人话又唤醒全局领主");
+assert.equal(stewardRoute(cfg, store, DM).target, DM + "#workspace", "接待 target 回到全局领主的单聊化身");
 
 // 再绑回去: 复用同一个实例, 不重新开
 cfg.chatPolicy[DM] = { ...(cfg.chatPolicy[DM] ?? {}), steward: "corps" } as never;
@@ -168,13 +168,13 @@ assert.equal(sb(["chatPolicy", DM, "steward"], "corps"), undefined, "已知类�
 assert.equal(sb(["chatPolicy", DM, "steward"], "Corps"), undefined, "类名大小写不敏感");
 assert.equal(sb(["chatPolicy", DM, "steward"], ".corps"), undefined, "带点的写法也认");
 assert.equal(sb(["chatPolicy", DM, "steward"], "corps-1"), undefined, "实例 / 身份名放行 (读侧本来就认)");
-assert.equal(sb(["chatPolicy", DM, "steward"], "workspace"), undefined, "全局管家的身份名放行");
+assert.equal(sb(["chatPolicy", DM, "steward"], "workspace"), undefined, "全局领主的身份名放行");
 assert.equal(sb(["chatPolicy", DM, "steward"], ""), undefined, "空串 = 解绑, 放行");
 assert.equal(sb(["chatPolicy", DM, "steward"], "wezrad", "unset"), undefined, "unset 不校验值");
 const rej = sb(["chatPolicy", DM, "steward"], "wezrad")!;
-assert.match(rej, /不认识管家「wezrad」/, "未知名字拒绝");
+assert.match(rej, /不认识领主「wezrad」/, "未知名字拒绝");
 assert.match(rej, /corps/, "拒绝信息带候选类名");
-assert.match(rej, /lisct/, "候选是全部管家类");
+assert.match(rej, /lisct/, "候选是全部领主类");
 assert.ok(sb(["wrc", "channel", "steward", "feishu:chat:oc_x"], "nope"), "频道表同样校验");
 assert.equal(sb(["chatPolicy", DM, "stewardBudget"], "nope"), undefined, "别的配置项不管");
 assert.equal(sb(["models", "router"], "nope"), undefined, "无关路径不管");
@@ -191,26 +191,26 @@ const rosterText = renderRoster([
 ], NOW);
 const wezLine = rosterText.split("\n").find((l) => l.includes("corps-1"))!;
 const wsLine = rosterText.split("\n").find((l) => l.includes("`workspace`"))!;
-assert.match(wezLine, /管家 corps/, "实例行写出所属类: " + wezLine);
-assert.ok(!wsLine.includes("管家 "), "没有类的身份不画「类」: " + wsLine);
+assert.match(wezLine, /领主 corps/, "实例行写出所属类: " + wezLine);
+assert.ok(!wsLine.includes("领主 "), "没有类的身份不画「类」: " + wsLine);
 
 // ── 6. C: 列类入口 (复用 guideCandidatesOf) ──
 const cands = guideCandidatesOf(classes.all());
 const catalog = renderClassCatalog(cands.map((c) => ({ ...c, instances: c.name === "corps" ? ["corps-1"] : [] })));
-assert.match(catalog, /管家 \(2\)/);
-assert.match(catalog, /· corps @ \/tmp\/corps-ws — corps dev 群管家/, "类名 · 工作区 · 简述");
+assert.match(catalog, /领主 \(2\)/);
+assert.match(catalog, /· corps @ \/tmp\/corps-ws — corps dev 群领主/, "类名 · 工作区 · 简述");
 assert.match(catalog, /分身 corps-1/, "带已有实例");
 assert.match(catalog, /· lisct @ \/tmp\/lisct-ws/);
 assert.match(catalog, /chatPolicy\.<本 room 全 id>\.steward/, "目录自带怎么绑");
-assert.match(renderClassCatalog([]), /还没有管家/, "没有类也明说");
+assert.match(renderClassCatalog([]), /还没有领主/, "没有类也明说");
 
 // ── 7. B: 宪章覆盖单聊 ──
 const charterArgs: CharterArgs = {
-  self: { name: "workspace", address: "workspace", description: "全局管家", cwd: "/tmp/gs-ws" },
+  self: { name: "workspace", address: "workspace", description: "全局领主", cwd: "/tmp/gs-ws" },
   chat: "", principal: DM, inherited: false, siblings: [], memory: [], chatMemory: "", workspaceMemory: "", steward: true, stewardBudget: 4, lead: false, tiers: [],
 };
 const charter = renderCharter(charterArgs);
-for (const frag of ["单聊", "user:", "不走引导", "wizard_roster({classes:true})", "不要 `set_workspace`", "绑定 xx 项目", "解绑", "chatPolicy.<本 room 的全 id>.steward = 管家名"])
+for (const frag of ["单聊", "user:", "不走引导", "wizard_roster({classes:true})", "不要 `set_workspace`", "绑定 xx 项目", "解绑", "chatPolicy.<本 room 的全 id>.steward = 领主名"])
   assert.ok(charter.includes(frag), "宪章缺: " + frag);
 assert.ok(!charter.includes("类名查 `wizard_roster`;"), "旧的「类名查 wizard_roster」(roster 里根本没有类) 已改");
 

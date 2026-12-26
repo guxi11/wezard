@@ -1,5 +1,5 @@
 // 频道换绑 (人 2026-11-23: 「绑定工作区为 cc-wecom」)。
-//   ① 建 / 复用目录的管家类, 写频道表 (类名), 帖子级旧绑定清掉;
+//   ① 建 / 复用目录的领主类, 写频道表 (类名), 帖子级旧绑定清掉;
 //   ② 该频道每个 topic room (新口径 topic:<T>/<P> + 存量 chat:<opk> 帖子 room) 坐上新类的**本 room** 实例,
 //      host 换人; 存档频道 room (chat:<topic_id>, 2026-11-27 起只读) 不动、也不要求它存在;
 //   ③ 旧 host 不离开 room、手上没交代的件一条都不 canceled (leave 会全关);
@@ -44,7 +44,7 @@ const world = (tag: string) => {
   const classes = loadClassStore(join(dir, "classes.json"));
   classes.create({ id: "user:T", name: "corps", role: "steward", workspace: OLD_WS, nextOrdinal: 19 });
   const store: WizardStore = loadWizardStore(join(dir, "wizards.json"), () => undefined, classes);
-  store.upsert("user:T", { identity: "user:T", kind: "global-steward", name: "corps", workspace: OLD_WS, description: "corps 群管家: 分派与验收" });
+  store.upsert("user:T", { identity: "user:T", kind: "global-steward", name: "corps", workspace: OLD_WS, description: "corps 群领主: 分派与验收" });
   // 三个 room 的旧实例 (每个 room 自己的那个) + 各自的 monitor。
   const seat: Record<string, string> = {};
   for (const [room, name, ord] of [[BASE, "corps-16", 16], [POST_A, "corps-17", 17], [POST_B, "corps-18", 18]] as const) {
@@ -99,7 +99,7 @@ const runRebind = (w: ReturnType<typeof world>, over: Partial<Parameters<typeof 
   assert.equal(r.classId, BASE, "新类的锚点 = 频道键 chat:<topic_id> 上的身份记录 (频道没有 room, 它只是身份锚点)");
   assert.equal(w.cfg.wrc.channel.steward?.[TOPIC], "cc-wecom", "频道表写类名");
   assert.equal(w.classes.byName("cc-wecom")!.workspace, w.newWs, "类的工作区 = 目标目录");
-  assert.equal(w.classes.byName("cc-wecom")!.description, "corps 群管家: 分派与验收", "职责从旧绑定的锚点抄一份");
+  assert.equal(w.classes.byName("cc-wecom")!.description, "corps 群领主: 分派与验收", "职责从旧绑定的锚点抄一份");
   assert.deepEqual(r.rooms.map((f) => f.room), [POST_A, POST_B, TOPIC_C], "只遍历 topic room (旧帖子 room + 新 topic room), 不含存档频道 room");
 
   // 三个 room: host 都是新类的本 room 实例, 名字 <类名>-N (1 号是频道键上的身份锚点)。

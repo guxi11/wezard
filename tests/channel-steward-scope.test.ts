@@ -1,5 +1,5 @@
-// 频道级管家 (人 2026-11-17 拍板: 「整个 channel 需要一个管家, 绑定时候也绑定的是 channel 的统一
-// 管家, 每个 topic 都复用此管家配置」)。频道里的帖子 (原生帧 base chat:opk…) 经 channel-posts 配上
+// 频道级领主 (人 2026-11-17 拍板: 「整个 channel 需要一个领主, 绑定时候也绑定的是 channel 的统一
+// 领主, 每个 topic 都复用此领主配置」)。频道里的帖子 (原生帧 base chat:opk…) 经 channel-posts 配上
 // 频道键后: 绑定落频道表、同频道其余帖子不再引导且收掉在途引导、帖子级旧绑定收口成频道一条。
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -45,11 +45,11 @@ assert.equal(cfg.chatPolicy?.["chat:opkA"]?.steward, undefined, "不再写帖子
 assert.match(readFileSync(src, "utf8"), /"steward":\s*\{\s*"T":\s*"Grace"/, "config 文件里是 wrc.channel.steward.T");
 assert.equal(needsOnboarding(cfg, loadWizardStore(join(ROOT, "w0.json")), "chat:opkB"), false, "同频道其余帖子不再引导");
 assert.equal(appointedChannelSteward(cfg, "chat:opkB"), "Grace");
-assert.equal(appointedChannelSteward(cfg, "chat:T"), "Grace", "桥接帧 (判官路径) 也落同一个管家");
-assert.equal(stewardIdentityOf(cfg, store, "chat:opkB"), "chat:opkA", "帖子 B 的管家身份 = 频道管家");
+assert.equal(appointedChannelSteward(cfg, "chat:T"), "Grace", "桥接帧 (判官路径) 也落同一个领主");
+assert.equal(stewardIdentityOf(cfg, store, "chat:opkB"), "chat:opkA", "帖子 B 的领主身份 = 频道领主");
 const rB = stewardRoute(cfg, store, "chat:opkB");
 assert.equal(rB.target, "chat:opkB#Grace", "B 里开同一身份的化身, 出站仍回 B 自己");
-assert.equal(rB.fresh?.workspace, "/ws/org", "化身工作区 = 管家身份的工作区");
+assert.equal(rB.fresh?.workspace, "/ws/org", "化身工作区 = 领主身份的工作区");
 assert.equal(needsOnboarding(cfg, loadWizardStore(join(ROOT, "w0.json")), "chat:opkZ"), true, "配不上频道的帖子按普通群判 (判据边界)");
 
 // ── ③ 老数据收口: 帖子级绑定升格为频道级, 同频道只剩一个 ──────────────
@@ -61,7 +61,7 @@ store2.upsert("chat:opkC", { identity: "chat:opkC", name: "Old1", kind: "steward
 store2.upsert("chat:opkD", { identity: "chat:opkD", name: "Old2", kind: "steward", bornAt: 3 });
 const src2 = srcOf("c2");
 const s2 = settleChannelSteward(cfg2, store2, src2, "chat:opkC");
-assert.deepEqual(s2 && { ...s2, cleared: s2.cleared.sort() }, { topicId: "T2", name: "Old2", cleared: ["chat:opkC", "chat:opkD"] }, "没绑频道: 最早出生的帖子级管家升格");
+assert.deepEqual(s2 && { ...s2, cleared: s2.cleared.sort() }, { topicId: "T2", name: "Old2", cleared: ["chat:opkC", "chat:opkD"] }, "没绑频道: 最早出生的帖子级领主升格");
 assert.equal(cfg2.wrc.channel.steward.T2, "Old2");
 assert.equal(cfg2.chatPolicy?.["chat:opkC"]?.steward, undefined, "帖子级绑定清掉");
 assert.equal(cfg2.chatPolicy?.["chat:opkD"]?.steward, undefined);
@@ -72,9 +72,9 @@ cfg2.chatPolicy = { ...(cfg2.chatPolicy ?? {}), "chat:opkC": { ...(cfg2.chatPoli
 assert.equal(settleChannelSteward(cfg2, store2, src2, "chat:opkC")?.name, "Old2", "频道已绑: 帖子级残留不翻案");
 assert.equal(cfg2.chatPolicy?.["chat:opkC"]?.steward, undefined);
 
-// ── ④ 端到端: 频道引导落定 → 同频道帖子在途引导收掉; 帖子裸消息落频道管家 ──
+// ── ④ 端到端: 频道引导落定 → 同频道帖子在途引导收掉; 帖子裸消息落频道领主 ──
 //  人 2026-11-23 改口径: 引导的粒度是**频道** (chat:<topic_id>) —— 原生帧的帖子 base 先换回频道
-//  room 再判 needsOnboarding, 所以落定的管家锚点是频道 room, 不再是第一个发话的帖子 base。
+//  room 再判 needsOnboarding, 所以落定的领主锚点是频道 room, 不再是第一个发话的帖子 base。
 const dir3 = "s3";
 const cfg3 = cfgOf(dir3);
 mkdirSync(join(ROOT, dir3), { recursive: true });
@@ -119,7 +119,7 @@ assert.ok(killed.includes("chat:opkF#guide"), "同频道帖子 F 的在途引导
 assert.equal(store3.get("chat:opkF#guide"), undefined, "引导记录一并 drop");
 assert.equal(JSON.parse(readFileSync(join(ROOT, dir3, "onboarding.json"), "utf8"))["chat:opkF"], undefined, "F 的在途引导状态清掉 (出站豁免随之关)");
 await handlers.get("message.text")!(native("opkF", "f1", "hi"));
-assert.deepEqual(dispatched, ["chat:opkF#" + name], "F 的裸消息落频道管家在 F 的化身, 不再起引导");
-assert.equal(store3.get("chat:opkF#" + name)?.identity, "chat:T3", "化身归频道管家身份 (锚点 = 频道 room)");
+assert.deepEqual(dispatched, ["chat:opkF#" + name], "F 的裸消息落频道领主在 F 的化身, 不再起引导");
+assert.equal(store3.get("chat:opkF#" + name)?.identity, "chat:T3", "化身归频道领主身份 (锚点 = 频道 room)");
 
 console.log("channel-steward-scope ok");

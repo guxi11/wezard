@@ -1,4 +1,4 @@
-// room-prune: chat room 的成员清理规则 (host / duty / 近期发言 / 默认身份 / 管家 / 订阅 保留,
+// room-prune: chat room 的成员清理规则 (host / duty / 近期发言 / 默认身份 / 领主 / 订阅 保留,
 // 迁移带进来的历史实例与名册已无记录的 uid 离开)。
 import assert from "node:assert/strict";
 import { applyOp, foldRoom, msgIdOf, openDuties, roomHost, type MsgRow, type RoomState, type Who } from "../shared/room.js";
@@ -34,7 +34,7 @@ const recs = new Map<string, { target: string; name: string }>([
 ]);
 const ctx = (now: number, stewardUid?: string): PruneCtx => ({ now, keepRecentMs: 48 * HOUR, stewardUid, rec: (u) => recs.get(u) });
 
-// ① 成员盘: 默认身份 / 近期 / duty / 订阅 / 管家 保留; 迁移的旧实例与名册无记录者离开
+// ① 成员盘: 默认身份 / 近期 / duty / 订阅 / 领主 保留; 迁移的旧实例与名册无记录者离开
 {
   const s = mk([hostW, defaultW, recentW, dutyW, staleW, ghost, watchW, stewardW, human]);
   msg(s, human, T0 + 10);
@@ -53,7 +53,7 @@ const ctx = (now: number, stewardUid?: string): PruneCtx => ({ now, keepRecentMs
   assert.equal(kept.get(defaultW.id), "本群默认身份");
   assert.match(kept.get(recentW.id)!, /说过话/);
   assert.match(kept.get(dutyW.id)!, /duty 1/);
-  assert.equal(kept.get(stewardW.id), "本群管家");
+  assert.equal(kept.get(stewardW.id), "本群领主");
   assert.equal(kept.get(watchW.id), "订阅中");
   assert.match(p.drop.find((d) => d.who.id === ghost.id)!.why, /名册已无此身份/);
   assert.match(p.drop.find((d) => d.who.id === staleW.id)!.why, /没在本 room 说话/);

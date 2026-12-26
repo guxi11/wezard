@@ -633,11 +633,11 @@ const answerOf = (
 // 属性推不出的表达语义与工具使用约定; 自动终句去向由 daemon 执行。
 export { parseEnvelope, type Envelope };
 
-/** 人对管家说的那一轮挂一行「自己答还是派出去」: 宪章里的检查项离这句话太远, sonnet 档的管家一接到活
+/** 人对领主说的那一轮挂一行「自己答还是派出去」: 宪章里的检查项离这句话太远, sonnet 档的领主一接到活
  *  就忘。只挂人的话 —— 回执、同伴、定时那几轮不是新来的活; 一行就够, 细则在宪章。 */
 export const renderStewardHint = (): string =>
   renderReminder({ corps: "hint" }, [
-    "管家自查: 闲聊/已知的自己答; 要看代码才答得了的先 delegate 派出去。",
+    "领主自查: 闲聊/已知的自己答; 要看代码才答得了的先 delegate 派出去。",
   ]);
 
 

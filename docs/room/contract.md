@@ -1,6 +1,6 @@
 # room 模型 · 契约定稿 (检查点 1)
 
-> **修订 (2026-11-27, 频道改造; 设计 [docs/evolve/channel-topic-rooms.md](../evolve/channel-topic-rooms.md))**: 频道里**每个帖子一个 room**, id = `topic:<topic_id>/<post_id>`; 频道本身没有 room, 只绑一个 host 身份 (`wrc.channel.steward.<topic_id>` = 管家, 每个 topic room 一个分身)。下文 §1 的 id 表与 kind 行、§3a 的镜像口径随之改写; 帖子 room 的出站一律评论根帖。**BREAKING**: `room_fork` 与首触判定已删, 详见 CHANGELOG。以下其余各节不受影响。
+> **修订 (2026-11-27, 频道改造; 设计 [docs/evolve/channel-topic-rooms.md](../evolve/channel-topic-rooms.md))**: 频道里**每个帖子一个 room**, id = `topic:<topic_id>/<post_id>`; 频道本身没有 room, 只绑一个 host 身份 (`wrc.channel.steward.<topic_id>` = 领主, 每个 topic room 一个分身)。下文 §1 的 id 表与 kind 行、§3a 的镜像口径随之改写; 帖子 room 的出站一律评论根帖。**BREAKING**: `room_fork` 与首触判定已删, 详见 CHANGELOG。以下其余各节不受影响。
 
 分支 `room-model` @ worktree `../cc-wecom-room` (基于 origin/v3 cf3e0b3)。未写实现代码。
 已按裁决定: 终句零语义 (F-1, 无兜底投递) · 一次切换无影子/flag · host 动态求值 · 其余取设计稿推荐 (A-1b / B-3 订阅默认关 M=20 / C-1 全量镜像 / D-1 DM 自动落 / W-1 默认可切全量)。
@@ -22,7 +22,7 @@
 - 账本里一切成员引用 (Who.id、dm room id、closes 里的 holder、wake) 都用 uid; target / 名字只在投递 pane 和渲染那一刻由 registry 现查。
 - kind 由 id 前缀 + 传输推出: `wecom-group | wecom-dm | topic-post | wx | dm | adhoc` (+ `channel`, 只读存档)。
 - **频道 / 帖子 (2026-11-27 改)**:
-  - 频道**没有 room**; 它只剩一条事实 —— 频道 → host 身份 (`wrc.channel.steward.<topic_id>` = 管家名), 每个 topic room 坐该管家在**本 room** 的分身 (不预起 pane, 首次唤醒冷启动)。
+  - 频道**没有 room**; 它只剩一条事实 —— 频道 → host 身份 (`wrc.channel.steward.<topic_id>` = 领主名), 每个 topic room 坐该领主在**本 room** 的分身 (不预起 pane, 首次唤醒冷启动)。
   - 入站解析顺序 (`topicRoomOf`): 群源 / 帖子源 bind (存量) > 已存在的 topic room > 旧 `chat:<opk>` 帖子 room (kind `topic-post`, 或已配对) > 配对反查 > 新口径 `topic:<T>/<P>`。
   - **存量零改写**: 旧 `chat:<opk>` 帖子 room 照用 (换 id 会让消息 id 的 roomHash8 全变); 旧频道 room `chat:<topic_id>` 成**只读存档** (入站不再落它, 里面未关的 duty 仍可 `chat_reply` 关); 旧帖子源 bind 照认, 新的帖子源 bind 拒 400。
   - **开新帖**: `chat_say({room:"chat:<topic_id>"})` 把频道 id 当虚地址, 先预检 (拒 perceptron / 引导化身; 调用方须是频道 host 分身或存档频道 room 成员), `send_post` 拿到 `post_id` 才开 `topic:<T>/<post_id>` (founder = 频道 host 实例); 没拿到 `post_id` 只回 warning; 机器人自发帖的 `topic_event` 回推跳过。
@@ -152,7 +152,7 @@ spawn / clone / delegate 增 `room?` (子成员以 via:"spawn" 免审入群); de
 - 也就是说成员的 say / ask / task / reply / file / join-req、daemon 的 system 行 (未交代升级、离开 canceled、预算拒绝说明) **全部**进群, 没有受众开关、没有按作者或轮次的例外。
 - **「你要交代」列哪些**: 被本批触发行碰到的 duty (msg 命中或 re 指向); 另追加它反问过 (`last.status = need`)、提问者正是本批某条触发行作者 (人) 的 open duty, 带「你反问过, 对方的答复可能就在上面」标注 —— 人用不带引用的新话作答时提示一并关掉; 只是提示, 不推游标、不进 `defaultFor`。
 - **派活指向的原话**: duty 的 `for` 指向一条本 room 消息、而那条不在本批未读里 (接活者早已读过 / 后加入) 时, 唤醒文本在「你要交代」前补一行「派活指向的原话: [id] 作者: 正文」—— 派活方因此可以只写补充、不复述人的原话; 那条在本批未读里时不重复。
-- **提醒尾巴在唤醒时才挂, 不进账本**: 人话触发的唤醒, 渲染时 (room-hub `deliver` → `tailOf` → `injectText({tail})`, 实现见 `daemon/wake-tail.ts`) 才按「被唤醒的成员 + 触发它的人话行」算管家自查 (steward hint) 与点名提示 (mention), 与名册增量 (notice) 同一道边界: pane 闸放行后才渲染并记去重 (放行后贴失败 / uncertain 同名册增量, 这次的提示算用掉)。同一次渲染还给出这一轮的出处 (最后一条人话触发行: 绑定 room → channel = 群, dm / adhoc → `""`; speaker = `user:<id>`), room-hub 贴进 pane 时作 `injectText` 的 channel / speaker, 与 reload 后 `openingOf` 同规则 (后者在有「你要交代」行时只认交代点到的行)。触发行里没有人话 (同伴 / 回执 / 定时) 不挂这两种。人话**不再带信封**: 「谁说的」= 行作者, 「在哪个群」= 唤醒头 `【label】(roomId)`; 重载后接回这一轮的出处 (mirror `openingOf`) 也读这两处 —— 人话行的 room 是绑定 room → channel = 群, dm / adhoc → 私下 (`""`); 老转录里的人话信封 (`corps="envelope" kind="human"`) 读侧仍认。
+- **提醒尾巴在唤醒时才挂, 不进账本**: 人话触发的唤醒, 渲染时 (room-hub `deliver` → `tailOf` → `injectText({tail})`, 实现见 `daemon/wake-tail.ts`) 才按「被唤醒的成员 + 触发它的人话行」算领主自查 (steward hint) 与点名提示 (mention), 与名册增量 (notice) 同一道边界: pane 闸放行后才渲染并记去重 (放行后贴失败 / uncertain 同名册增量, 这次的提示算用掉)。同一次渲染还给出这一轮的出处 (最后一条人话触发行: 绑定 room → channel = 群, dm / adhoc → `""`; speaker = `user:<id>`), room-hub 贴进 pane 时作 `injectText` 的 channel / speaker, 与 reload 后 `openingOf` 同规则 (后者在有「你要交代」行时只认交代点到的行)。触发行里没有人话 (同伴 / 回执 / 定时) 不挂这两种。人话**不再带信封**: 「谁说的」= 行作者, 「在哪个群」= 唤醒头 `【label】(roomId)`; 重载后接回这一轮的出处 (mirror `openingOf`) 也读这两处 —— 人话行的 room 是绑定 room → channel = 群, dm / adhoc → 私下 (`""`); 老转录里的人话信封 (`corps="envelope" kind="human"`) 读侧仍认。
 - inbound 不回镜 (它本来就来自企微); migrate 是历史; trigger 是定时任务唤醒, 不是对人说的话。
 - 非 msg 的 op (join / leave / seen / move / name / notice) 不镜像 (公告变动由上面那条 daemon system 行镜像)。无绑定的 dm / adhoc room 一律不镜像, 只在 rolepage 可见。
 - **topic room 的出站一律评论根帖** (`send_reply`; 被拒回退新帖并带引用), `chat_say` / `chat_reply` / `send_file` / `notify` 同口径。
@@ -212,8 +212,8 @@ export const hostOf = (members: readonly { who: Who; ord: number }[]): string | 
 
 - 引导化身 = `<base>#guide` (被占就 `#guide-N`), 职责标记 `新群引导`; 它只表达, 判定 / 校验 / 落盘全在 daemon (`daemon/onboarding.ts` + `guideGate`)。
 - **工具面只有三件**: `chat_reply` / `chat_say` (本群 room) / `onboard_bind`; 其余一律拒 (`guideRefusal`), 审批层 (pre-tool-use) 与 daemon 路由层各把一道。CodeBuddy 把一切调用包进 `REPL` 的 `code` (`mcp.corps.x` / `mcp_corps.x` / `tools.mcp__corps__x`, 旧代 agentteam / wezard 同认), 所以 `REPL` 由 `guideExecRefusal` **下钻脚本**: 每一次调用都必须是这三件 (另加纯计算 `JSON.*` / `String` / `Promise.all` … 与 REPL 自己的 `searchTools` / `describeTools`), 认不出的调用 / `new` / `import` / 脚本解析失败一律拒 —— 放行方向 fail-closed。人手开的同名 `.guide` 没有职责标记, 不受限。
-- `onboard_bind({workspace?, create?, name?, roomName?})`: `workspace` = 管家目录 (`create` 只建最后一级, 父目录须已在, 必须在 `$HOME` 下); 目录上已有管家 (`<role, workspace>` 唯一) 就绑它。`name` 与 `workspace` **同给** = 给新建的管家起名 (管家名; 分身 `<name>-1`, 全机唯一, 冲突 409 / 非法 400); 只给 `name` = 绑已有管家。`roomName` = 顺手给本群起显示名 (≤60 字), 交接时由引导 (此时还是 host) 先落一条 `name` op。
-- 成功 = 绑定落盘 + room 交接 (`guideHandoffOps`): 管家 join → 引导名下 duty 全部 move 给它 (人的原话因此跟到管家手上) → 引导 leave → 完成系统行; 引导已经被它自己先关掉的人话另开一条 task 转交原话。之后引导被收尸 (`reapGuideAfterTurn`)。
+- `onboard_bind({workspace?, create?, name?, roomName?})`: `workspace` = 领主目录 (`create` 只建最后一级, 父目录须已在, 必须在 `$HOME` 下); 目录上已有领主 (`<role, workspace>` 唯一) 就绑它。`name` 与 `workspace` **同给** = 给新建的领主起名 (领主名; 分身 `<name>-1`, 全机唯一, 冲突 409 / 非法 400); 只给 `name` = 绑已有领主。`roomName` = 顺手给本群起显示名 (≤60 字), 交接时由引导 (此时还是 host) 先落一条 `name` op。
+- 成功 = 绑定落盘 + room 交接 (`guideHandoffOps`): 领主 join → 引导名下 duty 全部 move 给它 (人的原话因此跟到领主手上) → 引导 leave → 完成系统行; 引导已经被它自己先关掉的人话另开一条 task 转交原话。之后引导被收尸 (`reapGuideAfterTurn`)。
 
 ## 5. 终句与提醒 (F-1)
 
@@ -228,7 +228,7 @@ export const hostOf = (members: readonly { who: Who; ord: number }[]): string | 
 - **uid**: 每个成员的 uid 由 §1 的 `uidOf` 现算 (脚本不写 wizards.json; daemon boot 回填同一个值)。
 - **建 room**:
   - 每个绑定 base 一个文件。
-  - join 顺序: 绑定的管家 (founder, ord=1) → members.json 行按 since → 近 7 天在该群有轮次的成员。
+  - join 顺序: 绑定的领主 (founder, ord=1) → members.json 行按 since → 近 7 天在该群有轮次的成员。
   - home ≠ 成员, 不全拉。
 - **历史**:
   - chat-records 每行 → `origin:"migrate"` 的 msg, seq 重排, 老 seq 记进 ext。
@@ -251,4 +251,4 @@ export const hostOf = (members: readonly { who: Who; ord: number }[]): string | 
 
 - **config BREAKING**: `chatPolicy.topOnly` / `speech` / known-chats 的 strict 缺省删除 (zod 遇到旧键忽略并 warn, 不拒启动)。
 - **强制 /new**: 宪章与 MCP schema 都变了, 所有活会话必须 /new。daemon boot 时把每个绑定 pane 标为待 /new, 下一次唤醒先 /new 再注入。
-- 管家手闸改由 role (steward / guide) 触发, 不再看 topOnly。
+- 领主手闸改由 role (steward / guide) 触发, 不再看 topOnly。

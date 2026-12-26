@@ -74,7 +74,7 @@ export interface HubPorts {
    *   "declined" = 不该替它重生 (有过会话 / 被显式结束), 照旧按 gone 处理。
    *  不给 = 老行为 (gone 就是 gone)。 */
   coldStart?: (uid: string, target: string) => Promise<"started" | "birthing" | "declined">;
-  /** 唤醒时才挂的提醒尾巴 (管家自查 / 点名提示): 按「被唤醒的 target + 触发它的行」现算, 不写进账本行。
+  /** 唤醒时才挂的提醒尾巴 (领主自查 / 点名提示): 按「被唤醒的 target + 触发它的行」现算, 不写进账本行。
    *  只对人话触发行挂 (见 wake-tail.ts); 没有就不挂。 */
   tailOf?: (target: string, triggers: readonly MsgRow[]) => WakeTail | undefined;
   /** 有 duty 被关账之后 (任何 status, 任何来路) —— lead 摘章等对账用; 抛错不影响 append。 */

@@ -13,7 +13,7 @@
 //   ② hasMirrorTarget: 出生中 / store 有记录且 pane 的进程还活着 (哪怕 transcript 还没写) 都算有会话;
 //   ③ 出生中的 target, 投递 (injectText / dispatch) 先等出生落定再取绑定, 不 restore 旧 pane;
 //   ④ 两条入站连发、第二条在第一条 spawn 未完成时到达: 只起一个 pane, 两条都贴进它;
-//   ⑤ 管家新化身首次起会话成功后 freshSteward 清掉: /new 或首条裸文本之后, 绑定一时不在内存里,
+//   ⑤ 领主新化身首次起会话成功后 freshSteward 清掉: /new 或首条裸文本之后, 绑定一时不在内存里,
 //      后续裸文本不再触发新 spawn。
 import { isOurTmuxSession } from "../shared/tmux-session.js";
 import assert from "node:assert/strict";
@@ -192,7 +192,7 @@ const HOUR = 3_600_000;
 {
   const ROOT = mkdtempSync(join(tmpdir(), "fresh-rebind-"));
   const store = bindWizardStore(loadWizardStore(join(ROOT, "wizards.json")));
-  store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局管家", kind: "global-steward", bornAt: 1, workspace: "/repo/home" });
+  store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局领主", kind: "global-steward", bornAt: 1, workspace: "/repo/home" });
   const cfg = ConfigSchema.parse({
     bot: { botId: "test", secret: "test" },
     daemon: { stateDir: join(ROOT, "state") },
@@ -218,7 +218,7 @@ const HOUR = 3_600_000;
   installInboundRouter(client as never, cfg, pino({ level: "silent" }), bridge as never, join(ROOT, "unused.jsonc"), (() => {}) as never);
   const frame = (text: string) => ({ headers: { req_id: text }, body: { msgid: `${text}-${Math.random()}`, chattype: "single", from: { userid: "tester" }, msgtype: "text", text: { content: text } } });
 
-  // 首条裸文本: 管家在本聊天新开化身, 起一次会话。
+  // 首条裸文本: 领主在本聊天新开化身, 起一次会话。
   await handlers.get("message.text")!(frame("你好"));
   assert.equal(spawned.length, 1, "首条裸文本起一次化身会话");
   const target = spawned[0]!;

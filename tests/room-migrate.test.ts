@@ -1,5 +1,5 @@
 // 迁移 (契约 §6): 源快照 → room 账本的行形状、join 顺序、游标映射与幂等。
-// 覆盖: 绑定 room 的 open / join 顺序 (管家 → members 按 since → 近 7 天有轮次)、历史行的
+// 覆盖: 绑定 room 的 open / join 顺序 (领主 → members 按 since → 近 7 天有轮次)、历史行的
 // 作者解析 (重名取 bornAt 最新 / 缺 bornAt 的确定回退)、成员游标 → seen、未结 chat / wizard
 // 路由、uncertain 归档、queued 事件、二次跑 0 行、源文件一字不动、--dry-run 不写。
 import assert from "node:assert/strict";
@@ -115,7 +115,7 @@ assert.equal(wrA[0]!.op, "open");
 assert.equal(wrA[0]!.room, WR_A);
 assert.equal(wrA[0]!.kind, "wecom-group");
 
-// ② join 顺序: 管家 founder → members 按 since → 近 7 天有轮次; home ≠ 成员不全拉。
+// ② join 顺序: 领主 founder → members 按 since → 近 7 天有轮次; home ≠ 成员不全拉。
 const joins = wrA.filter((o) => o.op === "join");
 assert.deepEqual(joins.map((j) => [j.who.id, j.ord]), [[uidA, 1], [uidBobA, 2], [uidCarol, 3]]);
 assert.ok(joins.every((j) => j.via === "migrate" && j.who.kind === "wizard"));
@@ -137,7 +137,7 @@ assert.equal(msgs[3]!.author.kind, "daemon", "空 author 的系统行 → daemon
 assert.ok(msgs.every((m) => Array.isArray(m.wake) && m.wake.length === 0));
 assert.equal(rpt.history, 4, "重复 id 只算一行 (record 覆盖写)");
 
-// ④ 成员游标: 老 seq 2 → 新 seq 2 的 seen 行; 没有老游标的人 (管家 / 近 7 天才进来的)
+// ④ 成员游标: 老 seq 2 → 新 seq 2 的 seen 行; 没有老游标的人 (领主 / 近 7 天才进来的)
 // 直接落到历史末尾 —— 迁移进来的历史不该被重新喂一遍。
 const seen = wrA.filter((o) => o.op === "seen");
 assert.deepEqual(seen.map((s) => [s.who.id, s.seq]), [[uidBobA, 2], [uidA, 4], [uidCarol, 4]]);

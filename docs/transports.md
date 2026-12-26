@@ -71,7 +71,7 @@ corps 的主入口是企业微信智能机器人。飞书、Slack、个人微信
 
 - 单聊里每句话都当成对机器人说的；群里要 `@` 机器人才算点名。
 - 「处理中」占位是一张卡片，答复来了再覆盖；超过 30 分钟没答复会收掉，不让它一直转圈。
-- 话题群：每个话题一个 room（`feishu:thread:<群>/<根消息>`），话题群本身只绑一个管家。**这条新路径只有假 client 的自动化测试，没有真机验证记录**。
+- 话题群：每个话题一个 room（`feishu:thread:<群>/<根消息>`），话题群本身只绑一个领主。**这条新路径只有假 client 的自动化测试，没有真机验证记录**。
 - 收到不认识的消息类型会回一行「[飞书 xxx 消息, 暂不支持解析]」，不会悄悄吞掉。
 
 ---
@@ -205,13 +205,13 @@ Slack 同形：`slack:chat:<C…>` / `slack:user:<U…>` / `slack:thread:<C…>/
 
 ```jsonc
 "chatPolicy": {
-  "feishu:chat:oc_AAA": { "steward": "<管家名>" },        // 默认账号的这个群
-  "feishu@sales:chat:oc_AAA": { "steward": "<管家名>" },  // sales 账号里的「同一个群」——是另一个键
-  "feishu@sales:user:ou_BBB": { "steward": "<管家名>" }   // sales 账号下的单聊
+  "feishu:chat:oc_AAA": { "steward": "<领主名>" },        // 默认账号的这个群
+  "feishu@sales:chat:oc_AAA": { "steward": "<领主名>" },  // sales 账号里的「同一个群」——是另一个键
+  "feishu@sales:user:ou_BBB": { "steward": "<领主名>" }   // sales 账号下的单聊
 }
 ```
 
-可用的管家名，向成员询问即可（让它查管家目录）。飞书话题群的话题不走 `chatPolicy`，管家落在 `wrc.channel.steward.<群>`；对成员说「把这个话题绑给 xxx」，它用 `config_set chatPolicy.<话题 room 全 id>.steward` 时 daemon 会自动改写过去。
+可用的领主名，向成员询问即可（让它查领主目录）。飞书话题群的话题不走 `chatPolicy`，领主落在 `wrc.channel.steward.<群>`；对成员说「把这个话题绑给 xxx」，它用 `config_set chatPolicy.<话题 room 全 id>.steward` 时 daemon 会自动改写过去。
 
 **同一个群被两个 bot 同时加入：先到先得**。账本里最早建立的那个 bot 成为这个群的主人；另一个 bot 收到该群的人话会丢弃（不落账本、不唤醒成员），并在该群发一次「本群已由 bot X 接待，这个 bot 在本群不会回应」（只对已准入的人发，不会被陌生人刷屏）。单聊不冲突——同一个人私聊两个 bot 是两个不同的 room。
 

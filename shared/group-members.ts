@@ -2,7 +2,7 @@
 //
 // room 模型里成员是账本的一行 (join op): 谁、以什么方式进来、加入序、是否 host 都是事实,
 // 不再从 members.json / 名册的 base 推。这里只把 uid 对回名册, 补上「此刻在不在跑」
-// 与管家名 —— 纯函数, 名册 / 管家表由调用方喂。
+// 与领主名 —— 纯函数, 名册 / 领主表由调用方喂。
 import { baseOfKey, isGroupBase, labelFor } from "./session-label.js";
 import type { WorldFactClass, WorldFactWizard } from "./world.js";
 import type { RoomFact } from "./room-view.js";
@@ -21,7 +21,7 @@ export interface RoomMemberView {
   since: number;
   /** 此刻的 host。 */
   host: boolean;
-  /** 分身的所属管家名 (名字本身已是 <管家名>-<序号>); 自由 worker 没有。 */
+  /** 分身的所属领主名 (名字本身已是 <领主名>-<序号>); 自由 worker 没有。 */
   className?: string;
   ordinal?: number;
   alive?: boolean;

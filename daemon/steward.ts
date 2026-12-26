@@ -1,11 +1,11 @@
-// v3 §3 管家指定: 聊天的管家从「默认会话 (untagged)」升为「可绑定的身份」。
+// v3 §3 领主指定: 聊天的领主从「默认会话 (untagged)」升为「可绑定的身份」。
 //
 // 这里只放判定与解析的纯函数, 不写盘、不 spawn:
-//   stewardIdentityOf  这个聊天此刻的管家身份 (config 绑定 > 现存默认会话)
+//   stewardIdentityOf  这个聊天此刻的领主身份 (config 绑定 > 现存默认会话)
 //   stewardRoute       裸消息该投给谁 (接待解析; 需要新开化身时给出描述子, 由调用方落盘/起 pane)
-//   isStewardTarget    一个 target 是否该聊天的管家化身 —— 手闸 (approval) 与宪章 steward 章的判定面
-//   markGlobalSteward  boot 落位: home (defaultChat) 的默认会话标记为全局管家身份的锚点
-//   stewardsAt         某个目录上已有的管家身份 (<role, workspace> 唯一确定身份): 引导 / set_workspace 查重
+//   isStewardTarget    一个 target 是否该聊天的领主化身 —— 手闸 (approval) 与宪章 steward 章的判定面
+//   markGlobalSteward  boot 落位: home (defaultChat) 的默认会话标记为全局领主身份的锚点
+//   stewardsAt         某个目录上已有的领主身份 (<role, workspace> 唯一确定身份): 引导 / set_workspace 查重
 //
 // 「boot 时把存量聊天的 untagged wizard 写进运行时绑定」不另做快照: untagged 记录本身就是
 // 事实之源, 每次现读 (stewardIdentityOf 的回落分支) —— 快照反而会在 respawn / forget 之后漂移。
@@ -15,12 +15,12 @@ import { instanceName, normPath } from "./classes.js";
 import { anchorOf, identityFieldsOf, identityOf, openInstance, type WizardKind, type WizardRecord, type WizardStore } from "./wizard.js";
 import { channelOf } from "./channel-posts.js";
 
-/** config 里显式绑定的管家身份名 (chatPolicy.<base>.steward); "" = 没绑。 */
+/** config 里显式绑定的领主身份名 (chatPolicy.<base>.steward); "" = 没绑。 */
 export const appointedSteward = (cfg: Config, base: string): string =>
   ((cfg.chatPolicy?.[base] as { steward?: string } | undefined)?.steward ?? "").trim();
 
-/** 频道管家表 (wrc.channel.steward, 键 = 裸 topic_id; §6): 与 chatPolicy 是两张互不覆盖的表,
- *  频道先查自己的 —— 频道绑定不落 chatPolicy, 群聊绑定也不落频道表。人 2026-11-17 拍板: 管家的
+/** 频道领主表 (wrc.channel.steward, 键 = 裸 topic_id; §6): 与 chatPolicy 是两张互不覆盖的表,
+ *  频道先查自己的 —— 频道绑定不落 chatPolicy, 群聊绑定也不落频道表。人 2026-11-17 拍板: 领主的
  *  绑定粒度是**频道**, 频道里每个帖子 (原生帧的 chat:opk… base) 经 channel-posts 映射到频道键,
  *  复用同一个绑定; 桥接帧的 base chat:<topic_id> 直接就是频道键。认不出频道时恒空。 */
 export const appointedChannelSteward = (cfg: Config, base: string): string => {
@@ -29,14 +29,14 @@ export const appointedChannelSteward = (cfg: Config, base: string): string => {
   return ((cfg.wrc.channel.steward ?? {})[topicId] ?? "").trim();
 };
 
-/** 该聊天此刻的管家身份 id: config 显式绑定 > 该聊天现存的默认会话 (untagged 记录, 旧行为)。
+/** 该聊天此刻的领主身份 id: config 显式绑定 > 该聊天现存的默认会话 (untagged 记录, 旧行为)。
  *  绑定了但名字解析不到 / 属于别的机器人 → 当作没绑 (回落默认会话): 绑定错由 config 校验报,
- *  接待与手闸不该跟着一个悬空名字一起失效。没有管家 → undefined。 */
+ *  接待与手闸不该跟着一个悬空名字一起失效。没有领主 → undefined。 */
 export const stewardIdentityOf = (cfg: Config, store: WizardStore | undefined, base: string): string | undefined => {
   const name = appointedChannelSteward(cfg, base) || appointedSteward(cfg, base);
   if (name) {
-    // 绑定存的是**管家名** (人 2026-11-23) —— 管家名不在 wizard 名册里 (名册里是 <管家名>-<序号> 的分身),
-    // 先问管家表, 再回落到普通身份名。
+    // 绑定存的是**领主名** (人 2026-11-23) —— 领主名不在 wizard 名册里 (名册里是 <领主名>-<序号> 的分身),
+    // 先问领主表, 再回落到普通身份名。
     const cls = store?.classes?.byName(name);
     if (cls) return cls.id;
     const rec = store?.byName(name);
@@ -46,13 +46,13 @@ export const stewardIdentityOf = (cfg: Config, store: WizardStore | undefined, b
   return own ? identityOf(own) : undefined;
 };
 
-/** 管家的种类: 只有它们算「这个目录的管家」(<role, workspace> 的唯一性只管这两种角色)。 */
+/** 领主的种类: 只有它们算「这个目录的领主」(<role, workspace> 的唯一性只管这两种角色)。 */
 export const STEWARD_KINDS: readonly WizardKind[] = ["global-steward", "steward"];
 
-/** 某个目录上已有的管家身份 (每身份一条锚点记录, 按 target 字典序稳定)。
+/** 某个目录上已有的领主身份 (每身份一条锚点记录, 按 target 字典序稳定)。
  *  判据分两层: 显式 (锚点的 workspace 就是这个目录) 优先, 其次是「没写 workspace 的锚点,
- *  它活会话的 cwd 就是这个目录」(cwdOf 返回 "" 视为不知道, 不匹配); 推断层里全局管家优先 ——
- *  兜底目录上堆着很多存量群的默认会话, 新群给这个目录指的是全局管家。取第一个非空的层。 */
+ *  它活会话的 cwd 就是这个目录」(cwdOf 返回 "" 视为不知道, 不匹配); 推断层里全局领主优先 ——
+ *  兜底目录上堆着很多存量群的默认会话, 新群给这个目录指的是全局领主。取第一个非空的层。 */
 export const stewardsAt = (
   store: WizardStore | undefined,
   base: string,
@@ -61,8 +61,8 @@ export const stewardsAt = (
 ): WizardRecord[] => {
   if (!store) return [];
   const want = normPath(workspace);
-  // 管家世界先问管家表: <role, workspace> 唯一的那条管家记录就是判据 (人 2026-11-18)。
-  // 命中就回它的锚点分身 —— 调用方要的是「这个目录上的管家是谁」。
+  // 领主世界先问领主表: <role, workspace> 唯一的那条领主记录就是判据 (人 2026-11-18)。
+  // 命中就回它的锚点分身 —— 调用方要的是「这个目录上的领主是谁」。
   const cls = want ? store.classes?.byKey("steward", want) : undefined;
   const listed = cls ? anchorOf(store, cls.id) : undefined;
   if (listed) return [listed];
@@ -83,10 +83,10 @@ const manifestationIn = (store: WizardStore, identity: string, base: string) =>
     .slice()
     .sort((a, b) => Number(!!tagOfKey(a.target)) - Number(!!tagOfKey(b.target)) || a.bornAt - b.bornAt || (a.target < b.target ? -1 : 1))[0];
 
-/** 本 room 里某个管家身份 (管家 id 或普通身份 id) 的化身 target —— 没有就开一个; 名册缺席 = ""。
- *  人 2026-11-23: **绑定只绑身份 (管家名), 化身按 room 解析** —— 绝不把别的 room 的 target 当本
- *  room 的管家 (那会把别人家的分身拉进来当 host)。管家是领序号的新分身 (openInstance: 本 room
- *  已有就复用它, 没有才 allocOrdinal); 非管家身份是本 room 的又一条同身份记录 (名字取身份名 +
+/** 本 room 里某个领主身份 (领主 id 或普通身份 id) 的化身 target —— 没有就开一个; 名册缺席 = ""。
+ *  人 2026-11-23: **绑定只绑身份 (领主名), 化身按 room 解析** —— 绝不把别的 room 的 target 当本
+ *  room 的领主 (那会把别人家的分身拉进来当 host)。领主是领序号的新分身 (openInstance: 本 room
+ *  已有就复用它, 没有才 allocOrdinal); 非领主身份是本 room 的又一条同身份记录 (名字取身份名 +
  *  uniqueTag 防撞, 身份级字段从锚点继承), 与 stewardRoute.open 同一形态。 */
 export const localManifestation = (
   store: WizardStore | undefined,
@@ -108,7 +108,7 @@ export const localManifestation = (
   return target;
 };
 
-/** 全局管家的身份 id (锚点优先, 再按出生先后); 没有 = undefined。stewardRoute ③ 与「解绑回落」共用同一把尺子。 */
+/** 全局领主的身份 id (锚点优先, 再按出生先后); 没有 = undefined。stewardRoute ③ 与「解绑回落」共用同一把尺子。 */
 export const globalStewardIdentity = (store: WizardStore | undefined): string | undefined => {
   const g = store?.all()
     .filter((w) => w.kind === "global-steward" && w.name)
@@ -117,12 +117,12 @@ export const globalStewardIdentity = (store: WizardStore | undefined): string | 
   return g ? identityOf(g) : undefined;
 };
 
-/** 单聊此刻的接待身份 = stewardRoute 的 ①②③ 折成身份: config 绑定 > 默认会话 > 全局管家。
- *  单聊不走引导, 没绑就是全局管家接待; 本函数是「绑 / 解绑之后 host 该是谁」的唯一答案。 */
+/** 单聊此刻的接待身份 = stewardRoute 的 ①②③ 折成身份: config 绑定 > 默认会话 > 全局领主。
+ *  单聊不走引导, 没绑就是全局领主接待; 本函数是「绑 / 解绑之后 host 该是谁」的唯一答案。 */
 export const dmReceptionIdentity = (cfg: Config, store: WizardStore | undefined, base: string): string | undefined =>
   stewardIdentityOf(cfg, store, base) ?? globalStewardIdentity(store);
 
-/** 绑定的目标 (`chatPolicy.<聊天>.steward` / `wrc.channel.steward.<topic>`) 写的是不是一个认得的管家: 管家名 (首选) 或身份 / 分身名。
+/** 绑定的目标 (`chatPolicy.<聊天>.steward` / `wrc.channel.steward.<topic>`) 写的是不是一个认得的领主: 领主名 (首选) 或身份 / 分身名。
  *  写错一个字符的绑定读侧会静默当没绑 (stewardIdentityOf 悬空回落), 人看到的是「绑了但没生效」—— 写入时拒掉并给候选。
  *  不是这两条路径 / 值为空 (解绑) / 没有名册 = 放行 (undefined)。 */
 export const stewardBindingError = (
@@ -137,26 +137,26 @@ export const stewardBindingError = (
   const name = value.trim().replace(/^\./, "");
   if (!name || store.classes.byName(name) || store.byName(name)) return undefined;
   const classes = store.classes.all().filter((c) => c.role === "steward" && c.name).map((c) => c.name);
-  return `不认识管家「${value}」: 绑定要写已有的管家名` + (classes.length ? ` (现有: ${classes.join(" / ")}; 也可 wizard_roster({classes:true}) 查)` : " (本机还没有管家)");
+  return `不认识领主「${value}」: 绑定要写已有的领主名` + (classes.length ? ` (现有: ${classes.join(" / ")}; 也可 wizard_roster({classes:true}) 查)` : " (本机还没有领主)");
 };
 
 export interface StewardRoute {
   /** 裸消息的投递目标。 */
   target: string;
-  /** 解析认定要在 base 新开一个管家化身 (记录还没落): 调用方须 upsert 记录并起 pane,
+  /** 解析认定要在 base 新开一个领主化身 (记录还没落): 调用方须 upsert 记录并起 pane,
    *  目录用 workspace (身份锚点的工作区)。undefined = 无需新开。
-   *  `classId` 非空 = 这个身份是一个管家: 调用方要先 `allocOrdinal` 领序号, 名字取
-   *  `<管家名>-<序号>` 并按它落 target —— 本函数是纯的, 不分配序号 (target 只是按下一个
+   *  `classId` 非空 = 这个身份是一个领主: 调用方要先 `allocOrdinal` 领序号, 名字取
+   *  `<领主名>-<序号>` 并按它落 target —— 本函数是纯的, 不分配序号 (target 只是按下一个
    *  序号猜的那个, 调用方必须用自己算出的 final target)。 */
   fresh?: { identity: string; name: string; kind?: WizardKind; workspace?: string; classId?: string };
 }
 
 /** 裸消息 (无点名、无引用) 的接待解析 (§3):
- *  ① config 绑定的管家身份 → 其在本群的化身; 没有化身 → 新开 (名字/种类/工作区取身份锚点)。
+ *  ① config 绑定的领主身份 → 其在本群的化身; 没有化身 → 新开 (名字/种类/工作区取身份锚点)。
  *  ② 该聊天已有默认会话 (untagged 记录) → 它 —— 与旧行为一比一 (bare → base)。
- *  ③ 全新聊天 (连 untagged 记录都没有) → 全局管家 (kind:global-steward, 同 bot) 在本群的化身;
+ *  ③ 全新聊天 (连 untagged 记录都没有) → 全局领主 (kind:global-steward, 同 bot) 在本群的化身;
  *     没有化身 → 新开。新群从此不再 auto-spawn 兜底目录的默认会话。
- *  ④ 连全局管家都没有 (home 还没被认领) → base 本身, 与旧「裸消息落本聊天」等形
+ *  ④ 连全局领主都没有 (home 还没被认领) → base 本身, 与旧「裸消息落本聊天」等形
  *     (dispatch 会回「还没有会话 — 发 /new」)。
  *  纯函数: 不写盘; fresh 只描述要开什么。 */
 export const stewardRoute = (
@@ -164,7 +164,7 @@ export const stewardRoute = (
   store: WizardStore | undefined,
   base: string,
   cwdOf?: (target: string) => string,
-  /** 多源绑定 (§4.1): 源已绑进 room R 时, 接待对象 = R 的 host —— 不是该源自己的管家绑定化身。
+  /** 多源绑定 (§4.1): 源已绑进 room R 时, 接待对象 = R 的 host —— 不是该源自己的领主绑定化身。
    *  由调用方注入 (本模块不持有 room 账本); 返回 undefined = 恒等路径 (走下面的原逻辑)。 */
   boundRoute?: (base: string) => { target: string } | undefined,
 ): StewardRoute => {
@@ -178,9 +178,9 @@ export const stewardRoute = (
     if (!anchor?.name) return { target: base };
     const taken = new Set(store.all().filter((w) => baseOfKey(w.target) === base).map((w) => tagOfKey(w.target)).filter(Boolean));
     const cls = store.classes?.get(identity);
-    // 身份级 workspace (新群引导落的 / 管家行) 优先; 没写才从锚点会话的 live cwd 推。
+    // 身份级 workspace (新群引导落的 / 领主行) 优先; 没写才从锚点会话的 live cwd 推。
     const workspace = (cls ? cls.workspace : anchor.workspace) || cwdOf?.(anchor.target) || undefined;
-    // 分身的名字是 <管家名>-<下一个序号>; 序号由调用方领 (纯函数不分配)。
+    // 分身的名字是 <领主名>-<下一个序号>; 序号由调用方领 (纯函数不分配)。
     const name = cls ? cls.name : anchor.name;
     const tag = cls ? instanceName(cls.name, cls.nextOrdinal) : anchor.name;
     return {
@@ -195,7 +195,7 @@ export const stewardRoute = (
   };
   const bound = appointedChannelSteward(cfg, base) || appointedSteward(cfg, base);
   if (bound) {
-    // 绑的是管家名 (人 2026-11-23): 管家名不在 wizard 名册里, 先问管家表 —— 本 room 没有化身时
+    // 绑的是领主名 (人 2026-11-23): 领主名不在 wizard 名册里, 先问领主表 —— 本 room 没有化身时
     // open() 给的是 fresh 描述子 (classId), 调用方领号新开, 不会拉别的 room 的分身。
     const cls = store.classes?.byName(bound);
     if (cls) return open(cls.id);
@@ -208,9 +208,9 @@ export const stewardRoute = (
   return { target: base };
 };
 
-/** target 是否「它所在聊天的管家化身」—— 旧判定是 !tagOfKey(target) (默认会话即管家);
- *  新判定 = 它属于该聊天此刻的管家身份 (config 绑定优先)。绑定换人后, 旧默认会话不再是
- *  管家 (手闸不 arm、宪章不再带管家章); 被指定的化身即使是 tagged 也算。没有记录的
+/** target 是否「它所在聊天的领主化身」—— 旧判定是 !tagOfKey(target) (默认会话即领主);
+ *  新判定 = 它属于该聊天此刻的领主身份 (config 绑定优先)。绑定换人后, 旧默认会话不再是
+ *  领主 (手闸不 arm、宪章不再带领主章); 被指定的化身即使是 tagged 也算。没有记录的
  *  target 永远不算 (手闸只管名册里的人)。 */
 export const isStewardTarget = (cfg: Config, store: WizardStore | undefined, target: string): boolean => {
   const rec = store?.get(target);
@@ -219,7 +219,7 @@ export const isStewardTarget = (cfg: Config, store: WizardStore | undefined, tar
   return !!id && identityOf(rec) === id;
 };
 
-/** boot 落位 (§3): home (defaultChat) 现存的默认会话标记为全局管家身份的锚点化身
+/** boot 落位 (§3): home (defaultChat) 现存的默认会话标记为全局领主身份的锚点化身
  *  (kind: global-steward)。幂等; home 还没有记录 (未被认领的新装机) 不造幽灵记录 ——
  *  认领 (claim) 落了 defaultChat 之后下一次 boot 自然接上。 */
 export const markGlobalSteward = (store: WizardStore, home: string): { marked: boolean; target: string } => {

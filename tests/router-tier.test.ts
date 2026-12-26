@@ -93,7 +93,7 @@ try {
   const shown = configGet(loadConfig(file).config, file, "models.router");
   assert(shown.ok);
   assert(JSON.stringify(shown).includes("standard"));
-  assert(JSON.stringify(shown).includes("群管家 (router)"));
+  assert(JSON.stringify(shown).includes("群领主 (router)"));
   assert(!planSet(cfg, file, { path: "models.router", value: { model: "sonnet", effort: "low" } }).ok);
   writeFileSync(file, JSON.stringify({ bot, models: { router: { model: "sonnet", effort: "low" } } }));
   assert.throws(() => loadConfig(file), /models\.router/, "router accepts a tier name, not the legacy object shape");
@@ -105,6 +105,6 @@ try {
 } finally { rmSync(dir, { recursive: true, force: true }); }
 const evidence = tierEvidence(ConfigSchema.parse({ bot, models: { router: "standard", steward: "light" } }),
   ["models", "router"], () => ({ today: new Map(), week: new Map() }), () => 0, { tokens: String, cost: String });
-assert(evidence.some((line) => line.startsWith("standard (") && line.includes("管家档")));
+assert(evidence.some((line) => line.startsWith("standard (") && line.includes("领主档")));
 assert(!evidence.some((line) => line.startsWith("light (")));
 console.log("Router tier: single setting, creation-time backend resolution, overrides and persistence passed");

@@ -11,9 +11,9 @@ const ROOT = mkdtempSync(join(homedir(), ".tmp-identity-kin-"));
 try {
   // ── anchorOf: 每身份一条锚点 ─────────────────────────────────────────
   const store = loadWizardStore(join(ROOT, "wizards.json"));
-  store.upsert("chat:AAA", { identity: "chat:AAA", kind: "steward", name: "boss", description: "A 群管家", memory: ["m1"], bornAt: 1 });
+  store.upsert("chat:AAA", { identity: "chat:AAA", kind: "steward", name: "boss", description: "A 群领主", memory: ["m1"], bornAt: 1 });
   store.upsert("chat:BBB#boss", { identity: "chat:AAA", kind: "steward", name: "boss", description: "", memory: ["m2"], bornAt: 2 });
-  store.upsert("chat:CCC", { identity: "chat:CCC", kind: "steward", name: "other", description: "C 群管家", memory: ["c1"], bornAt: 3 });
+  store.upsert("chat:CCC", { identity: "chat:CCC", kind: "steward", name: "other", description: "C 群领主", memory: ["c1"], bornAt: 3 });
   assert.equal(anchorOf(store, "chat:AAA")?.target, "chat:AAA", "target === identity 的那条是锚点");
   assert.equal(anchorOf(store, "chat:CCC")?.target, "chat:CCC");
   assert.equal(anchorOf(store, "chat:nope"), undefined, "没有记录 → undefined");
@@ -23,7 +23,7 @@ try {
   store.upsertIdentity("chat:BBB#boss", { description: "共用职责", memory: ["m1", "m2", "m3"] });
   assert.equal(store.get("chat:AAA")!.description, "共用职责", "从化身写也同步到锚点");
   assert.deepEqual(store.get("chat:AAA")!.memory, ["m1", "m2", "m3"]);
-  assert.equal(store.get("chat:CCC")!.description, "C 群管家", "别的身份不动");
+  assert.equal(store.get("chat:CCC")!.description, "C 群领主", "别的身份不动");
   store.upsertIdentity("chat:DDD#solo", { role: "reviewer" });
   assert.equal(store.get("chat:DDD#solo")!.role, "reviewer", "target 不存在时照常 upsert 它");
   assert.deepEqual(identityFieldsOf(store.get("chat:AAA")),

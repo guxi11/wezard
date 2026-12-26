@@ -37,7 +37,7 @@ export interface ApprenticeAnchor {
 /** boot 落位 (§7): home (defaultChat) 是单聊时保证学徒记录存在, 幂等。
  *  home 不是 user: 形状 (还没认领 / 群为家) 不造幽灵 —— 认领后下一次 boot 自然接上,
  *  与 markGlobalSteward 同一口径。学徒住在 home 单聊的一个 slot 里 (不占默认会话 ——
- *  那是全局管家的锚点)。 */
+ *  那是全局领主的锚点)。 */
 export const ensureApprentice = (store: WizardStore, home: string, name: string, now = Date.now()): ApprenticeAnchor => {
   const existing = apprenticeOf(store);
   if (existing) return { target: existing.target, created: false };

@@ -135,7 +135,7 @@ const Mirror = z.object({
 
 const Channel = z.object({
   // room 感知器 perceptron (2026-11-24 起, 键名沿用 channel.monitor; 概念上取代原 monitor):
-  // 门控 = room 里存在 wizard 成员 (含单管家, 人二次拍板 9e7dbc47.9) 即建 —— 频道 / 帖子 / 群一致,
+  // 门控 = room 里存在 wizard 成员 (含单领主, 人二次拍板 9e7dbc47.9) 即建 —— 频道 / 帖子 / 群一致,
   // 单聊与 .me 除外。人话落进 room 只唤醒它, 由它给一份应回应名单 (perceive op, 空判决不落记录)。
   monitor: z.object({
     enabled: z.boolean().default(true).describe("为需要感知的 room 自动建一个 perceptron (没点名的人话由它判该谁回应)"),
@@ -154,10 +154,10 @@ const Channel = z.object({
     searchLimit: z.number().int().min(0).max(10).default(3).describe("消息里有指代 / 错误码 / 路径时搜历史, 带前几条命中; 0 = 不搜"),
     backfillOnBoot: z.boolean().default(true).describe("第一次见到一个频道时用 aibot_topic_get_post_list 回填最近 mainPosts 条 (补 reload / 断线空窗)"),
   }).default({}),
-  // v3 §6 频道管家 (与群聊的 chatPolicy.<chat>.steward 是两张互不覆盖的表):
-  // 频道也是「组团里的一个群」, 接待解析 = 本表 > 频道现存的默认会话 > 全局管家,
+  // v3 §6 频道领主 (与群聊的 chatPolicy.<chat>.steward 是两张互不覆盖的表):
+  // 频道也是「组团里的一个群」, 接待解析 = 本表 > 频道现存的默认会话 > 全局领主,
   // perceptron 放行后的消息走同一条解析。键是裸 topic_id (频道缓存/事件都用它, 不带 chat: 前缀)。
-  steward: hot(z.record(z.string(), z.string()).default({}).describe("频道管家表: 裸 topic_id → 成员身份名 (参数写裸名)。频道专用的绑定键, 不写 chatPolicy (那是群聊/单聊的); 绑定后该频道裸消息路由到这个身份在频道的化身 (没有就自动开一个, 目录 = 身份的工作区), 管家手闸跟随绑定。缺省 = 频道现存默认会话; 新频道由全局管家接待。热生效")),
+  steward: hot(z.record(z.string(), z.string()).default({}).describe("频道领主表: 裸 topic_id → 成员身份名 (参数写裸名)。频道专用的绑定键, 不写 chatPolicy (那是群聊/单聊的); 绑定后该频道裸消息路由到这个身份在频道的化身 (没有就自动开一个, 目录 = 身份的工作区), 领主手闸跟随绑定。缺省 = 频道现存默认会话; 新频道由全局领主接待。热生效")),
   // 频道名 (与 steward 表同形): rolepage 的频道框标题 / 帖子 room 兜底名里的「频道名」。
   // 缺省回落到存量冻结标签 chats["…"]=chat:<topic_id> (channelNameOf), 都没有 = topic_id 前 8 位。
   name: hot(z.record(z.string(), z.string()).default({}).describe("频道名表: 裸 topic_id → 频道显示名 (rolepage 频道框标题; 帖子 room 没有自己的名字时的兜底前缀)。不写 = 回落到 chats 里旧的 chat:<topic_id> 标签, 再没有 = topic_id 前 8 位。不进宪章, 改名不需要 handoff。热生效")),
@@ -493,7 +493,7 @@ const CodexTiers = z.object({
   ultra: Tier.default({ model: "", effort: "xhigh" }).describe(ULTRA_TIER_DESC),
 }).default({});
 const Models = z.object({
-  router: z.enum(TIERS).default("standard").describe("群管家 (router) 创建时固定使用的档位; model / effort 按实际 backend 的档位表解析。首建、/new、交接、冷恢复均采用此档, 已在跑的会话不自动切换"),
+  router: z.enum(TIERS).default("standard").describe("群领主 (router) 创建时固定使用的档位; model / effort 按实际 backend 的档位表解析。首建、/new、交接、冷恢复均采用此档, 已在跑的会话不自动切换"),
   backends: z.object({
     claude: z.object({ tiers: ClaudeTiers }).default({}),
     "claude-internal": z.object({ tiers: ClaudeTiers }).optional(),
@@ -531,8 +531,8 @@ const Chats = z.record(z.string(), z.string().describe("base principal (`chat:wr
 // config_set 收名字, 落盘前换成它此刻指向的 principal。会进宪章 (系统提示): 已在跑的 wizard 要 handoff
 // 才换上新规矩 —— config_set 落盘时按宪章前后对比点名受影响的那些。
 export const ChatPolicy = z.object({
-  stewardBudget: z.number().int().min(-1).default(4).describe("群管家的手闸: 每轮自己跑命令 / 外部工具的次数上限 (读文件类命令不计), 用完拒并叫它 delegate; 改文件、开子代理一律拒, 读代码放行。-1 = 不设闸"),
-  steward: z.string().optional().describe("这个聊天的管家: 成员身份名 (参数写裸名)。绑定后该群裸消息路由到这个身份在本群的化身 (没有化身就自动开一个, 目录 = 身份的工作区), 管家手闸跟随绑定。缺省 = 该聊天现存的默认会话; 还没有任何会话的新聊天由全局管家接待。换管家 = config_set 这一项, 热生效。群聊/单聊专用 —— 频道 (topic) 的管家写 wrc.channel.steward"),
+  stewardBudget: z.number().int().min(-1).default(4).describe("群领主的手闸: 每轮自己跑命令 / 外部工具的次数上限 (读文件类命令不计), 用完拒并叫它 delegate; 改文件、开子代理一律拒, 读代码放行。-1 = 不设闸"),
+  steward: z.string().optional().describe("这个聊天的领主: 成员身份名 (参数写裸名)。绑定后该群裸消息路由到这个身份在本群的化身 (没有化身就自动开一个, 目录 = 身份的工作区), 领主手闸跟随绑定。缺省 = 该聊天现存的默认会话; 还没有任何会话的新聊天由全局领主接待。换领主 = config_set 这一项, 热生效。群聊/单聊专用 —— 频道 (topic) 的领主写 wrc.channel.steward"),
 }).passthrough(); // room 模型 (契约 §7): 旧出站门键已废 —— 忽略 (boot 时 warn), 不拒启动
 export type ChatPolicy = z.infer<typeof ChatPolicy>;
 
@@ -544,7 +544,7 @@ export const ConfigSchema = z.object({
   bot: knob(Bot.default({}).describe("企微机器人凭据 (可省: 只接飞书 / Slack 时不写)"), { gate: "hidden" }),
   defaultChat: knob(z.string().default("").describe("出站默认聊天 (没有更具体去向时推往这里)"), { gate: "card", apply: "hot" }),
   chats: hot(Chats.default({}).describe("聊天名 (已冻结, 2026-11-16 起不再写入): 名字 → base principal, 仅作存量显示标签; 新聊天一律用 principal 标识, 聊天命名路径 (/name / name_chat / 自动补名) 已下线")),
-  chatPolicy: hot(z.record(z.string(), ChatPolicy).default({ corps: { stewardBudget: 4 } }).describe("群聊级策略: base principal (`chat:wr…` / `user:…`) → 管家绑定与手闸预算 (room 模型后只剩这两项); config_set 写聊天名会换成它的 principal 落盘")),
+  chatPolicy: hot(z.record(z.string(), ChatPolicy).default({ corps: { stewardBudget: 4 } }).describe("群聊级策略: base principal (`chat:wr…` / `user:…`) → 领主绑定与手闸预算 (room 模型后只剩这两项); config_set 写聊天名会换成它的 principal 落盘")),
   rooms: hot(z.object({
     watchdog: z.object({
       intervalSec: z.number().int().min(10).default(60).describe("room 看门狗的扫描间隔 (秒); 正常轮终走 turn_end 事件, 看门狗只兜漏事件与 pane 消失"),
@@ -589,7 +589,7 @@ export const ConfigSchema = z.object({
   daemon: Daemon.default({}).describe("守护进程: 监听、日志、详情页"),
   wrc: Wrc.default({}).describe("远程驱动: 授权名单、CLI 后端、工作区、镜像"),
   approval: knob(Approval.default({}).describe("工具调用审批: 粒度、规则、危险名单、窗口"), { gate: "card", apply: "hot" }),
-  models: hot(Models.default({}).describe("按任务难度分档的模型 / effort, 以及管家档位")),
+  models: hot(Models.default({}).describe("按任务难度分档的模型 / effort, 以及领主档位")),
   sync: knob(Sync.default({ targets: [] }).describe("把 MCP / hook 注册写进各 CLI 的 settings.json; 改完跑 `corps sync` 才生效"), { gate: "card" }),
   weixin: Weixin.default({}).describe("微信 ClawBot 通道: 扫码绑定、收发节流"),
   transports: knob(Transports.default({}).describe("新增 IM 传输 (飞书 / Slack) 的凭据与开关; 企微 / 微信仍用 bot / weixin"), { gate: "hidden" }),

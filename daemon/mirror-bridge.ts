@@ -2680,7 +2680,7 @@ export interface MirrorDeps {
   store: MirrorStore;
   /** 轮终事件 (非 soft turn_end, 同 target 同轮一次): room 侧据此 hub.onIdle (wiring C)。 */
   onTurnEnd?: (target: string) => void;
-  /** 身份级工作区 (新群引导给管家落的 workspace; "" = 没记)。newSession 在这个 target 还没有
+  /** 身份级工作区 (新群引导给领主落的 workspace; "" = 没记)。newSession 在这个 target 还没有
    *  任何会话 / 绑定记录时用它, 压过聊天兜底与 cfg.wrc.cwd —— 哪条入口起的首个会话都一样。 */
   identityWorkspace?: (target: string) => string;
   /** 注入头 #hash8 → room 全 id (reload 接回一轮的频道; room 块创建晚于 bridge, 用惰性口)。 */
@@ -6263,7 +6263,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     return true;
   };
 
-  /** 死 pane 重生: 管家重新取 router 档位, 普通 wizard 沿用绑定模型。 */
+  /** 死 pane 重生: 领主重新取 router 档位, 普通 wizard 沿用绑定模型。 */
   const respawnSpec = (a: { target: string; jsonlPath: string; model?: string; effort?: string }): { model?: string; effort?: Effort } => {
     return resumedStewardSpec(cfg, a.target, backendForPath(a.jsonlPath).name, a);
   };
@@ -6306,7 +6306,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       (prev?.pendingCwd?.trim()) ||
       (prev?.runningCwd?.trim()) ||
       (rec?.cwd?.trim()) ||
-      // 身份有工作区 (引导建的管家、它在别的群的化身) 而这个 target 还没起过会话: 落在身份的
+      // 身份有工作区 (引导建的领主、它在别的群的化身) 而这个 target 还没起过会话: 落在身份的
       // 工作区, 不落聊天兜底 / 全局默认。排在 running 之后: 已在跑的会话 (含 set_workspace
       // 换过目录的) 重开仍跟自己的 cwd 走。
       (deps.identityWorkspace?.(target)?.trim() ? expandHome(deps.identityWorkspace(target).trim()) : "") ||
@@ -6317,9 +6317,9 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     const boundPath = prev?.jsonlPath ?? rec?.jsonlPath;
     const base = baseOfKey(target);
     const effCli = resolveCliBackend(cfg.wrc).name;
-    // 管家 (群的默认会话) 固定按 models.router 起, 压过显式模型及绑定里记下的 effort;
+    // 领主 (群的默认会话) 固定按 models.router 起, 压过显式模型及绑定里记下的 effort;
     // `/new`、换目录、交接重开都是让改过的档位生效的那一下。
-    // 已在跑的管家不动 (换模型会让缓存整份重读); 死 pane 重生见 respawnSpec。
+    // 已在跑的领主不动 (换模型会让缓存整份重读); 死 pane 重生见 respawnSpec。
     const backendChanged = Boolean(boundPath && effCli && backendForPath(expandHome(boundPath)).name !== effCli);
     const { model: effModel, effort: effEffort } = newStewardSpec(cfg, target, effCli, opts,
       backendChanged ? undefined : prev?.effort ?? deps.store.get(target)?.effort);
@@ -7949,7 +7949,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         }
         if (backend.name === "codebuddy") {
           // 完成只有这个进程自己说得准: /clear 之后端点上的会话换成新的, 同目录同时多出
-          // 一份 <newSid>.jsonl (首条是人管家行被 /clear 顶掉的那几条兄弟记录)。注册表在这
+          // 一份 <newSid>.jsonl (首条是人领主行被 /clear 顶掉的那几条兄弟记录)。注册表在这
           // 里一个字都不会变 —— 别拿它当判据。
           for (const end = Date.now() + 20_000; Date.now() < end; await sleep(250)) {
             if (!(await sameProcess())) return { ok: false, reason: "codebuddy CLI process changed during /clear" };
@@ -8293,14 +8293,14 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         sessionId: sid, eventId: opts?.eventId, jsonlPath: a.jsonlPath, tmuxTarget: a.tmuxPane, freshSpawn: fresh,
         physicalGuard: opts?.handoff ? async (phase) => { const ok = permission() && await verifyClearInput(target, opts.handoff!, phase, permission) && permission(); if (!ok) pinRejected = true; return ok; } : undefined,
         requireIdle: opts?.requireIdle ? () => idleNow(target) : undefined,
-        // 交给尾巴的是 pre + text: 管家公告据此跳过宪章 preamble 里已带的行 (斜杠判定不变, 见 noticeSuffixFor)。
+        // 交给尾巴的是 pre + text: 领主公告据此跳过宪章 preamble 里已带的行 (斜杠判定不变, 见 noticeSuffixFor)。
         prepareText: () => (full = pre + text + renderTail(envelope, noticeSuffixFor(target, pre + text, opts?.tail?.via, opts?.tail?.lead))),
         beforeInput,
       });
       if (pinRejected) return { ...r, ok: false, retryable: false, reason: "handoff process/session or continuation authority changed at physical input; carry withheld" };
       // 带进去的宪章随这一条落定; 失败可重试 (r.ok=false) 的不清 —— 重投的下一条接着带。
       if (r.ok) setCharterPending(a, undefined);
-      // 要确认才推进的提示 (管家公告游标) 按真正贴进去的整段推进; 失败的这一次下次照挂。
+      // 要确认才推进的提示 (领主公告游标) 按真正贴进去的整段推进; 失败的这一次下次照挂。
       if (r.ok) noticeCommitFor(target, full);
       if (r.ok && a.tmuxPane && permitted()) {
         if (preClearBaseline) {

@@ -22,7 +22,7 @@ const row = (target: string, lastActivity: number) => ({
 // ── 1. roster 按身份聚合: 两群两 pane (同窗口名), census 恰 1 个身份 ──────────
 const rows = [row("chat:AAA#fix", 200), row("chat:BBB#fix", 100), { ...row("chat:AAA", 50), identity: "chat:AAA", name: "groupa", address: "groupa" }];
 const census = rosterCensus(rows as never[]);
-assert.equal(census.identities, 2, "同身份两群两 pane, census 按身份去重 (fix + 管家)");
+assert.equal(census.identities, 2, "同身份两群两 pane, census 按身份去重 (fix + 领主)");
 assert.equal(census.chats, 2, "聊天数按 base 数");
 // L0 在 A 群: 只见 A 化身一行, 不把 B 群的 pane 当另一个人列出来。
 const l0 = rosterL0(rows as never[], { base: "chat:AAA", now: 1000, census,

@@ -1,9 +1,9 @@
-// 绑定只绑**身份** (管家名), 化身按 room 解析 (人 2026-11-23: 「不同的 room 要用不同的分身」)。
+// 绑定只绑**身份** (领主名), 化身按 room 解析 (人 2026-11-23: 「不同的 room 要用不同的分身」)。
 //
-// 早先的 bind-existing 在目录命中一个管家时绑的是**锚点分身名** (OliveBrown-1), 还把那条别的
-// room 的化身 join 进了新 room 当 host。onboarding 侧已改 (judgeOnboarding 绑管家名 +
+// 早先的 bind-existing 在目录命中一个领主时绑的是**锚点分身名** (OliveBrown-1), 还把那条别的
+// room 的化身 join 进了新 room 当 host。onboarding 侧已改 (judgeOnboarding 绑领主名 +
 // applyOnboarding 按 room 解析化身), 这里负责把**已经落坏的数据**自愈掉, 幂等、可复跑:
-//   ① 绑定里的分身名改回管家名 (chatPolicy + wrc.channel.steward 两张表);
+//   ① 绑定里的分身名改回领主名 (chatPolicy + wrc.channel.steward 两张表);
 //   ② 任何 room 里属于**别的 room** 的分身成员请出去, 换成本 room 的分身 (没有就领号新开);
 //   ③ 其余 room 一个字节都不动 (dhtpm 群的 OliveBrown-1 原样留着)。
 import { DAEMON, applyOp, leaveOps, whoKey, type RoomOp, type RoomState, type Who } from "../shared/room.js";
@@ -13,7 +13,7 @@ import { localManifestation } from "./steward.js";
 import { identityOf, type WizardRecord, type WizardStore } from "./wizard.js";
 
 export interface StewardRepairResult {
-  /** 改写的绑定条数 (分身名 → 管家名)。 */
+  /** 改写的绑定条数 (分身名 → 领主名)。 */
   rebound: number;
   /** 修过的 room 数。 */
   rooms: number;
@@ -25,7 +25,7 @@ export interface StewardRepairResult {
   renamed: Array<{ target: string; from: string; to: string }>;
 }
 
-/** 绑定里可能出现的「分身名 → 管家名」改写表: 每条带序号的记录, 它的身份是一个管家。 */
+/** 绑定里可能出现的「分身名 → 领主名」改写表: 每条带序号的记录, 它的身份是一个领主。 */
 export const instanceAliases = (store: WizardStore | undefined): Array<{ from: string; to: string }> => {
   const classes = store?.classes;
   if (!store || !classes) return [];
@@ -47,7 +47,7 @@ export const instanceAliases = (store: WizardStore | undefined): Array<{ from: s
 const seatedByDaemon = (m: { by: Who; via: string }): boolean =>
   m.by.kind === "daemon" && (m.via === "invite" || m.via === "founder");
 
-/** 这个 room 里属于**别的 room** 且由 daemon 自己落座的分身成员 (按身份去重: 一个管家在别人的 room 里只用一条)。 */
+/** 这个 room 里属于**别的 room** 且由 daemon 自己落座的分身成员 (按身份去重: 一个领主在别人的 room 里只用一条)。 */
 export const foreignClassMembers = (
   store: WizardStore | undefined,
   room: string,
@@ -69,7 +69,7 @@ export const foreignClassMembers = (
   return out;
 };
 
-/** 同一个管家里**撞号**的分身记录 (每组留身份锚点那条, 其余是坏数据) —— 撞号的后果是两个
+/** 同一个领主里**撞号**的分身记录 (每组留身份锚点那条, 其余是坏数据) —— 撞号的后果是两个
  *  不同 room 的分身同名 (人看到的就是「两边都叫 OliveBrown-1」)。 */
 export const duplicateInstanceRecords = (store: WizardStore | undefined): WizardRecord[] => {
   const classes = store?.classes;
@@ -92,11 +92,11 @@ export const duplicateInstanceRecords = (store: WizardStore | undefined): Wizard
   return losers;
 };
 
-/** 直绑 room 里「记录在、pane 没有」的管家分身 target —— boot 兜底 (人 2026-11-23 t7)。
+/** 直绑 room 里「记录在、pane 没有」的领主分身 target —— boot 兜底 (人 2026-11-23 t7)。
  *  room 里已有这个分身的成员、但 hasPane=false → 收进来, 调用方补起会话。自愈只写成员, 起不了
  *  pane; 这一步管存量恢复 (频道那个 OliveBrown-2) 与今后任何 pane 丢失的漂移。
  *  幂等: hasPane 为真就不收。同一分身被多个 room 看见 (频道 + 它的帖子 room) 只收一次;
- *  帖子 room 里坐的是**频道**管家 (base 不是它) —— 那不是它的分身, 不在这里补。 */
+ *  帖子 room 里坐的是**频道**领主 (base 不是它) —— 那不是它的分身, 不在这里补。 */
 export const unspawnedStewards = (a: {
   store: WizardStore | undefined;
   rooms: readonly string[];
@@ -136,8 +136,8 @@ export const repairStewardInstances = (a: {
   write: (room: string, ops: RoomOp[]) => void;
   /** 改写绑定 (chatPolicy + 频道表), 返回改了几条 —— 生产上是 onboarding.rewriteStewardBindings。 */
   rewriteBindings: (aliases: Array<{ from: string; to: string }>) => number;
-  /** 这个 room **自己**绑的管家是哪个管家 (管家 id; 不是 / 没绑 = "")。只认直绑: 频道表只对频道
-   *  room 自己 —— 帖子 room 的成员是频道管家 (同一个分身), 那不是错, 不许换。 */
+  /** 这个 room **自己**绑的领主是哪个领主 (领主 id; 不是 / 没绑 = "")。只认直绑: 频道表只对频道
+   *  room 自己 —— 帖子 room 的成员是频道领主 (同一个分身), 那不是错, 不许换。 */
   boundClassOf: (room: string) => string;
   now?: () => number;
 }): StewardRepairResult => {

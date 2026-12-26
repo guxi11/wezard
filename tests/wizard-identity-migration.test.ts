@@ -22,11 +22,11 @@ const scratch = (name: string): string => { const d = join(ROOT, name); mkdirSyn
 // v2 形状的存量名册: 群默认会话 (untagged)、克隆 (tagged, 含一个 clone)、
 // 没 claim 过名字的空名记录、私聊默认会话。
 const V2_ROSTER = {
-  "chat:wrGROUPA": { target: "chat:wrGROUPA", name: "groupa", description: "群A管家", bornAt: 1700000000000, memory: [] },
+  "chat:wrGROUPA": { target: "chat:wrGROUPA", name: "groupa", description: "群A领主", bornAt: 1700000000000, memory: [] },
   "chat:wrGROUPA#fix": { target: "chat:wrGROUPA#fix", name: "fix", description: "修 bug", bornAt: 1700000001000, memory: [], parent: "chat:wrGROUPA" },
   "chat:wrGROUPB": { target: "chat:wrGROUPB", name: "", description: "", bornAt: 1700000002000, memory: [] },
   "chat:wrGROUPB#regress": { target: "chat:wrGROUPB#regress", name: "regress", description: "回归", bornAt: 1700000003000, memory: [] },
-  "user:wrU1": { target: "user:wrU1", name: "steward", description: "私聊管家", bornAt: 1700000004000, memory: [] },
+  "user:wrU1": { target: "user:wrU1", name: "steward", description: "私聊领主", bornAt: 1700000004000, memory: [] },
 };
 const v2File = (dir: string): string => {
   const f = join(dir, "wizards.json");

@@ -173,7 +173,7 @@ assert.ok(renderLeadPlaybook().join("\n").includes("拆分看宽度"), "lead 打
   assert.ok(variants.spawned!.includes("## 出生时同群的成员"), "出生名册章名");
 }
 
-// 术语 (0.2.2): 「类」→ 管家, 「类实例」→ 分身, 原「分身」(clone) → 克隆。宪章 (含管家分身 / 有公告 /
+// 术语 (0.2.2): 「类」→ 管家 (0.2.3 起叫「领主」), 「类实例」→ 分身, 原「分身」(clone) → 克隆。宪章 (含领主分身 / 有公告 /
 // host / lead / 克隆几种) 与名册里不再出现「类实例」、作术语的「类」; clone 不再叫「分身」(出身行 / 名册)。
 {
   const sib = { name: "peer", address: "peer", description: "同群成员", cwd: "/workspace" };
@@ -191,10 +191,33 @@ assert.ok(renderLeadPlaybook().join("\n").includes("拆分看宽度"), "lead 打
     assert.ok(!classTerm.test(text), `${name}: 不再有作术语的「类」: ${text.match(/.{0,10}(?<![这那种各哪别其人一此两之核对布每该同发分])类(?![型别似]).{0,10}/)?.[0]}`);
     assert.ok(!text.split("\n").some((l) => /^- 出身:/.test(l) && l.includes("分身")), `${name}: 出身行 (clone) 不说「分身」`);
   }
-  assert.ok(classed.includes("**`corps`** 的分身") && classed.includes("## 本管家公告"), "管家分身: 「管家 X 的分身」+「本管家公告」");
+  assert.ok(classed.includes("**`corps`** 的分身") && classed.includes("## 本领主公告"), "领主分身: 「领主 X 的分身」+「本领主公告」");
   assert.ok(cloned.includes("的克隆") && inherited.includes("的克隆"), "克隆的出身行写「克隆」");
-  assert.ok(roster.includes("管家 corps") && roster.includes("克隆 "), "名册行: 「管家 X」「克隆 …」");
-  assert.ok(!rosterWithout.includes("管家 ") && !roster.includes("分身"), "没有管家的成员不画「管家」; 名册的 clones 不叫「分身」");
+  assert.ok(roster.includes("领主 corps") && roster.includes("克隆 "), "名册行: 「领主 X」「克隆 …」");
+  assert.ok(!rosterWithout.includes("领主 ") && !roster.includes("分身"), "没有领主的成员不画「领主」; 名册的 clones 不叫「分身」");
+}
+
+// 术语 (0.2.3): 「管家」→ 领主 (绑定一块封地的主人)。宪章各种渲染与名册不再出现「管家」; 领主章写出「封地」定义。
+{
+  const sib = { name: "peer", address: "peer", description: "同群成员", cwd: "/workspace" };
+  const row = (over: Partial<RosterRow>): RosterRow => ({ name: "corps-1", address: "corps-1", busy: false, alive: true, self: false, lastActivity: 0, summary: "", clones: [], ...over } as RosterRow);
+  const classed = renderCharter({ ...base, classOf: { name: "corps", role: "steward", workspace: "/workspace" }, bulletins: ["- [12:00] corps-2: 注意 X"], steward: true, lead: true });
+  const all: Record<string, string> = {
+    plain: charter,
+    classed,
+    host: renderCharter({ ...base, steward: true }),
+    lead: renderCharter({ ...base, lead: true }),
+    cloned: renderCharter({ ...base, parent: sib, forkOf: sib, inherited: true, siblings: [sib] }),
+    ultra: renderCharter({ ...base, tier: "ultra" }),
+    leadPlaybook: renderLeadPlaybook().join("\n"),
+    roster: renderRoster([row({ className: "corps" })], Date.now()),
+  };
+  // 例外: 「记忆管家」(daemon/memory-steward.ts 整理记忆的后台角色) 不是封地主人, 若出现则不算术语残留
+  for (const [name, text] of Object.entries(all)) {
+    assert.ok(!text.replaceAll("记忆管家", "").includes("管家"), `${name}: 不再出现作术语的「管家」`);
+  }
+  assert.ok(classed.includes("领主是绑定一块封地 (项目目录) 的主人") && classed.includes("封地 `/workspace`"), "领主章写出「封地」定义");
+  assert.ok(all.roster!.includes("领主 corps"), "名册行写「领主 X」");
 }
 
 console.log("Charter structure and conditional guidance passed");

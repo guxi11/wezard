@@ -90,7 +90,7 @@ export interface StoredEvent {
 export interface MigrateSources {
   now: number;
   wizards: readonly WizardSnap[];
-  /** config chatPolicy[chat].steward —— 绑定管家的 wizard 身份名 (裸名)。 */
+  /** config chatPolicy[chat].steward —— 绑定领主的 wizard 身份名 (裸名)。 */
   stewardOf?: (chat: string) => string | undefined;
   chats: readonly ChatSnap[];
   members: readonly MemberSnap[];
@@ -329,7 +329,7 @@ export const migrateRooms = (src: MigrateSources): MigratePlan => {
       .filter((m) => m.chat === chat)
       .sort((a, b) => (a.since ?? 0) - (b.since ?? 0) || (a.target < b.target ? -1 : a.target > b.target ? 1 : 0));
 
-  /** 管家的记录: 配置里的身份名 → 名册 (优先本群那条, 再取出生最新); 没配就取本群的默认会话。 */
+  /** 领主的记录: 配置里的身份名 → 名册 (优先本群那条, 再取出生最新); 没配就取本群的默认会话。 */
   const founderOf = (chat: string): string | undefined => {
     const want = nameKeyOf(src.stewardOf?.(chat));
     if (want) {
@@ -387,7 +387,7 @@ export const migrateRooms = (src: MigrateSources): MigratePlan => {
       emit(o, { op: "seen", at: now, room: chat, who, seq });
       report.seen += 1;
     }
-    // 没有老游标的人 (管家 / 近 7 天才进来的 / 老表里缺这一行) 不该被整段历史重新喂一遍:
+    // 没有老游标的人 (领主 / 近 7 天才进来的 / 老表里缺这一行) 不该被整段历史重新喂一遍:
     // 迁进来的历史到此刻为止都算读过。有游标的照它映射 —— 当时没读完的照旧没读完。
     // 界线是「历史最后一条的 seq」而不是 room 的当前 seq: 未结路由 / queued 事件写在历史之后,
     // 对谁都得是未读 (二跑时账本里已经有它们, 拿当前 seq 当界线会把人推过它们)。

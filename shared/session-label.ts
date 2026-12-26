@@ -162,8 +162,8 @@ export const rawTagHeader = (text: string): { tag: string; header: string; body:
   return { tag, header: t.slice(0, end), body: t.slice(end), ...(m[2] ? { url: m[2] } : {}) };
 };
 
-/** 卡片标题前的 `👮 name ` 徽标; v3 起群默认 wizard (管家) 也一样带 —— 人在群里的
- *  每条 bot 回复都看得出是谁说的 (旧的「管家不报名」豁免已废除)。 */
+/** 卡片标题前的 `👮 name ` 徽标; v3 起群默认 wizard (领主) 也一样带 —— 人在群里的
+ *  每条 bot 回复都看得出是谁说的 (旧的「领主不报名」豁免已废除)。 */
 export const tagBadge = (target: string | undefined): string => {
   const head = tagHead(target);
   return head ? `${head} ` : "";
@@ -312,7 +312,7 @@ export const isWxChat = (key: string): boolean => key.startsWith("chat:wx_");
 export const headed = (head: string, body: string, sep = headSep(body)): string => (head ? `${head}${sep}${body}` : body);
 
 /** 发话方在群里的头; `to` = 说给谁 (公开 wizard 间), 有对象时谁都得报名。
- *  v3 起群默认 wizard (管家) 在自己群里也报名 —— 人在群里的每条 bot 回复都看得出是谁说的。
+ *  v3 起群默认 wizard (领主) 在自己群里也报名 —— 人在群里的每条 bot 回复都看得出是谁说的。
  *  署名样式不再区分 default / 非 default (2026-11-16 人口径: 名字外面不再包反引号 ——
  *  企微把反引号渲染成代码样式, 与名字链接打架), 一律裸 `👮 name：` / `[👮 name](url)：`。
  *  微信那头链接降成文字 (wxMarkdown), 头照写 (裸 `👮 name：`)。 */

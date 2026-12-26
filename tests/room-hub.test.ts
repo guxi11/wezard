@@ -160,7 +160,7 @@ const settle = () => hub.pump();
   assert.equal(pasted.length, n1, "交代后不再提醒");
   assert.equal(store.get(room2)!.msgs.filter((m) => m.sys === "undelivered").length, 0, "也不写 undelivered 系统行");
 }
-// progress / need 也算交代: duty 仍开着, 但之后的轮终不提醒、不写系统行 (管家误报「被提醒后仍没有交代」)
+// progress / need 也算交代: duty 仍开着, 但之后的轮终不提醒、不写系统行 (领主误报「被提醒后仍没有交代」)
 {
   const room3 = "chat:wrP";
   store.ensure(room3, { at: 1, kind: "wecom-group", by: DAEMON });

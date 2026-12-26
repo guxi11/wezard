@@ -168,14 +168,14 @@ assert.equal(targetChatId("user:tester#me"), "tester", "me 的审批卡一律到
 assert.equal(targetChatId("user:abc"), "abc");
 assert.equal(targetChatId("chat:wc1#x"), "wc1");
 
-// ── ⑤ inbound 分流: .me → 说话人自己的 me; 裸消息仍走管家接待 ────────────
+// ── ⑤ inbound 分流: .me → 说话人自己的 me; 裸消息仍走领主接待 ────────────
 const cfg = ConfigSchema.parse({
   bot: { botId: "test", secret: "test" },
   wrc: { allowFrom: ["user:tester"] },
   defaultChat: "user:home",
 });
 const istore = bindWizardStore(loadWizardStore(join(ROOT, "wizards2.json")));
-istore.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局管家", kind: "global-steward", bornAt: 1 });
+istore.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局领主", kind: "global-steward", bornAt: 1 });
 const handlers = new Map<string, (f: unknown) => Promise<void>>();
 const dispatched: Array<{ principal: string; text: string }> = [];
 const ibridge = {
