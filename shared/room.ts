@@ -598,25 +598,31 @@ export const bubbleSourceOf = (row: Pick<MsgRow, "src" | "room">): string => row
  *     (chat_say 答复不带 re 是常态; 不认就留下一张「处理中」到 duty 关账 / 到期才撤。)
  *  非持有者的 say 不盖: 持账才说明这句话是在答那一行。 */
 export const coversBubble = (s: RoomState, row: MsgRow): string | undefined => {
-  const bubbles = s.msgs.filter((m) => m.bubble);
-  if (!bubbles.length) return undefined;
+  // 只看还活着的气泡: 过期的盖不上 (coverHandle 也拒), 它们既不是候选也不进 covered —— 长 room 里重放只从第一张活气泡起
+  const start = s.msgs.findIndex((m) => m.bubble && m.bubble.expires > row.at);
+  if (start < 0) return undefined;
+  const live = s.msgs.slice(start).filter((m) => m.bubble && m.bubble.expires > row.at && m.seq < row.seq);
+  const liveIds = new Set(live.map((m) => m.id));
+  // 只建候选气泡的 duty 索引 (msg id → duties), heldAt 不再每次扫全部 duty
+  const dutiesOf = new Map<string, Duty[]>();
+  for (const d of s.duties.values()) if (liveIds.has(d.msg)) dutiesOf.set(d.msg, [...(dutiesOf.get(d.msg) ?? []), d]);
   const heldAt = (m: MsgRow, id: string): boolean =>
-    [...s.duties.values()].some((d) => d.msg === id && holderMatches(s, d, m.author) && (!d.closed || (s.byId.get(d.closed.by)?.seq ?? 0) > m.seq));
+    (dutiesOf.get(id) ?? []).some((d) => holderMatches(s, d, m.author) && (!d.closed || (s.byId.get(d.closed.by)?.seq ?? 0) > m.seq));
   const covered = new Set<string>();
   const step = (m: MsgRow): string | undefined => {
     if (!m.text.trim()) return undefined;
     if (m.kind === "reply") {
-      const targets = (m.re ?? []).filter((id) => s.byId.get(id)?.bubble);
+      const targets = (m.re ?? []).filter((id) => liveIds.has(id));
       const first = targets.find((id) => !covered.has(id));
       targets.forEach((id) => covered.add(id));
       return first;
     }
     if (m.kind !== "say" || m.author.kind !== "wizard") return undefined;
-    const hit = bubbles.filter((b) => b.seq < m.seq && !covered.has(b.id) && heldAt(m, b.id)).reduce<MsgRow | undefined>((best, b) => (!best || b.seq > best.seq ? b : best), undefined);
+    const hit = live.filter((b) => b.seq < m.seq && !covered.has(b.id) && heldAt(m, b.id)).reduce<MsgRow | undefined>((best, b) => (!best || b.seq > best.seq ? b : best), undefined);
     if (hit) covered.add(hit.id);
     return hit?.id;
   };
-  for (const m of s.msgs) if (m.seq < row.seq && m.seq > bubbles[0]!.seq) step(m);
+  for (const m of s.msgs.slice(start + 1)) if (m.seq < row.seq) step(m);
   return step(row);
 };
 

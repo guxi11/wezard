@@ -157,6 +157,21 @@ const A = W(uid(1)), B = W(uid(2)), C = W(uid(3)), out = W(uid(7)), human = H("T
     const r = say(s, { author: A, kind: "reply", re: [m1.id], text: "按引用" });
     assert.equal(coversBubble(s, r), undefined, "m1 已被 say 盖过, reply 不重复盖");
   }
+  // 早于当前行已过期的气泡不参与: 既不被盖, 也不占 covered / 不抢「最近一条」
+  {
+    const s = room("chat:wrS8", [A, B]);
+    const old = say(s, { author: human, origin: "inbound", text: "老", bubble: { stream: "s8a", expires: 1 } });
+    const live = say(s, { author: human, origin: "inbound", text: "新", bubble: bub("s8b") });
+    const x = say(s, { author: A, kind: "say", text: "答" });
+    assert.equal(coversBubble(s, x), live.id);
+    const y = say(s, { author: A, kind: "say", text: "再答" });
+    assert.equal(coversBubble(s, y), undefined, "过期的老气泡不会被第二句补盖");
+    const r = say(s, { author: A, kind: "reply", re: [old.id], text: "答老的" });
+    assert.equal(coversBubble(s, r), undefined, "re 过期气泡不盖");
+    const s2 = room("chat:wrS9", [A, B]);
+    say(s2, { author: human, origin: "inbound", text: "老", bubble: { stream: "s9", expires: 1 } });
+    assert.equal(coversBubble(s2, say(s2, { author: A, kind: "say", text: "答" })), undefined, "全过期 = 无可盖");
+  }
   // 持有者的账已关: 关账之后的 say 不盖 (账不是它的了)
   {
     const s = room("chat:wrS7", [A, B]);
