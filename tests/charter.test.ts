@@ -173,7 +173,7 @@ assert.ok(renderLeadPlaybook().join("\n").includes("拆分看宽度"), "lead 打
   assert.ok(variants.spawned!.includes("## 出生时同群的成员"), "出生名册章名");
 }
 
-// 术语 (0.2.2): 「类」→ 管家 (0.2.3 起叫「领主」), 「类实例」→ 分身, 原「分身」(clone) → 克隆。宪章 (含领主分身 / 有公告 /
+// 术语 (0.2.2): 「类」→ 管家 (0.3.1 起叫「领主」), 「类实例」→ 分身, 原「分身」(clone) → 克隆。宪章 (含领主分身 / 有公告 /
 // host / lead / 克隆几种) 与名册里不再出现「类实例」、作术语的「类」; clone 不再叫「分身」(出身行 / 名册)。
 {
   const sib = { name: "peer", address: "peer", description: "同群成员", cwd: "/workspace" };
@@ -197,7 +197,7 @@ assert.ok(renderLeadPlaybook().join("\n").includes("拆分看宽度"), "lead 打
   assert.ok(!rosterWithout.includes("领主 ") && !roster.includes("分身"), "没有领主的成员不画「领主」; 名册的 clones 不叫「分身」");
 }
 
-// 术语 (0.2.3): 「管家」→ 领主 (绑定一块领地的主人)。宪章各种渲染与名册不再出现「管家」; 领主章写出「领地」定义。
+// 术语 (0.3.1): 「管家」→ 领主 (绑定一块领地的主人)。宪章各种渲染与名册不再出现「管家」; 领主章写出「领地」定义。
 {
   const sib = { name: "peer", address: "peer", description: "同群成员", cwd: "/workspace" };
   const row = (over: Partial<RosterRow>): RosterRow => ({ name: "corps-1", address: "corps-1", busy: false, alive: true, self: false, lastActivity: 0, summary: "", clones: [], ...over } as RosterRow);

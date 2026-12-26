@@ -26,7 +26,7 @@
 - room id = base principal 原样 (`chat:<topic_id>` 频道 / `chat:<opk…>` 帖子 / `chat:<群id>` 群 / `user:…` 单聊); 账本 `<stateDir>/rooms/<id>.jsonl`; 状态 = fold (`shared/room.ts`)。
 - **room 与信息源是恒等关系** (1:1), 没有绑定概念: 源 = room, room = 源。`isBoundRoom` = 非 dm/adhoc。
 - 出站 `roomMirror` (`daemon/index.ts`) 按 **row.room** 分流: 频道 room → `channelOutboundOf` (re 到带 post 的行 = 评论回原帖, 其余 = 新帖); 帖子 room → 一律评论根帖; 其余 → 群消息。**出站只看 room, 不知道「这通对话发生在哪个源」**。
-- 管家绑定: 频道级 `wrc.channel.steward.<topic_id> = 管家名`; 帖子 → 频道经 `daemon/channel-posts.ts` 的 {channel, post} 映射复用同一个管家, 但**分身按 room 各开** (人 2026-11-23: 不把频道 room 的分身拉进帖子 room)。
+- 领主绑定: 频道级 `wrc.channel.steward.<topic_id> = 领主名`; 帖子 → 频道经 `daemon/channel-posts.ts` 的 {channel, post} 映射复用同一个领主, 但**分身按 room 各开** (人 2026-11-23: 不把频道 room 的分身拉进帖子 room)。
 
 ## 2. 目标 / 非目标
 
@@ -84,7 +84,7 @@ roomOf(source) = bindIndex.get(source) ?? source        // 恒等回落 = 存量
 改动点:
 - `daemon/index.ts` 人话落 room 的口子 (`channelIngest` / 群路径 `dispatch` 前的 room 解析): 先查索引。
 - **〔已取代 2026-11-27: 帖子每帖一个 room, 无首触接待〕 频道 @ 机器人首触改走接待**: 原生帧配对成功 (`postBorn`) 时**不再自动开帖子 room + 新分身**; 人话落频道 room (行带 post + `mention:"bot"` + `src: chat:<opk…>`), 直达频道 room 的 host。host 判定 (§5) 才决定帖子 room 诞不诞生 / 绑不绑。未配上对的兜底路径同此 (落频道 room, 现状本就如此)。
-- `stewardReception` 只对**恒等路径** (未被绑定的源) 生效 —— 源已绑进 room R 时, 裸消息的接待对象 = **R 的 host** (不是源的管家绑定化身); `stewardRoute` 增加「先查绑定索引」一步。
+- `stewardReception` 只对**恒等路径** (未被绑定的源) 生效 —— 源已绑进 room R 时, 裸消息的接待对象 = **R 的 host** (不是源的领主绑定化身); `stewardRoute` 增加「先查绑定索引」一步。
 
 ### 4.2 出站 (room → 源)
 
@@ -151,9 +151,9 @@ roomOf(source) = bindIndex.get(source) ?? source        // 恒等回落 = 存量
 
 - **存量零数据迁移**: 无绑定 → 恒等回落, 现行为逐字节不变。唯一「迁移」是 boot 索引重建 + 对账闸 (§3.2), 属代码路径非数据改写; 红线照走: 线上先备份 `~/.wezard/state/rooms` (字节原样), 演练至少一遍真 daemon (临时 HOME + 临时端口) 验「内存索引 = 账本重放」。
 - reload: bind 索引随 boot 重建; 在途轮次不受影响 (行上 src 已落死)。
-- 解绑: 源回落恒等 —— 帖子源下一条消息时帖子 room 才按需诞生 (现行 lazy 语义); 群源回到自己的 1:1 room (原 room 与管家分身原样保留, 解绑即恢复)。
+- 解绑: 源回落恒等 —— 帖子源下一条消息时帖子 room 才按需诞生 (现行 lazy 语义); 群源回到自己的 1:1 room (原 room 与领主分身原样保留, 解绑即恢复)。
 - **〔已删 2026-11-27: 频道没有 room, 无补拉〕 频道成员补拉自愈**: boot (与 `settleBoundChannel` / `channel-rebind` 同钩子) 幂等补拉**存量**帖子 room 的 host 分身进频道 room —— 条件: 频道已绑定、频道 room 有 host、分身仍在册 (stop/忘掉的跳过)。与 channel-rebind 的补座位同风格; 一频道一帖一分身本是现状分身数, 成员表变长只是把它们显出来。若频道 room 尚无成员 host (引导期), 不拉 —— 首个被拉者会按最早序变成 host。
-- `channel-rebind` (频道换绑工作区) 正交: 换的是管家与分身; 本设计换的是话的去处。帖子源被绑进别的 room 时, 频道换绑不动绑定。
+- `channel-rebind` (频道换绑工作区) 正交: 换的是领主与分身; 本设计换的是话的去处。帖子源被绑进别的 room 时, 频道换绑不动绑定。
 - 出站占位气泡 / 审批卡 / AskUserQuestion: 按「发生源」路由 (§4.2 表), 审批卡投 asker 私聊的现行逻辑不变。
 
 ## 8. 分阶段实施 (plan 骨架, 定稿后建 plan)
