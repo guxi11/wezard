@@ -1,6 +1,6 @@
 # room 模型 · 切换清单 (草案 v2)
 
-相关文档 (都在本目录): design.md 设计稿 · contract.md 契约 · cutmap.md daemon 切割图 · grep.md 旧引用清单 · brief.md 分身简报
+相关文档 (都在本目录): design.md 设计稿 · contract.md 契约 · cutmap.md daemon 切割图 · grep.md 旧引用清单 · brief.md 克隆简报
 
 原则: 每一步单独执行、单独验证、单独回退; 不串成一个大脚本。改文件的步骤缺省 dry-run 只出 diff, 加 `--apply` 才落盘, 落盘前自动写 `.pre-room-<ts>.bak`, 并打印这一步的回退命令。
 脚本位置: `cc-wecom-room/scripts/room-cutover/` (分支 room-model)。

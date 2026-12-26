@@ -1,12 +1,12 @@
-// 类公告栏: 同一个类 (classes.ts) 的多个实例之间的「顺手捎一句」。
+// 管家公告栏: 同一个管家 (classes.ts) 的多个分身之间的「顺手捎一句」。
 //
-// 类记忆 (wizard_remember self → ClassRecord.memory) 只在宪章渲染时进上下文, 正在跑的兄弟
-// 实例要等到下一次 /clear 才看得到; notices 信箱又是读一次即清、只在内存。公告栏补的是
-// 「活跃实例下一次读消息时一定拿到」:
+// 管家记忆 (wizard_remember self → ClassRecord.memory) 只在宪章渲染时进上下文, 正在跑的兄弟
+// 分身要等到下一次 /clear 才看得到; notices 信箱又是读一次即清、只在内存。公告栏补的是
+// 「活跃分身下一次读消息时一定拿到」:
 //
-//   写: wizard_remember({scope:"class"}) → 每类一份 jsonl (`memory/classes/<类 id>.jsonl`),
+//   写: wizard_remember({scope:"class"}) → 每个管家一份 jsonl (`memory/classes/<管家 id>.jsonl`),
 //       daemon 单写、每行 fsync, seq 进程内递增。
-//   读: 每个实例一个游标 (target → {cls, seq})。任何一次注入的尾巴 (noticeSuffixFor) 挂上
+//   读: 每个分身一个游标 (target → {cls, seq})。任何一次注入的尾巴 (noticeSuffixFor) 挂上
 //       游标之后、未过期、不是自己写的那些 (`<system-reminder corps="bulletin">`);
 //       新会话的宪章带全部未过期公告。
 //   推进: 渲染时只「暂存」(stage), 注入确认成功 (injectText r.ok) 时看真正贴进去的文本里有没有
@@ -36,10 +36,10 @@ export interface Bulletin {
   text: string;
 }
 
-/** 一个实例所属的类; 不是类实例 = undefined。 */
+/** 一个分身所属的管家; 不是分身 = undefined。 */
 export interface ClassRef { id: string; name: string }
 
-/** 游标: 换了类 (cls 不同) 就当从没读过。 */
+/** 游标: 换了管家 (cls 不同) 就当从没读过。 */
 export interface BulletinSeen { cls: string; seq: number }
 
 // ── 纯函数 ────────────────────────────────────────────────────────────
@@ -72,7 +72,7 @@ export const renderBulletinTail = (cls: string, rows: readonly Bulletin[], path:
   const shown = rows.slice(-BULLETIN_TAIL_MAX);
   const more = rows.length - shown.length;
   return renderReminder({ corps: "bulletin" }, [
-    `类 \`${cls}\` 的其他实例发的公告 (FYI, 不用回; 要对方作答走 room):`,
+    `管家 \`${cls}\` 的其他分身发的公告 (FYI, 不用回; 要对方作答走 room):`,
     ...shown.map(line),
     ...(more > 0 ? [`…(+${more} 条更早的, 全文见 \`${path}\`)`] : []),
   ]);
@@ -85,7 +85,7 @@ export const renderBulletinCharter = (rows: readonly Bulletin[]): string[] =>
 // ── 有状态的壳 ────────────────────────────────────────────────────────
 
 export interface BulletinBoard {
-  /** 发一条; 调用方不是类实例 → undefined。 */
+  /** 发一条; 调用方不是分身 → undefined。 */
   post: (target: string, by: string, text: string) => Bulletin | undefined;
   /** 这一次注入的尾巴 ("" = 没有未读), 并暂存待确认。`carried` = 同一次注入里已有的文本
    *  (宪章 preamble + 正文): 里面已经有的那几行不再挂 —— 新会话的首条注入宪章与尾巴不重复。 */

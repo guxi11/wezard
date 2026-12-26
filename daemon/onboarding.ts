@@ -224,8 +224,8 @@ export const validateOnboardingWorkspace = (
 
 // ── 判定 + 写入 ───────────────────────────────────────────────────────
 
-/** 绑定的是**身份**不是某一条化身 (人 2026-11-23): name 落绑定 (类命中 = 类名),
- *  identity 是身份 id (类 id / 普通身份 id), 本 room 的化身由 applyOnboarding 落定解析。
+/** 绑定的是**身份**不是某一条化身 (人 2026-11-23): name 落绑定 (管家命中 = 管家名),
+ *  identity 是身份 id (管家 id / 普通身份 id), 本 room 的化身由 applyOnboarding 落定解析。
  *  target 只作「身份锚点在哪」的线索 (推工作区用), **绝不再拿去 join 别的 room**。 */
 export type OnboardingVerdict =
   | { kind: "retry"; reason: string }
@@ -235,9 +235,9 @@ export type OnboardingVerdict =
 /** 一句非命令人话 → 该做什么 (纯判定, 不写盘)。名字只认本 bot 名册里的已有身份,
  *  且排除引导化身本身。目录上已有管家身份 (<role, workspace> 唯一) 就绑它, 没有才新建 ——
  *  cwdOf 给「没写 workspace 的管家」判它现在的活目录。
- *  命中是**类**时绑类名 (不是锚点实例名) —— 同一个类在不同 room 要各用各的实例。 */
+ *  命中是**管家**时绑管家名 (不是锚点分身名) —— 同一个管家在不同 room 要各用各的分身。 */
 export const judgeOnboarding = (store: WizardStore | undefined, base: string, input: Exclude<OnboardingInput, { kind: "command" | "sentence" }>, cwdOf: (target: string) => string = () => ""): OnboardingVerdict => {
-  /** 一条身份记录 → verdict: 类是类名 + classId, 其余是身份名。 */
+  /** 一条身份记录 → verdict: 管家是管家名 + classId, 其余是身份名。 */
   const bindOf = (rec: WizardRecord): OnboardingVerdict => {
     const identity = identityOf(rec);
     const cls = store?.classes?.get(identity);
@@ -251,10 +251,10 @@ export const judgeOnboarding = (store: WizardStore | undefined, base: string, in
     if (hits.length > 1) return { kind: "retry", reason: "目录 " + v.abs + " 上已有多个管家: " + hits.slice(0, 5).map((h) => h.name).join(" / ") + " — 回复其中一个的名字" };
     return { kind: "bind-new", workspace: v.abs };
   }
-  // 人给的是实例名 / 身份名: 落它的身份 (类实例 → 类名, 本 room 的实例落定时再解析)。
+  // 人给的是分身名 / 身份名: 落它的身份 (分身 → 管家名, 本 room 的分身落定时再解析)。
   const hit = input.names.map((n) => store?.byName(n)).find((r) => r && !isGuideManifestation(r));
   if (hit) return bindOf(hit);
-  // 人直接给类名 (类名不在 wizard 名册里, 在类表)。
+  // 人直接给管家名 (管家名不在 wizard 名册里, 在管家表)。
   const cls = input.names.map((n) => store?.classes?.byName(n)).find((c) => !!c);
   if (cls) return { kind: "bind-existing", name: cls.name, target: cls.id, identity: cls.id, classId: cls.id };
   return { kind: "retry", reason: input.names.length ? "没认出目录, 名册里也没有叫 " + input.names.slice(0, 3).join(" / ") + " 的管家" : "没认出目录或管家名字" };
@@ -306,9 +306,9 @@ export const bindSteward = (cfg: Config, sourcePath: string, base: string, name:
   patchJsonc(sourcePath, [{ path: ["chatPolicy", base, "steward"], value: name }]);
 };
 
-/** 迁移后管家绑定一律存**类名** (人 2026-11-18): 把 chatPolicy.<b>.steward 与
- *  wrc.channel.steward.<t> 里等于某个旧名 (aliases 的 from) 的值改写成类名。
- *  幂等: 类名不在 from 表里, 第二次跑不再命中。返回改了几处。 */
+/** 迁移后管家绑定一律存**管家名** (人 2026-11-18): 把 chatPolicy.<b>.steward 与
+ *  wrc.channel.steward.<t> 里等于某个旧名 (aliases 的 from) 的值改写成管家名。
+ *  幂等: 管家名不在 from 表里, 第二次跑不再命中。返回改了几处。 */
 export const rewriteStewardBindings = (
   cfg: Config,
   sourcePath: string,
@@ -331,17 +331,17 @@ export const rewriteStewardBindings = (
 };
 
 export interface OnboardingBound {
-  /** 绑进 config 的名字: 类命中 = 类名, 否则身份名。 */
+  /** 绑进 config 的名字: 管家命中 = 管家名, 否则身份名。 */
   name: string;
   /** **本 room** 的化身 target —— room 交接用它找 uid; 已按 room 解析, 不会指别的 room。 */
   target: string;
   workspace: string;
   fresh: boolean;
-  /** 绑的是类 (人 2026-11-23): 同一个类在不同 room 各用各的实例。 */
+  /** 绑的是管家 (人 2026-11-23): 同一个管家在不同 room 各用各的分身。 */
   classId?: string;
-  /** 有类时本 room 实例的名字 (类名-序号)。 */
+  /** 有管家时本 room 分身的名字 (管家名-序号)。 */
   instance?: string;
-  /** 本 room 的实例是这次绑定**新领号开的** (false / 缺省 = 本 room 本来就有这个身份的化身)。
+  /** 本 room 的分身是这次绑定**新领号开的** (false / 缺省 = 本 room 本来就有这个身份的化身)。
    *  完成确认据此说「新建」而不是「已有的」—— 人 2026-11-23 看到「已有的 .corps-16」以为复用了别的 room。 */
   instanceOpened?: boolean;
 }
@@ -357,13 +357,13 @@ export const applyOnboarding = (
   bind: (name: string) => void,
   workspaceOf: (target: string) => string,
   want = "",
-  /** 化身 / 类锚点落在哪个座位 (缺省 = base)。频道没有 room, base 是频道键 chat:<topic_id>: 引导所在的
-   *  topic room 才是真座位 —— 传它, 免得在一个没有 room 的频道键上造一条无家可归的实例记录。 */
+  /** 化身 / 管家锚点落在哪个座位 (缺省 = base)。频道没有 room, base 是频道键 chat:<topic_id>: 引导所在的
+   *  topic room 才是真座位 —— 传它, 免得在一个没有 room 的频道键上造一条无家可归的分身记录。 */
   seatBase = base,
 ): OnboardingBound => {
   const done = (b: OnboardingBound): OnboardingBound => { bind(b.name); onboarding.finish(base); return b; };
   // 绑已有 (人 2026-11-23): 绑定只绑身份, **化身按本 room 解析** —— 本 room 已有这个身份的
-  // 化身就用它, 没有就开一条 (类是领序号的新实例)。绝不把别的 room 的 target 拉过来当管家。
+  // 化身就用它, 没有就开一条 (管家是领序号的新分身)。绝不把别的 room 的 target 拉过来当管家。
   if (verdict.kind === "bind-existing") {
     const identity = verdict.identity ?? "";
     const cls = identity ? store.classes?.get(identity) : undefined;
@@ -382,8 +382,8 @@ export const applyOnboarding = (
       ...(cls && !had ? { instanceOpened: true } : {}),
     });
   }
-  // 类世界 (人 2026-11-18): 新建管家 = 建一个类 (id = 本群锚点 target, 名 = want / 自动中性名)
-  // + 它的第 1 个实例 (记录名 `类名-1`); 绑定写**类名** —— 人点类名就落本群这个实例。
+  // 管家世界 (人 2026-11-18): 新建管家 = 建一个管家 (id = 本群锚点 target, 名 = want / 自动中性名)
+  // + 它的第 1 个分身 (记录名 `管家名-1`); 绑定写**管家名** —— 人点管家名就落本群这个分身。
   // want 是人类指定给管家的名字 (人 2026-11-23: 引导一句话里连名字一起定, 不要甩给后来的管家)。
   const classes = store.classes;
   const name = want || autoClassName(store, verdict.workspace);
@@ -396,9 +396,9 @@ export const applyOnboarding = (
   return done({ name: store.claim(seatBase, name), target: seatBase, workspace: verdict.workspace, fresh: true });
 };
 
-/** 引导没给名字时新管家类的名字: 目录名 (basename) 经 pickName 避开已占的名字 / 类名字空间; 不是合法类名
- *  (空 / 过长 / 取到 `x-2` 这种形如实例的退避名 / 它的 `-1` 实例名已被占) 就退回自动中性名。
- *  已有的自动名 (FrankBrown0 之类) 不改 —— 只管今后新建的。 */
+/** 引导没给名字时新管家的名字: 目录名 (basename) 经 pickName 避开已占的名字 / 管家名字空间; 不是合法管家名
+ *  (空 / 过长 / 取到 `x-2` 这种形如分身的退避名 / 它的 `-1` 分身名已被占) 就退回自动中性名。
+ *  已有的自动名 (FrankBrown0 之管家) 不改 —— 只管今后新建的。 */
 export const autoClassName = (store: WizardStore, workspace: string): string => {
   const dirName = basename((workspace ?? "").replace(/[\\/]+$/, ""));
   if (!dirName) return store.nextName();
@@ -411,7 +411,7 @@ export const autoClassName = (store: WizardStore, workspace: string): string => 
 export interface OnboardPlan {
   ok: true;
   verdict: Exclude<OnboardingVerdict, { kind: "retry" }>;
-  /** 给**新建的**管家指定的类名 (不给 = daemon 自动中性名; 实例名 = <类名>-1)。 */
+  /** 给**新建的**管家指定的管家名 (不给 = daemon 自动中性名; 分身名 = <管家名>-1)。 */
   name?: string;
   /** 顺手给本群 room 起的名字 (rolepage 的显示名)。 */
   roomName?: string;
@@ -427,7 +427,7 @@ export const planOnboardBind = (a: {
   create?: unknown;
   name?: unknown;
   roomName?: unknown;
-  /** 新管家名字是否已被占用 (类名 / 实例名 / 自由名共一个全机名字空间)。 */
+  /** 新管家名字是否已被占用 (管家名 / 分身名 / 自由名共一个全机名字空间)。 */
   nameTaken?: (name: string) => boolean;
   judge: (input: Exclude<OnboardingInput, { kind: "command" | "sentence" }>) => OnboardingVerdict;
 }): OnboardPlan | { ok: false; status: 400 | 403 | 409; reason: string } => {
@@ -540,36 +540,36 @@ export const guideHandoffOps = (
 // 系统行, 以 [corps] 起头 —— 镜像时不再补前缀)。指令里不写点号名字示例, 免得被
 // peerMentions 当成点名标注。
 
-/** 引导话术里列给人看的候选管家类 (类名 + 工作区 + 简述): 引导自己没有读工具, 候选只能随话术带进去。 */
+/** 引导话术里列给人看的候选管家 (管家名 + 工作区 + 简述): 引导自己没有读工具, 候选只能随话术带进去。 */
 export interface GuideCandidate { name: string; workspace: string; description: string }
 
-/** 类表 → 候选 (纯): 只留 steward 角色、有名字的类, 简述压成一行。 */
+/** 管家表 → 候选 (纯): 只留 steward 角色、有名字的管家, 简述压成一行。 */
 export const guideCandidatesOf = (classes: readonly ClassRecord[]): GuideCandidate[] =>
   classes
     .filter((c) => c.role === "steward" && c.name)
     .map((c) => ({ name: c.name, workspace: c.workspace, description: c.description.replace(/\s+/g, " ").trim().slice(0, 40) }));
 
-/** 管家类目录 (wizard_roster 的 classes 视图): 全部候选一行一个, 带已有实例 —— 全局管家在单聊 / 群里帮人绑类时要的就是这张表。
+/** 管家目录 (wizard_roster 的 classes 视图): 全部候选一行一个, 带已有分身 —— 全局管家在单聊 / 群里帮人绑管家时要的就是这张表。
  *  不截断 (引导话术才截, 那里是塞给没有读工具的引导化身); 没有候选 = 明说没有, 不回空串。 */
 export const renderClassCatalog = (cs: readonly (GuideCandidate & { instances?: readonly string[] })[]): string =>
   cs.length
-    ? "管家类 (" + cs.length + "): 绑定写类名, 例如 `config_set chatPolicy.<本 room 全 id>.steward = <类名>` (单聊 / 群 / 话题群同一条路, 不用 set_workspace)\n"
+    ? "管家 (" + cs.length + "): 绑定写管家名, 例如 `config_set chatPolicy.<本 room 全 id>.steward = <管家名>` (单聊 / 群 / 话题群同一条路, 不用 set_workspace)\n"
       + cs.map((c) => "· " + c.name + (c.workspace ? " @ " + c.workspace : "") + (c.description ? " — " + c.description : "")
-        + (c.instances?.length ? " · 实例 " + c.instances.join(" ") : "")).join("\n")
-    : "本机还没有管家类 —— 给目录新建 (群里走引导; 单聊 / 已有会话用 set_workspace 换目录)";
+        + (c.instances?.length ? " · 分身 " + c.instances.join(" ") : "")).join("\n")
+    : "本机还没有管家 —— 给目录新建 (群里走引导; 单聊 / 已有会话用 set_workspace 换目录)";
 
 const CANDIDATE_MAX = 8;
 
 /** 候选清单: 没有候选 = 空串 (话术里整段省略, 不留空标题)。 */
 const renderCandidates = (cs: readonly GuideCandidate[]): string =>
   cs.length
-    ? "本机已有的管家类 (人回复其中一个名字 = 本群新开一个同类实例, 工作区跟类走):\n"
+    ? "本机已有的管家 (人回复其中一个名字 = 本群新开一个同管家的分身, 工作区跟管家走):\n"
       + cs.slice(0, CANDIDATE_MAX).map((c) => "  · " + c.name + (c.workspace ? " @ " + c.workspace : "") + (c.description ? " — " + c.description : "")).join("\n") + "\n"
       + (cs.length > CANDIDATE_MAX ? "  …另有 " + (cs.length - CANDIDATE_MAX) + " 个, 人点名就认\n" : "")
     : "";
 
 /** 对人说的一句话该讲清的两条路 (开场 / 重试 / 兜底共用): 回已有管家名 vs 给目录。 */
-export const GUIDE_TWO_WAYS = "回复一个已有管家的名字 (本群新开一个同类实例), 或给一个目录 (绝对路径, 可 ~ 开头; 还可以再给新管家起个名) 新建管家";
+export const GUIDE_TWO_WAYS = "回复一个已有管家的名字 (本群新开一个同管家的分身), 或给一个目录 (绝对路径, 可 ~ 开头; 还可以再给新管家起个名) 新建管家";
 
 export const renderGuideOpening = (candidates: readonly GuideCandidate[] = []): string =>
   "你是这个新群的引导者 (corps 被拉进新群后的初始化流程)。你只有三件工具: chat_reply / chat_say (只在本群 room) 和 onboard_bind"
@@ -577,7 +577,7 @@ export const renderGuideOpening = (candidates: readonly GuideCandidate[] = []): 
   + "这一轮要做的事只有一件 —— 定下本群管家的工作目录; 人顺带给的管家名 / 群名在同一次调用里一起办完, 不要留给后来的管家。\n"
   + "对人讲话时把两条路讲清: " + GUIDE_TWO_WAYS + "。\n"
   + renderCandidates(candidates)
-  + "- 人话里点名了目录 (例如「在 X 下建 Y」「工作区设为 X」): 直接 onboard_bind({workspace:\"X/Y\", create:true}); 目录已存在就别带 create; 只是让你用某个已有管家 (回了上面的类名): onboard_bind({name:\"…\"}).\n"
+  + "- 人话里点名了目录 (例如「在 X 下建 Y」「工作区设为 X」): 直接 onboard_bind({workspace:\"X/Y\", create:true}); 目录已存在就别带 create; 只是让你用某个已有管家 (回了上面的管家名): onboard_bind({name:\"…\"}).\n"
   + "- 人同时给了新管家的名字 (例如「给管家起名 tpm」「新 host 叫 tpm」): 在同一个调用里加 name:\"tpm\" —— 跟 workspace 一起给才是给**新**管家起名 (只给 name 是绑已有管家); 名字全机唯一, 撞名 / 不合法会 400/409, 如实回报人让他换一个。\n"
   + "- 人同时给了群名 (例如「把这个群命名为 tpmtest」): 同一个调用里加 roomName:\"tpmtest\".\n"
   + "- 这三件 (workspace + name + roomName) 一次 onboard_bind 就够, 不要拆成多次调用。\n"
@@ -597,8 +597,8 @@ export const renderGuideRetry = (reason: string, candidates: readonly GuideCandi
 export const renderOnboardingDone = (b: OnboardingBound): string =>
   b.fresh
     ? "[corps] ✅ 引导完成: 本群管家 ." + b.name + " 已就位 (工作区 " + b.workspace + ")。之后直接在群里说话就是找它; 想改名 / 改职责对它说一声即可。"
-    // 绑的是类: 说清本 room 用的是哪个实例, 以及它是不是这次新开的 —— 同一个类在别的 room 是别的实例,
+    // 绑的是管家: 说清本 room 用的是哪个分身, 以及它是不是这次新开的 —— 同一个管家在别的 room 是别的分身,
     // 别让人以为「绑定的是别处那个」。「已有的」只用于本 room 本来就有这个身份的化身。
     : "[corps] ✅ 引导完成: 本群管家 ." + (b.instance || b.name)
-      + (b.classId ? " (." + b.name + " 类在本群" + (b.instanceOpened ? "新建的实例" : "已有的实例") + ")" : "")
+      + (b.classId ? " (." + b.name + " 管家在本群" + (b.instanceOpened ? "新建的分身" : "已有的分身") + ")" : "")
       + " (工作区跟身份走: " + (b.workspace || "身份未记录工作区") + ")。之后直接在群里说话就是找它。";

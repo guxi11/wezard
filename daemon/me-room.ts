@@ -1,4 +1,4 @@
-// .me 用户全局分身 (2026-11-24 人拍板):
+// .me 用户全局克隆 (2026-11-24 人拍板):
 // 每个用户一个 me wizard (注册表普通记录, kind "me", 以自己名义) + 一个私有 me-room
 // (id `me:<userid>`)。用户在任何地方说 `.me …` 都路由到他自己的 me —— 行只落
 // me-room, 发生地 room 零行 (不开、不唤醒 monitor/host、不耗发生地预算);
@@ -18,7 +18,7 @@ import { allNames, baseOfKey, keyOf, normalizeTag, tagOfKey } from "../shared/se
 import { roomBubble } from "./message-format.js";
 import type { WizardStore } from "./wizard.js";
 
-/** 保留别名: `.me` / `👮 me` 路由到说话人自己的分身 (inbound resolve 分流)。 */
+/** 保留别名: `.me` / `👮 me` 路由到说话人自己的克隆 (inbound resolve 分流)。 */
 export const ME_TAG = "me";
 /** me 回复的末尾固定标注: 让人一眼看出这是独立在外的 .me 对话、不进本群记录。 */
 export const ME_MARK = "独立对话 · 不入本群记录";
@@ -34,7 +34,7 @@ export const isMeTarget = (target: string): boolean => baseOfKey(target).startsW
 
 /** me 的默认工作区 (人 2026-11-24 纠正「不要这个目录, 换成用户 corps 配置目录」): 用户的
  *  corps 配置根 —— 就是 config 的 sourcePath 所在目录 (缺省 `~/.corps`), 不是某条业务仓库。
- *  me 是用户自己的分身, 不属于任何项目。 */
+ *  me 是用户自己的克隆, 不属于任何项目。 */
 export const meWorkspaceOf = (sourcePath: string): string => (sourcePath ? dirname(sourcePath) : "");
 
 /** 惰性落 me wizard 记录 (首次 .me 时): 普通记录 + kind "me"、无 parent, 名字
@@ -56,7 +56,7 @@ export const ensureMeWizard = (store: WizardStore | undefined, userid: string, w
     parent: undefined,
     lead: undefined,
     leadOf: undefined,
-    description: "用户的个人分身 (.me): 用户在任何地方说 .me 都路由到这里, 对话只进私有 me-room, 不进任何群账本; 回复发回用户说话的地方。它是普通成员 —— 不进已有 room, 找 host / 其他成员用 chat_ask 开 dm。向用户交代用 chat_reply (re 用户在 me-room 的行)。",
+    description: "用户的个人克隆 (.me): 用户在任何地方说 .me 都路由到这里, 对话只进私有 me-room, 不进任何群账本; 回复发回用户说话的地方。它是普通成员 —— 不进已有 room, 找 host / 其他成员用 chat_ask 开 dm。向用户交代用 chat_reply (re 用户在 me-room 的行)。",
     ...(workspace ? { workspace } : {}),
   });
   store.claim(target, normalizeTag("me-" + meUser(userid)) || "me-proxy");

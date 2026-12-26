@@ -21,7 +21,7 @@ import { smartsOf, type Smarts } from "./smarts.js";
 /** 一个 wizard 的登记信息 + 此刻的活体状态。daemon 从 wizard.json + tmux 取。 */
 export interface WorldFactWizard {
   target: string;
-  /** 实例的稳定身份 id (shared/room.ts uidOf): room 账本里一切引用都用它, 改名不变。
+  /** 成员的稳定身份 id (shared/room.ts uidOf): room 账本里一切引用都用它, 改名不变。
    *  老 daemon 的快照没有 —— 那时 room 也还不存在。 */
   uid?: string;
   /** 身份 id (P7 ⑦): 同身份多化身在 rolepage 聚成一页; 老 daemon 的快照没有 → 各化身各一页。 */
@@ -47,16 +47,16 @@ export interface WorldFactWizard {
   parked?: boolean;
   /** 停在哪些工具调用上等人点 (审批卡 / 提问卡) 的工具名; 缺省 = 没在等。 */
   waiting?: string[];
-  /** 谁生的它 —— 分身与子 wizard 都有; 两者靠 clonedFrom 区分。 */
+  /** 谁生的它 —— 克隆与子 wizard 都有; 两者靠 clonedFrom 区分。 */
   parent?: string;
-  /** fork 自父亲的哪个 sessionId; 有值 = 分身 (开局带着父亲的上下文), 空 = 父亲 spawn 的白板。 */
+  /** fork 自父亲的哪个 sessionId; 有值 = 克隆 (开局带着父亲的上下文), 空 = 父亲 spawn 的白板。 */
   clonedFrom?: string;
   /** 被克隆的那个 wizard —— 只在它不是 parent 时才有 (parent 克隆了别人)。 */
   forkOf?: string;
   bornAt?: number;
-  /** 类实例的序号 (daemon/wizard.ts WizardRecord.ordinal); 有它 = 名字是 <类名>-<序号>。 */
+  /** 分身的序号 (daemon/wizard.ts WizardRecord.ordinal); 有它 = 名字是 <管家名>-<序号>。 */
   ordinal?: number;
-  /** 它是所在聊天此刻的管家实例 (daemon/steward.ts isStewardTarget)。老 daemon 快照没有。 */
+  /** 它是所在聊天此刻的管家分身 (daemon/steward.ts isStewardTarget)。老 daemon 快照没有。 */
   steward?: boolean;
   /** 当前档位 (WizardRecord.tier, mini..ultra): 出生时记, set_model 换模型 / effort 后由 daemon 反查档位表更新。老 daemon 快照没有。 */
   tier?: string;
@@ -68,8 +68,8 @@ export interface WorldFactWizard {
   summary: string;
 }
 
-/** 类表 (daemon/classes.ts) 的一行: <role, workspace> 唯一的人物设定。
- *  实例名是 <name>-<ordinal>; rolepage 只用 name 标「所属类」。老 daemon 快照没有。 */
+/** 管家表 (daemon/classes.ts) 的一行: <role, workspace> 唯一的人物设定。
+ *  分身名是 <name>-<ordinal>; rolepage 只用 name 标「所属管家」。老 daemon 快照没有。 */
 export interface WorldFactClass { id: string; name: string; role: string; workspace: string }
 
 export interface WorldFactSchedule {
@@ -110,7 +110,7 @@ export interface WorldFacts {
   humanNames?: Readonly<Record<string, string>>;
   /** 微信 ClawBot 通道的账号状态, 每个绑定的微信用户一个群 (chat:wx_…)。 */
   weixin?: readonly WorldFactWeixin[];
-  /** 类表 —— 群成员列表用它标出实例所属的类。老 daemon 快照没有 = 只画名字。 */
+  /** 管家表 —— 群成员列表用它标出分身所属的管家。老 daemon 快照没有 = 只画名字。 */
   classes?: readonly WorldFactClass[];
   /** room 账本的快照 (daemon 现扫, svr 随快照带): 关系图与 room 视图的唯一来源。
    *  老 daemon 没有 = 只有轮次视图, 图退化成家谱。 */
@@ -149,7 +149,7 @@ export interface WorldNode {
   target: string;
   /** 节点种类 —— 二部图的另一侧只连 room, 人 / wizard 的装饰不同。 */
   kind: "wizard" | "human";
-  /** wizard 的实例 uid (room 成员引用它); 人没有。 */
+  /** wizard 的成员 uid (room 成员引用它); 人没有。 */
   uid?: string;
   base: string;
   tag: string;
@@ -204,8 +204,8 @@ export interface WorldNode {
 }
 
 /** 家谱三种, 都画在「生它、归它管」或「上下文从它来」的那一位下:
- *  clone = 分身 (parent 生的, 开局 fork 了上下文); spawn = 新生 (parent 生的白板);
- *  fork = 分身的上下文来源 —— 只在克隆的是别人 (forkOf ≠ parent) 时另画这一条。
+ *  clone = 克隆 (parent 生的, 开局 fork 了上下文); spawn = 新生 (parent 生的白板);
+ *  fork = 克隆的上下文来源 —— 只在克隆的是别人 (forkOf ≠ parent) 时另画这一条。
  *  room 归属不在这里 —— 二部图的边由 room 成员直接画, 不需要再序列化一份。 */
 export type WorldEdgeKind = "clone" | "spawn" | "fork";
 
@@ -216,7 +216,7 @@ export interface WorldEdge {
   /** 家谱恒为 1 —— 不是流量。 */
   count: number;
   lastTs: number;
-  /** clone 边: 分身在 origin 会话里分叉的那一处。 */
+  /** clone 边: 克隆在 origin 会话里分叉的那一处。 */
   point?: ClonePoint;
 }
 
@@ -264,7 +264,7 @@ const bumpEdge = (m: Map<string, WorldEdge>, kind: WorldEdgeKind, from: string, 
 
 /** 注册表侧按消息数据裁剪: 没有 transcript (lastActivity = 0)、轮次记录里也没有它、
  *  又不在任何 room 里的 wizard 不进世界 —— 画出来只是一张空卡。
- *  活着的照留: 刚 spawn 还没开口的分身就是这样。
+ *  活着的照留: 刚 spawn 还没开口的克隆就是这样。
  *  挂在被裁者名下的后代改认最近一个留下的祖先 (clone 的上下文来源同理), 家谱不断。 */
 export const withData = (facts: WorldFacts, records: readonly DetailRecord[], _now: number): WorldFacts => {
   const uidOfTarget = new Map(facts.wizards.filter((w) => w.uid).map((w) => [w.target, w.uid!] as const));
@@ -289,7 +289,7 @@ export const withData = (facts: WorldFacts, records: readonly DetailRecord[], _n
 };
 
 // 老宪章 (加 lineage 字段之前) 的出身只在正文那一行里 —— wizard.ts renderCharter 的三种写法。
-const BORN_LINE = /^- 出身: \*\*`\.([^`]+)`\*\* (克隆出的 \*\*`\.([^`]+)`\*\* 的分身|的分身|生的子 wizard|生的子成员)/m;
+const BORN_LINE = /^- 出身: \*\*`\.([^`]+)`\*\* (克隆出的 \*\*`\.([^`]+)`\*\* 的(?:克隆|分身)|的(?:克隆|分身)|生的子 wizard|生的子成员)/m;
 
 /** 宪章记下的出身; 老记录从正文读回, 名字按此刻的名录换回 target (改过名的就认不出了)。 */
 const lineageOf = (c: CharterRecord, targetOf: (name: string) => string | undefined): CharterLineage | undefined => {
@@ -315,7 +315,7 @@ const clonedName = (r: TurnDetailRecord, u: ToolUseItem): string => {
 };
 const msgIdOf = (r: TurnDetailRecord): string => r.id + ":" + (r.items.length || !r.closed ? "out" : "in");
 
-/** 分身在 origin 会话 (rs, 按时刻升序) 里分叉的那一处: origin 自己调 clone_wizard 生的 (byCall),
+/** 克隆在 origin 会话 (rs, 按时刻升序) 里分叉的那一处: origin 自己调 clone_wizard 生的 (byCall),
  *  就是那次调用 —— 按名字认, 认不出名字取离出生最近的那次; 否则落到出生前最近的那一句。 */
 export const clonePointOf = (rs: readonly TurnDetailRecord[], origin: string, name: string, bornAt: number, byCall: boolean): ClonePoint => {
   const calls = byCall
@@ -413,7 +413,7 @@ export const buildWorld = (
   const link = (m: Map<string, WorldEdge>, kind: WorldEdgeKind, from: string, to: string, ts: number): Map<string, WorldEdge> =>
     known.has(from) && known.has(to) ? bumpEdge(m, kind, from, to, ts) : m;
 
-  // 登记边 —— 家谱。观测不到 (分身可能一句话没说), 但它是最稳定的一种关系。
+  // 登记边 —— 家谱。观测不到 (克隆可能一句话没说), 但它是最稳定的一种关系。
   const registered = facts.wizards.reduce(
     (m, w) => {
       if (!w.parent) return m;

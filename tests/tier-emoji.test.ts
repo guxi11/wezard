@@ -1,11 +1,13 @@
 // wizard 的品牌 emoji 按档位取 (shared/brand-ids.ts 的 tierEmoji) + 读侧认「五个新 emoji + 旧 🧙」。
 // 覆盖: ① tier → emoji 映射与回落 ② SIGIL_SRC 按序列整体匹配 (🧑‍✈️ 是 ZWJ 序列) ③ 回复头 / 点名 / 提及的解析
-// ④ 写侧 tagHead 经 TagLinker.tierOf 取档位 ⑤ 浏览器端 WZ.tierEmoji 与 shared 同源。
+// ④ 写侧: 进 IM 的头一律是 `🫡 name：` (BRAND_EMOJI, 与档位无关) + 旧头 / 🫡 头都能解析剥离 + 🫡 只写在 brand-ids.ts ⑤ 浏览器端 WZ.tierEmoji 与 shared 同源。
 // emoji 字面量故意写在测试里: 这里就是要钉住线上形态。
 // 运行: npx tsx tests/tier-emoji.test.ts
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { DEFAULT_TIER, SIGIL_SRC, TIER_EMOJI, tierEmoji } from "../shared/brand-ids.js";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { BRAND_EMOJI, DEFAULT_TIER, SIGIL_SRC, TIER_EMOJI, tierEmoji } from "../shared/brand-ids.js";
 import { chatScript, renderChatPage } from "../shared/chat-render.js";
 import {
   allNames, bindTagLinker, chatHead, createdAck, linkTags, nameTokenRe, parseTagHeader, rawTagHeader, stripSigil, tagBadge, tagHead, unlinkTags, withLinkedTagHeader, withTagHeader,
@@ -19,6 +21,9 @@ const MINI = "\u{1F477}";                           // 👷
 const LEGACY = "\u{1F9D9}";                         // 🧙 (旧版单体)
 const LEGACY_FULL = "\u{1F9D9}\u200D\u2642\uFE0F";  // 🧙‍♂️ (更旧的 man-mage 全序列)
 const NEW5 = [ULTRA, HARD, STANDARD, LIGHT, MINI];
+const BRAND = "\u{1FAE1}";                          // 🫡 corps 品牌 emoji: 进 IM 的回复头, 所有成员同一个
+assert.equal(BRAND_EMOJI, BRAND, "BRAND_EMOJI 就是 🫡");
+assert.ok(!NEW5.includes(BRAND), "🫡 不是任何档位的 emoji (档位只在 rolepage)");
 
 // ── ① 映射与回落 ───────────────────────────────────────────────────
 assert.deepEqual(
@@ -33,21 +38,22 @@ for (const t of [undefined, "", "unknown", "Ultra", "ultra=opus", "constructor",
 }
 assert.equal(tierEmoji(), STANDARD, "无参 = 人 / 系统 / 老记录的回落");
 assert.deepEqual(Object.keys(TIER_EMOJI).sort(), ["hard", "light", "mini", "standard", "ultra"]);
-assert.ok(NEW5.every((e) => !/[\u{1F396}\u{1FAE1}\u{1F482}]/u.test(e)), "上一版草案的 🎖️ 🫡 💂 不在表里");
+assert.ok(NEW5.every((e) => !/[\u{1F396}\u{1FAE1}\u{1F482}]/u.test(e)), "上一版草案的 🎖️ 🫡 💂 不在档位表里 (🫡 现在是品牌 emoji, 另算)");
 
 // ── ② SIGIL_SRC: 按序列整体认 ──────────────────────────────────────
 for (const flags of ["u", ""]) { // 仓里不少正则不带 u 旗标: 代理对写法两种模式都认
   const only = new RegExp(`^${SIGIL_SRC}$`, flags);
-  for (const e of [...NEW5, LEGACY, LEGACY_FULL]) assert.ok(only.test(e), `/${flags}/ 认 ${JSON.stringify(e)}`);
+  for (const e of [...NEW5, BRAND, LEGACY, LEGACY_FULL]) assert.ok(only.test(e), `/${flags}/ 认 ${JSON.stringify(e)}`);
+  assert.ok(only.test(`${BRAND}\uFE0F`), "🫡 后跟 VS16 也认");
   assert.ok(only.test("\u{1F9D1}‍✈"), "🧑‍✈ 缺 VS16 也认");
   assert.ok(only.test(`${STANDARD}️`), "单码点后跟 VS16 也认");
-  for (const bad of ["\u{1F9D1}", "✈️", "\u{1F396}️", "\u{1FAE1}", "\u{1F482}", "\u{1F464}", "x"]) assert.ok(!only.test(bad), `/${flags}/ 不认 ${JSON.stringify(bad)}`);
+  for (const bad of ["\u{1F9D1}", "✈️", "\u{1F396}️", "\u{1F482}", "\u{1F464}", "x"]) assert.ok(!only.test(bad), `/${flags}/ 不认 ${JSON.stringify(bad)}`);
 }
 assert.equal(new RegExp(SIGIL_SRC, "u").exec(`${HARD} x`)![0], HARD, "🧑‍✈️ 整体吃掉, 不会只吃 🧑");
 
 // ── ③ 解析 ────────────────────────────────────────────────────────
 const url = "https://own.test/base/role?id=t&role=user%3Aadmin%23worker";
-for (const e of [...NEW5, LEGACY, LEGACY_FULL]) {
+for (const e of [...NEW5, BRAND, LEGACY, LEGACY_FULL]) {
   const label = JSON.stringify(e);
   assert.deepEqual(parseTagHeader(`${e} worker： 干完了`), { fromBot: true, tag: "worker", body: "干完了" }, `回复头 ${label}`);
   assert.deepEqual(parseTagHeader(`${e} worker: 半角冒号`), { fromBot: true, tag: "worker", body: "半角冒号" }, `半角冒号 ${label}`);
@@ -63,12 +69,12 @@ for (const e of [...NEW5, LEGACY, LEGACY_FULL]) {
   assert.equal(unlinkTags(`见 [${e} worker](${url}) 的回复`), `见 ${e} worker 的回复`, `unlink 保留记号 ${label}`);
 }
 assert.equal(parseTagHeader("🎖️ worker： x").fromBot, false, "上一版草案的 🎖️ 本分支没发布过, 不认");
-assert.equal(parseTagHeader("🫡 worker： x").fromBot, false, "🫡 不认");
+assert.deepEqual(parseTagHeader("🫡 worker： x"), { fromBot: true, tag: "worker", body: "x" }, "🫡 是现行回复头");
 assert.equal(parseTagHeader("💂 worker： x").fromBot, false, "💂 不认");
 assert.equal(parseTagHeader("🧑 worker： x").fromBot, false, "拆开的 🧑 不是记号");
 assert.equal(parseTagHeader("今天 worker： x").fromBot, false, "普通文字不是头");
 
-// ── ④ 写侧: tagHead 经 TagLinker.tierOf 取档位 ───────────────────────
+// ── ④ 写侧: 回复头 / 徽标 / created 一律 🫡, 与档位无关 ───────────────────
 const tiers: Record<string, string | undefined> = { "chat:a#u": "ultra", "chat:a#h": "hard", "chat:a#s": "standard", "chat:a#l": "light", "chat:a#m": "mini", "chat:a#x": "custom-tier", "chat:a#n": undefined };
 const names: Record<string, string> = { "chat:a#u": "uu", "chat:a#h": "hh", "chat:a#s": "ss", "chat:a#l": "ll", "chat:a#m": "mm", "chat:a#x": "xx", "chat:a#n": "nn" };
 const urlOf = (t: string): string => `https://own.test/base/role?id=t&role=${encodeURIComponent(t)}`;
@@ -79,36 +85,63 @@ bindTagLinker({
   nameOf: (t) => names[t] ?? "",
   tierOf: (t) => tiers[t],
 });
-const expect: Record<string, string> = { "chat:a#u": ULTRA, "chat:a#h": HARD, "chat:a#s": STANDARD, "chat:a#l": LIGHT, "chat:a#m": MINI, "chat:a#x": STANDARD, "chat:a#n": STANDARD };
-for (const [t, e] of Object.entries(expect)) {
-  const n = names[t]!;
-  assert.equal(tagHead(t), `${e} ${n}`, `tagHead ${t}`);
-  assert.equal(tagBadge(t), `${e} ${n} `, `tagBadge ${t}`);
-  assert.equal(chatHead(t, undefined), `${e} ${n}：`, `裸头 ${t}`);
-  assert.equal(chatHead(t, urlOf(t)), `[${e} ${n}](${urlOf(t)})：`, `链接头 ${t}`);
-  assert.equal(withTagHeader(t, "hi", "2/3").startsWith(`[${e} ${n}](${urlOf(t)})： 2/3 hi`), true, `分片头 ${t}`);
-  assert.equal(createdAck(t), `${e} ${n} created`, `created ${t}`);
-  // 写出去的头自己必须读得回来 (气泡引用 / 去重靠它), 包括 🧑‍✈️ 这条 ZWJ 序列
-  const bubble = withTagHeader(t, "答复正文");
-  const back = parseTagHeader(bubble);
+const tierEmojis = new RegExp(`(?:${NEW5.map((e) => e.replace(/\uFE0F/g, "")).join("|")})`, "u");
+for (const [t, n] of Object.entries(names)) {
+  assert.equal(tagHead(t), `${BRAND} ${n}`, `tagHead ${t} 与档位无关`);
+  assert.equal(tagBadge(t), `${BRAND} ${n} `, `tagBadge ${t}`);
+  assert.equal(chatHead(t, undefined), `${BRAND} ${n}：`, `裸头 ${t}`);
+  assert.equal(chatHead(t, urlOf(t)), `[${BRAND} ${n}](${urlOf(t)})：`, `链接头 ${t}`);
+  assert.equal(withTagHeader(t, "hi", "2/3").startsWith(`[${BRAND} ${n}](${urlOf(t)})： 2/3 hi`), true, `分片头 ${t}`);
+  assert.equal(createdAck(t), `${BRAND} ${n} created`, `created ${t}`);
+  for (const out of [tagHead(t), tagBadge(t), chatHead(t, undefined), chatHead(t, urlOf(t)), withTagHeader(t, "hi"), createdAck(t)])
+    assert.ok(!tierEmojis.test(out), `进 IM 的头不带档位 emoji: ${out}`);
+  // 写出去的头自己必须读得回来 (气泡引用 / 去重靠它)
+  const back = parseTagHeader(withTagHeader(t, "答复正文"));
   assert.equal(back.fromBot, true, `写读往返 ${t}`);
   assert.equal(back.tag, n, `写读往返名字 ${t}`);
   assert.equal(back.body, "答复正文", `写读往返正文 ${t}`);
 }
-// 公开 peer 轮: 对象带对象自己的档位 emoji
+// 公开 peer 轮: 对象也是 🫡
 assert.equal(
-  withLinkedTagHeader("chat:a#u", "x", undefined, undefined, "chat:a#m").startsWith(`${ULTRA} uu： [${MINI} mm](${urlOf("chat:a#m")})`),
+  withLinkedTagHeader("chat:a#u", "x", undefined, undefined, "chat:a#m").startsWith(`${BRAND} uu： [${BRAND} mm](${urlOf("chat:a#m")})`),
   true,
-  "头里自己和对象各取各的档位",
+  "头里自己和对象都是 🫡",
 );
 assert.equal(parseTagHeader(withLinkedTagHeader("chat:a#u", "x", undefined, undefined, "chat:a#m")).body, "x", "带对象的头也剥得干净");
-assert.equal(createdAck(undefined), `${STANDARD} created`, "名字拿不到只剩回落 emoji");
+assert.equal(createdAck(undefined), `${BRAND} created`, "名字拿不到只剩 🫡 created");
 assert.equal(tagHead(undefined), "", "没有 target 不写头");
+// 旧头 (档位 emoji / 🧙 / `.name:`) 绑了 linker 之后照样认 —— 存量 transcript / 账本 / 引用气泡
+for (const e of [...NEW5, LEGACY, LEGACY_FULL]) {
+  assert.deepEqual(parseTagHeader(`${e} hh： 旧头`), { fromBot: true, tag: "hh", body: "旧头" }, `旧头 ${JSON.stringify(e)}`);
+  assert.equal(parseTagHeader(`[${e} hh](${urlOf("chat:a#h")})： 旧链接头`).body, "旧链接头");
+}
+assert.equal(parseTagHeader(".hh: 旧点头").fromBot, true, "旧 `.name:` 头仍认");
+// 读侧没有「无前缀头」: 人话 `张三：xxx` / `hh：xxx` 不被当 bot 气泡头剥掉
+for (const prose of ["张三：你好", "hh：干活", "结论：hh 已完成"]) {
+  assert.deepEqual(parseTagHeader(prose), { fromBot: false, tag: "", body: prose }, `人话不是头: ${prose}`);
+}
 assert.equal(
   linkTags("chat:a#u", `${HARD} hh 看下`).includes(`[${HARD} hh](${urlOf("chat:a#h")})`),
   true,
   "正文里任一档位 emoji + 名字的提及也挂链接",
 );
+assert.equal(linkTags("chat:a#u", `${BRAND} hh 看下`).includes(`[${BRAND} hh](${urlOf("chat:a#h")})`), true, "🫡 + 名字的提及也挂链接");
+// 🫡 只许写在 brand-ids.ts: 源码 (daemon / shared / mcp / web / cli / hooks / scripts) 里没有别的字面量 (含 \u{1FAE1} 写法)
+{
+  const root = join(import.meta.dirname, "..");
+  const hits: string[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) { if (name !== "node_modules") walk(full); continue; }
+      if (!/\.(ts|js|mjs|sh|json)$/.test(name) || full.endsWith(join("shared", "brand-ids.ts"))) continue;
+      const text = readFileSync(full, "utf8");
+      if (text.includes(BRAND) || /\\u\{1FAE1\}/i.test(text)) hits.push(full.slice(root.length + 1));
+    }
+  };
+  for (const d of ["daemon", "shared", "mcp", "web", "cli", "hooks", "scripts"]) walk(join(root, d));
+  assert.deepEqual(hits, [], "🫡 字面量只在 shared/brand-ids.ts");
+}
 
 // ── ⑤ 浏览器端同源 ────────────────────────────────────────────────
 const script = chatScript().body;

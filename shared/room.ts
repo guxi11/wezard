@@ -19,7 +19,7 @@ import { stripSigil } from "./session-label.js";
 // ── 身份 ───────────────────────────────────────────────────────────────
 
 export type WhoKind = "human" | "wizard" | "daemon";
-/** wizard.id = 实例 uid (不含名字, 改名不变); human.id = userid; daemon.id = "corps" (旧行 "agentteam" / "wezard") | "task:<id>"。 */
+/** wizard.id = 成员 uid (不含名字, 改名不变); human.id = userid; daemon.id = "corps" (旧行 "agentteam" / "wezard") | "task:<id>"。 */
 export interface Who { kind: WhoKind; id: string }
 export const whoKey = (w: Who): string => w.kind + ":" + w.id;
 export const sameWho = (a: Who | undefined, b: Who | undefined): boolean => !!a && !!b && a.kind === b.kind && a.id === b.id;
@@ -31,7 +31,7 @@ export const isUid = (s: string | undefined): s is string => !!s && UID_RE.test(
 
 const sha1 = (s: string): string => createHash("sha1").update(s).digest("hex");
 
-/** 实例的稳定身份 id。已落盘的 uid 永远优先 (只读); 没有的按 target + bornAt 现算 ——
+/** 成员的稳定身份 id。已落盘的 uid 永远优先 (只读); 没有的按 target + bornAt 现算 ——
  *  迁移脚本与 daemon boot 回填走同一个函数, 算出同一个值。bornAt 缺失 (或非有限数) 时
  *  用确定的回退 \`target|-\`, 绝不把 undefined 拼进去。 */
 export const uidOf = (rec: { uid?: string; target: string; bornAt?: number }): string => {
@@ -43,7 +43,7 @@ export const uidOf = (rec: { uid?: string; target: string; bornAt?: number }): s
   return uid;
 };
 
-/** 新建实例时铸一个 uid (调用方给随机源, 保持本文件纯)。 */
+/** 新建成员时铸一个 uid (调用方给随机源, 保持本文件纯)。 */
 export const mintUid = (randomHex: string): string => {
   const uid = "w" + randomHex.toLowerCase().replace(/[^0-9a-f]/g, "").slice(0, 12);
   if (!isUid(uid)) throw new Error("mintUid: need ≥12 hex chars");
@@ -698,7 +698,7 @@ export const wasActivated = (s: RoomState, msgId: string): boolean =>
 
 /** room_activate 的 `to` 保留地址 `host` = 本 room 的 host 槽位 (读时求值, 由调用方解析成 roomHost)。
  *  新帖 room 的 host 刚领号诞生、从没发过言, 账本 / 名册里都看不到它的名字 —— perceptron 写 `host`,
- *  不猜实例名, 也不借用别的 room 的 host (2026-12-04 人报: 猜成了别的帖的 tpmt-N, 全被拒 → 空判决)。 */
+ *  不猜成员名, 也不借用别的 room 的 host (2026-12-04 人报: 猜成了别的帖的 tpmt-N, 全被拒 → 空判决)。 */
 export const HOST_REF = "host";
 export const isHostRef = (ref: string): boolean => stripSigil(ref).toLowerCase() === HOST_REF;
 

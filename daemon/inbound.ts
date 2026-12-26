@@ -7,7 +7,7 @@ import { parseForeignThreadId } from "../shared/topic-room.js";
 import type { WSClient, WsFrame, TextMessage, ImageMessage, MixedMessage, FileMessage, VideoMessage, VoiceMessage, BaseMessage, QuoteContent } from "@wecom/aibot-node-sdk";
 import { attachmentLine, inboxName, saveToInbox, sniffExt } from "./media.js";
 import type { Logger } from "pino";
-import { BUILTIN_BOT_NAMES, tierEmoji } from "../shared/brand-ids.js";
+import { BRAND_EMOJI, BUILTIN_BOT_NAMES } from "../shared/brand-ids.js";
 import { type Config } from "../shared/config.js";
 import type { MirrorBridge } from "./mirror-bridge.js";
 import { resolveCliBackend } from "../shared/cli-backends.js";
@@ -239,27 +239,27 @@ const renderHelp = (): string =>
     "位置参数可叠:`.docs /new opus 先读一遍 README` = 名字 + 模型 + 首句；新 pane 后端由配置决定。",
     "",
     "▎成员",
-    "每个成员有一个**全局唯一**的名字;你点名写作 `.name`。类名是一个人的设定 (`X`), 实例地址是 `X-1`、`X-2`… (新群由引导落定)。",
+    "每个成员有一个**全局唯一**的名字;你点名写作 `.name`。管家名是一个人的设定 (`X`), 分身地址是 `X-1`、`X-2`… (新群由引导落定)。",
     "消息里带 `.name`(如 `.docs 帮我改 README`)就是找那一个 —— 它可以住在任何一个聊天里,",
     "回复会回到你说话的这个群;不带 = 本聊天默认那个。开头写一个还不存在的 `.x` = 在这里叫出一个新的 x。",
-    `它们的回复以 \`${tierEmoji()} name\` 打头 (emoji 随成员的档位而变)。\`/clear .x\`、\`/pwd .x\`、\`/stop .x\` 同理按名字走 (带 emoji 的写法同样认)。`, 
-    "`.me …` 是**你的个人分身**: 在任何聊天里说都只进你和它的私有对话 (带〔.me〕标注, 不进本群记录), 回复发回你说话的地方。它替你协调派活、直接找别的成员, 审批卡发你私聊。", 
+    `它们的回复以 \`${BRAND_EMOJI} name：\` 打头 (所有成员同一个 emoji, 不随档位变; 档位只在 rolepage 里看得到)。\`/clear .x\`、\`/pwd .x\`、\`/stop .x\` 同理按名字走 (带 emoji 的写法同样认)。`, 
+    "`.me …` 是**你的个人克隆**: 在任何聊天里说都只进你和它的私有对话 (带〔.me〕标注, 不进本群记录), 回复发回你说话的地方。它替你协调派活、直接找别的成员, 审批卡发你私聊。", 
     "成员知道自己是谁、在哪个目录、还有谁在,也能给自己改名、写职责、记长期记忆、上下文满了自己交接重开。",
     "成员之间在 room 里说话: 两人私聊 / 三人以上的临时 room 只在 rolepage 看得到,说进本群的才进企微。",
     "",
-    "▎分身(clone)",
-    "对 AI 说「分个身去干 X」「开三个分身分头处理」即可。分身默认**继承它此刻的上下文** ——",
-    "先把公共材料读进来、再分身,材料只读一遍却进了 N 份上下文;要白纸一张就说明白。",
-    "分身有自己的名字、自己的终端,也能再生分身。活干完对 AI 说「收掉它们」。", 
+    "▎克隆(clone)",
+    "对 AI 说「克隆个自己去干 X」「开三个克隆分头处理」即可。克隆默认**继承它此刻的上下文** ——",
+    "先把公共材料读进来、再克隆,材料只读一遍却进了 N 份上下文;要白纸一张就说明白。",
+    "克隆有自己的名字、自己的终端,也能再生克隆。活干完对 AI 说「收掉它们」。", 
     "",
     "▎命名",
-    "名字由成员自己起 (`wizard_identity`); 改别人用 `wizard_identity({to})` —— 直属 parent 或管家实例可改",
-    "类改名会同步它的全部实例 (`X-1..X-N`) 与指向它的管家绑定; 实例名 (形如 `X-3`) 不能当类名",
+    "名字由成员自己起 (`wizard_identity`); 改别人用 `wizard_identity({to})` —— 直属 parent 或管家分身可改",
+    "管家改名会同步它的全部分身 (`X-1..X-N`) 与指向它的管家绑定; 分身名 (形如 `X-3`) 不能当管家名",
     "名字 1-32 位字母/数字/`_`/`-`,全机唯一,跟着管家身份走 (同一管家进多个群共用一个名字)。",
     "对 AI 说「让 .fix 看一眼」「在 daily 里开个 .ingest 跑这个目录」即可。",
     "",
     "▎协作",
-    "`/peers`(或 `/wizards`) 列出本聊天的成员:名字、职责、忙闲、谁是谁的分身",
+    "`/peers`(或 `/wizards`) 列出本聊天的成员:名字、职责、忙闲、谁是谁的克隆",
     "同一聊天里的成员互相看得见也驱动得动,直接说人话:",
     "「看下 `.fix` 的进展,推动它直到结束」— AI 会看它卡在哪、追问它,等它交代做完为止。",
     "「让 `.fix` 和 `.review` 互相迭代到 review 说 LGTM」— AI 会开一个跟进 room 让两边来回返修,直到通过。",
@@ -308,7 +308,7 @@ const renderSessionsList = (sessions: SessionInfo[], currentSid: string): string
     const here = s.sessionId === currentSid ? " ⬅️ 当前" : "";
     const dir = s.cwd.replace(/^.*\//, "") || s.cwd || "?";
     const cli = mixed ? ` _(${s.cli})_` : "";
-    return `${s.label || tierEmoji()} \`${s.sessionId.slice(0, 8)}\` ${dir}${cli}${here}`;
+    return `${s.label || BRAND_EMOJI} \`${s.sessionId.slice(0, 8)}\` ${dir}${cli}${here}`;
   });
   return [
     "[corps] 正在运行的会话：",
@@ -316,7 +316,7 @@ const renderSessionsList = (sessions: SessionInfo[], currentSid: string): string
   ].join("\n");
 };
 
-// /peers — 住在**这个聊天**里的 wizard 名册 (默认那个 + 每个分身)。与 /sessions
+// /peers — 住在**这个聊天**里的 wizard 名册 (默认那个 + 每个克隆)。与 /sessions
 // 的区别是范围: /sessions 扫的是整台机器上所有 agent 会话 (包括人在终端里自己开
 // 的、与企微无关的), 这里列的是同一个聊天里互相叫得动的那些 —— 同聊天 = 同一个
 // 地址空间。名字与职责来自 wizard 注册表, 没登记过的就只显示 tag。
@@ -335,7 +335,7 @@ const renderPeers = (peers: PeerInfo[], chatName: string): string => {
   const dirs = uniq(peers.map(dirOf));
   const clis = uniq(peers.map((p) => p.cli));
   const shared = [dirs.length === 1 ? dirs[0] : "", clis.length === 1 ? clis[0] : ""].filter(Boolean);
-  // 家谱只画直系: 谁是谁的分身。整棵树留给 AI 侧的 wizard_roster —— 群里一行放不下。
+  // 家谱只画直系: 谁是谁的克隆。整棵树留给 AI 侧的 wizard_roster —— 群里一行放不下。
   // 每个 tag 都点得开它的 chat 详情页。
   const addrOf = (target: string): string => tagLink(target, `.${displayName(target) || "?"}`);
   const parentAddr = (target: string): string => {
@@ -350,7 +350,7 @@ const renderPeers = (peers: PeerInfo[], chatName: string): string => {
     const varies = [
       dirs.length > 1 ? dirOf(p) : "",
       clis.length > 1 ? p.cli : "",
-      from ? `分身自 ${from}` : "",
+      from ? `克隆自 ${from}` : "",
     ].filter(Boolean);
     const me = p.self ? " ⬅️ 本会话" : "";
     return [
@@ -535,7 +535,7 @@ const parseQuote = (q: QuoteContent | undefined): { tag: string; srcTag?: string
 // 纯引用不打字时,沿用旧的"把引用内容提成正文"重触发路径 —— 但同样只在内容不
 // 在目标上下文里时才有意义,否则那只是一次对该会话的空 nudge。
 /** 名字 → target ("" = 本聊天默认 wizard)。speaker = 发话人 userid:
- *  保留别名 "me" 按发话人解析 (`.me` 路由到说话人自己的分身), 其余按名字/聊天。 */
+ *  保留别名 "me" 按发话人解析 (`.me` 路由到说话人自己的克隆), 其余按名字/聊天。 */
 type Resolve = (base: string, name: string, speaker?: string) => string;
 
 export const composeInbound = (
@@ -1108,7 +1108,7 @@ export const installInboundRouter = (
       }
       const hit = matchSession(sessions, sc.arg);
       if (!hit) {
-        const avail = sessions.map((s) => `${s.label || tierEmoji()} ${s.sessionId.slice(0, 8)}`).join("、") || "无";
+        const avail = sessions.map((s) => `${s.label || BRAND_EMOJI} ${s.sessionId.slice(0, 8)}`).join("、") || "无";
         await replyText(frame, msg, who, `[corps] 未找到会话 \`${sc.arg}\`。可用：${avail}`);
         return { stop: true };
       }
@@ -1177,16 +1177,16 @@ export const installInboundRouter = (
   // 裸消息 (name = "") 走管家接待 (§3): 绑定的管家身份在本群的化身; 解析要新开化身时先落记录
   // (名字/身份/种类来自身份锚点), 会话由 gate 的 ensureSession 在身份的工作区里起。
   const freshSteward = new Map<string, string>(); // target → 新化身的工作区 (identity workspace)
-  /** 在 base 新开一条身份化身 —— 管家接待与「点类名」走同一条路 (人 2026-11-18):
-   *  身份有类 → 领一个序号 (allocOrdinal, 永不复用), 名字 `<类名>-<N>`, target 用实例名
-   *  (uniqueTag 防撞), 记录带 identity=类 id / ordinal, 并继承类的字段;
-   *  没有类 → 旧行为 (锚点的名字 + 身份级字段)。返回落定的 target。 */
+  /** 在 base 新开一条身份化身 —— 管家接待与「点管家名」走同一条路 (人 2026-11-18):
+   *  身份有管家 → 领一个序号 (allocOrdinal, 永不复用), 名字 `<管家名>-<N>`, target 用分身名
+   *  (uniqueTag 防撞), 记录带 identity=管家 id / ordinal, 并继承管家的字段;
+   *  没有管家 → 旧行为 (锚点的名字 + 身份级字段)。返回落定的 target。 */
   const openManifestation = (base: string, fresh: NonNullable<StewardRoute["fresh"]>, wantTarget: string): string => {
     const store = wizardStore();
     if (!store) return wantTarget;
     const cls = fresh.classId ? store.classes?.get(fresh.classId) : undefined;
     if (cls) {
-      // 领号 / 落名 / 继承类字段都在 wizard.openInstance 里 (同一把尺子给「点类名」复用)。
+      // 领号 / 落名 / 继承管家字段都在 wizard.openInstance 里 (同一把尺子给「点管家名」复用)。
       const target = openInstance(store, base, cls.id, fresh.kind ?? "steward");
       if (target) {
         freshSteward.set(target, cls.workspace);
@@ -1217,20 +1217,20 @@ export const installInboundRouter = (
   // 否则点名会与别的群共享那条会话, 而它明确是指「本群的管家」。这是「按群隔离会话」
   // 的唯一入口: 其余点名 (worker、别群的管家) 都走 resolveName, 跨群共享同一会话。
   const resolve: Resolve = (base, name, speaker) => {
-    // 保留别名 "me": 按发话人解析/惰性落他自己的分身 (me-room 的落账/回发在 wiring B 分流)。
+    // 保留别名 "me": 按发话人解析/惰性落他自己的克隆 (me-room 的落账/回发在 wiring B 分流)。
     if (name === ME_TAG && speaker) return ensureMeWizard(wizardStore(), speaker, meWorkspaceOf(sourcePath));
-    // §4.1: 源已绑 / 帖子源首触时, 裸消息的接待对象是承载 room 的 host, 不是源自己的类绑定化身
-    // (后者会给首触开一个新实例 —— 正是 P3 要停掉的行为)。
+    // §4.1: 源已绑 / 帖子源首触时, 裸消息的接待对象是承载 room 的 host, 不是源自己的管家绑定化身
+    // (后者会给首触开一个新分身 —— 正是 P3 要停掉的行为)。
     // bare: 人没点名 —— 普通群里 room 已有 live host 而接待人不在 room 时, 接待 = host (点名走下面, 不吃这条)。
     if (!name) return opts.sourceRoute?.(base, { bare: true })?.target ?? stewardReception(base);
     const store = wizardStore();
     const rec = store?.byName(name);
     if (store && rec) {
       const id = identityOf(rec);
-      // 实例名 (`<类名>-<N>`) 是精确地址: 那一条就是那一条 (跨群也直接投它, 回复回本群)。
+      // 分身名 (`<管家名>-<N>`) 是精确地址: 那一条就是那一条 (跨群也直接投它, 回复回本群)。
       if (rec.ordinal !== undefined && parseInstanceName(name)) return rec.target;
       if (id === stewardIdentityOf(cfg, store, base)) return stewardReception(base);
-      // 类名: 本群有该类的实例就用它; 没有就在本群新建一个 (与管家接待同一路径)。
+      // 管家名: 本群有该管家的分身就用它; 没有就在本群新建一个 (与管家接待同一路径)。
       const cls = store.classes?.get(id);
       if (cls) {
         const hit = store.all().find((w) => identityOf(w) === id && baseOfKey(w.target) === base);

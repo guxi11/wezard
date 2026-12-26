@@ -15,7 +15,7 @@ import {
   clearAutoWindow,
   getWindowMeta,
 } from "./session-cache.js";
-import { SYSTEM_AUTHOR, tierEmoji } from "../shared/brand-ids.js";
+import { BRAND_EMOJI, SYSTEM_AUTHOR } from "../shared/brand-ids.js";
 import { evaluateAllow, isCorpsMcpTool, ruleMatchesAny, alwaysAllowRulesFor, splitSegments, NEVER_RULE_ALLOW, type DenyReason } from "../shared/allow-rules.js";
 import { EXEC_SHELLS, shortToolOf } from "./exec-surface.js";
 import { replToolNames } from "../shared/repl-script.js";
@@ -144,14 +144,14 @@ const WRITE_PREVIEW_CHARS = 200;
 
 const SOURCE_MAX = 13;
 
-// Source 行 = wizard 的身份位: 档位 emoji (tierEmoji) + `.name` (名册里的全局名), 让 main_title 整块
+// Source 行 = wizard 的身份位: 品牌 emoji (BRAND_EMOJI, 不随档位变) + `.name` (名册里的全局名), 让 main_title 整块
 // 13×2 字腾给"想干什么"。WeCom 的 icon_url 只吃图片 URL, 所以 emoji 写在 desc 里,
 // 不再挂一张 logo 图。危险卡只把这行文字变红 (desc_color: 2), 不换文案 —— 红色本身
 // 就是信号。名字缺失时回落品牌名, 不留空行。
 const buildSource = (danger?: string, who?: string): NonNullable<Card["from"]> => {
   const name = (who ?? "").trim().replace(/^[#.]/, "");
   return {
-    label: TRUNC(`${tierEmoji(name ? wizardStore()?.byName(name)?.tier : undefined)} ${name ? `.${name}` : "corps"}`, SOURCE_MAX),
+    label: TRUNC(`${BRAND_EMOJI} ${name ? `.${name}` : "corps"}`, SOURCE_MAX),
     tone: danger ? "alert" : "normal",
   };
 };

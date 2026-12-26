@@ -1,6 +1,6 @@
 # room 模型 · 契约定稿 (检查点 1)
 
-> **修订 (2026-11-27, 频道改造; 设计 [docs/evolve/channel-topic-rooms.md](../evolve/channel-topic-rooms.md))**: 频道里**每个帖子一个 room**, id = `topic:<topic_id>/<post_id>`; 频道本身没有 room, 只绑一个 host 身份 (`wrc.channel.steward.<topic_id>` = 类, 每个 topic room 一个实例)。下文 §1 的 id 表与 kind 行、§3a 的镜像口径随之改写; 帖子 room 的出站一律评论根帖。**BREAKING**: `room_fork` 与首触判定已删, 详见 CHANGELOG。以下其余各节不受影响。
+> **修订 (2026-11-27, 频道改造; 设计 [docs/evolve/channel-topic-rooms.md](../evolve/channel-topic-rooms.md))**: 频道里**每个帖子一个 room**, id = `topic:<topic_id>/<post_id>`; 频道本身没有 room, 只绑一个 host 身份 (`wrc.channel.steward.<topic_id>` = 管家, 每个 topic room 一个分身)。下文 §1 的 id 表与 kind 行、§3a 的镜像口径随之改写; 帖子 room 的出站一律评论根帖。**BREAKING**: `room_fork` 与首触判定已删, 详见 CHANGELOG。以下其余各节不受影响。
 
 分支 `room-model` @ worktree `../cc-wecom-room` (基于 origin/v3 cf3e0b3)。未写实现代码。
 已按裁决定: 终句零语义 (F-1, 无兜底投递) · 一次切换无影子/flag · host 动态求值 · 其余取设计稿推荐 (A-1b / B-3 订阅默认关 M=20 / C-1 全量镜像 / D-1 DM 自动落 / W-1 默认可切全量)。
@@ -11,21 +11,21 @@
 |---|---|---|
 | 绑定传输 (企微群 / 企微单聊 / 微信) | **= 现有 base principal 原样** | `chat:wrkSF…` · `user:T0388…` |
 | 频道帖子 (2026-11-27 起, 每帖一个 room) | **`topic:<topic_id>/<post_id>`** (`shared/topic-room.ts`); 由 (频道, 帖子) 算出, 不依赖 opk, 第一条事件就能定 id | `topic:wrabc…/pst_9f…` |
-| 成员两人 (无绑定) | `dm:` + 两个实例的**稳定身份 uid** 字典序 `|` 拼接 —— 同一对唯一、复用 | `dm:w3f9a0c12e4b7|w8d21be07aa95` |
+| 成员两人 (无绑定) | `dm:` + 两个成员的**稳定身份 uid** 字典序 `|` 拼接 —— 同一对唯一、复用 | `dm:w3f9a0c12e4b7|w8d21be07aa95` |
 | 3 人以上临时 (无绑定) | `adhoc:` + 8 位随机 hex, room_open 显式开, 或 chat_ask 点名多个群外成员时按成员集合复用 / 新开 | `adhoc:9f3c01ab` |
 
 - 绑定 room 沿用 base principal: 与 chatPolicy / chat-name / members.json / chat-records 同一键空间, 迁移零换键; 聊天名照样能当 room 参数。
-- **room id 与显示名彻底解耦 (硬约束)**: 现有 target / identity 键都带名字 tag (`chat:wr…#LeoAdams`), 不能进 room id。新增实例字段 `uid` (wizards.json, 不含名字, 一旦写入永不改):
-  - 新建实例: 生成时随机 `w` + 12 hex。
-  - 存量实例: `uidOf(rec) = rec.uid ?? "w" + sha1(rec.target + "|" + rec.bornAt).slice(0, 12)`, 纯函数, 迁移脚本与 daemon 算出同一个值; daemon boot 时回填落盘, 之后只读字段。
+- **room id 与显示名彻底解耦 (硬约束)**: 现有 target / identity 键都带名字 tag (`chat:wr…#LeoAdams`), 不能进 room id。新增成员字段 `uid` (wizards.json, 不含名字, 一旦写入永不改):
+  - 新建成员: 生成时随机 `w` + 12 hex。
+  - 存量成员: `uidOf(rec) = rec.uid ?? "w" + sha1(rec.target + "|" + rec.bornAt).slice(0, 12)`, 纯函数, 迁移脚本与 daemon 算出同一个值; daemon boot 时回填落盘, 之后只读字段。
   - 改名 / 交接 / /new / 换 slot 都不动 uid。
 - 账本里一切成员引用 (Who.id、dm room id、closes 里的 holder、wake) 都用 uid; target / 名字只在投递 pane 和渲染那一刻由 registry 现查。
 - kind 由 id 前缀 + 传输推出: `wecom-group | wecom-dm | topic-post | wx | dm | adhoc` (+ `channel`, 只读存档)。
 - **频道 / 帖子 (2026-11-27 改)**:
-  - 频道**没有 room**; 它只剩一条事实 —— 频道 → host 身份 (`wrc.channel.steward.<topic_id>` = 类名), 每个 topic room 坐该类在**本 room** 的实例 (不预起 pane, 首次唤醒冷启动)。
+  - 频道**没有 room**; 它只剩一条事实 —— 频道 → host 身份 (`wrc.channel.steward.<topic_id>` = 管家名), 每个 topic room 坐该管家在**本 room** 的分身 (不预起 pane, 首次唤醒冷启动)。
   - 入站解析顺序 (`topicRoomOf`): 群源 / 帖子源 bind (存量) > 已存在的 topic room > 旧 `chat:<opk>` 帖子 room (kind `topic-post`, 或已配对) > 配对反查 > 新口径 `topic:<T>/<P>`。
   - **存量零改写**: 旧 `chat:<opk>` 帖子 room 照用 (换 id 会让消息 id 的 roomHash8 全变); 旧频道 room `chat:<topic_id>` 成**只读存档** (入站不再落它, 里面未关的 duty 仍可 `chat_reply` 关); 旧帖子源 bind 照认, 新的帖子源 bind 拒 400。
-  - **开新帖**: `chat_say({room:"chat:<topic_id>"})` 把频道 id 当虚地址, 先预检 (拒 perceptron / 引导化身; 调用方须是频道 host 实例或存档频道 room 成员), `send_post` 拿到 `post_id` 才开 `topic:<T>/<post_id>` (founder = 频道 host 实例); 没拿到 `post_id` 只回 warning; 机器人自发帖的 `topic_event` 回推跳过。
+  - **开新帖**: `chat_say({room:"chat:<topic_id>"})` 把频道 id 当虚地址, 先预检 (拒 perceptron / 引导化身; 调用方须是频道 host 分身或存档频道 room 成员), `send_post` 拿到 `post_id` 才开 `topic:<T>/<post_id>` (founder = 频道 host 实例); 没拿到 `post_id` 只回 warning; 机器人自发帖的 `topic_event` 回推跳过。
   - perceptron 每频道共享一个 `chat:<topic_id>#monitor`, 入座该频道所有 topic room。
 - 落盘: `~/.corps/state/rooms/<encodeURIComponent(id)>.jsonl` (目录 = roomsDirOf(daemon.stateDir), 配置可改; 迁移 / observe / daemon 同一处推导), 一 room 一文件; `rooms/registry.json` 只是缓存, 可由各文件重建。
 - **消息 id** = `<roomHash8>.<seq>` (如 `a1b2c3d4.41`): 全机唯一, 自带 room (re 一个 id 就知道 room, chat_reply 不必给 room)。
@@ -50,13 +50,13 @@
 
 ```ts
 type Who = { kind: "human"; id: string /*userid*/ }
-         | { kind: "wizard"; id: string /*实例 uid, 不含名字*/ }
+         | { kind: "wizard"; id: string /*成员 uid, 不含名字*/ }
          | { kind: "daemon"; id: string /*"corps" | "task:<id>"*/ };
 
 // 成员
 { op: "join";  who: Who; ord: number;   // 加入序: room 内单调, 退出再进拿新号 (排到队尾)
   via: "founder"|"invite"|"approve"|"mention"|"spawn"|"transfer"|"inbound"|"migrate"; by: Who }
-  // 可选 reseat:true = 已在座成员也改成这个 ord (daemon 换座位让某实例当 host 用, 只动序号、不碰 seen / duty); 缺省 = 重复 join 保留原序号
+  // 可选 reseat:true = 已在座成员也改成这个 ord (daemon 换座位让某成员当 host 用, 只动序号、不碰 seen / duty); 缺省 = 重复 join 保留原序号
 { op: "leave"; who: Who; by: Who; why?: string }
 { op: "seen";  who: Who; seq: number }  // 游标, 只进不退; 恢复/交接/reload 只靠它
 
@@ -135,7 +135,7 @@ send_file({ room?, path, kind?, caption?, title?, description?, re?: string })  
 - `room_join({ room, reason })`: 写 join-req, 唤醒 host。
 - `room_approve({ re, accept })`: 仅 host / 人。
 - `room_leave({ room, who? })`: 缺省自己; host / 人可移出别人。交接 = 先把接手方拉进来 (`room_invite`), 再自己 `room_leave` (`room_transfer` 已删; 老账本里的 move 行仍由 fold 折叠)。
-- `room_duty_cancel({ re, reason? })`: 受支持的收账入口 —— 处理人已被显式结束 (`endedAt`) 或 duty 逾期超过 `rooms.overdue.groupMin` 时, 提问者 / host / 人可收; daemon 写一条 `sys:"duty-cancel"` 的 canceled reply (唤醒提问者)。**不要直写 `state/rooms/*.jsonl`** (被 CLI 对工作区外写入的分类器拦, 且本就不属于模型)。**`stop_wizard` 的 end 已自动收账**: 实例退出各 room, 名下 duty 由 daemon 落 canceled (人问的转下一位 host)。
+- `room_duty_cancel({ re, reason? })`: 受支持的收账入口 —— 处理人已被显式结束 (`endedAt`) 或 duty 逾期超过 `rooms.overdue.groupMin` 时, 提问者 / host / 人可收; daemon 写一条 `sys:"duty-cancel"` 的 canceled reply (唤醒提问者)。**不要直写 `state/rooms/*.jsonl`** (被 CLI 对工作区外写入的分类器拦, 且本就不属于模型)。**`stop_wizard` 的 end 已自动收账**: 成员退出各 room, 名下 duty 由 daemon 落 canceled (人问的转下一位 host)。
 - `room_members({ room? })` (取代 chat_members)。
 - `room_read({ room?, from?, since?, until?, limit?, all? })` (取代 read_chat; 默认 W-1)。
 - `room_watch({ room, on })`: B-3 订阅, 默认关。
@@ -194,7 +194,7 @@ export const hostOf = (members: readonly { who: Who; ord: number }[]): string | 
     - X 是 host 时离开 → 未决 join-req 的 holder 变成下一位;
     - re 数组里混着别人的 duty → 只关 X 名下的;
     - 重复 fold 结果幂等。
-- 实例被结束: 从所有 room 退出, 规则同上。
+- 成员被结束: 从所有 room 退出, 规则同上。
 
 ## 4a. 轮终与看门狗 (2026-11-19 裁决)
 
@@ -204,7 +204,7 @@ export const hostOf = (members: readonly { who: Who; ord: number }[]): string | 
   - **首轮只建基线**: daemon boot 后第一次扫描只记 lastEvent 与 pane 快照, 不取消、不补判闲。重启窗口不得被当成「很久没事件」。
   - **要动账本先两次扫描确认**: 第一次判 pane 不存在只记「疑似」, 下一次扫描 (间隔 ≥ intervalSec) 仍不存在才走下面的重建; 其间 pane 回来 / 有新事件 / pane id 变化即清疑似。tmux 调用失败或返回空表 → 本轮整体跳过, 但**计连续失败数**: 到 3 轮打一条停摆 warn (只打一次), 恢复时打一条 recovered; failStreak 与 lastScanAt 进汇总行与 /status.watchdog —— 跳过不能变成静默失效。
   - **解析输入以真机为准**: pane 列表解析的单测 fixture 是真机抓下的原始输出 (tests/fixtures/), 外加含分隔符用例; 不用手写数组 (2026-11-19 `split("\\\\n")` 误杀 bug 的根因就是自造输入)。
-  - **pane 不存在 → 重建 pane 叫醒** (2026-11-24 人定, 推翻 11-19 的「按实例结束」): 在它欠账的每个 room 落一条 `kind:"trigger" sys:"pane-revive"` 行 (to = 它, re = 那些 duty), 唤醒泵投递时 `injectText` 探活 gone 会用 `--resume` 重生一块 pane 再把这批贴进去。**不写 canceled、不移出 room、不判实例结束** —— 绑定与转录都还在时, 重建才是唯一正确的动作 (旧理由「重生会带错档位」不成立: respawn 走 `respawnSpec`, 模型 / effort 都是绑定上记着的)。重生封顶 `REVIVE_MAX` (3) 次, 试满只留一条 warn, duty 交给逾期扫描升级; 只有观察到 pane 活着才清零, 计数不随事件重置 (否则又成 reap → 重生 → 注入没落地 的死循环)。**真正没有会话绑定** (`stop_wizard end` / `/kill`) 不算这条路: 泵的 `unattachedVerdict` 判 gone → `reportGone` 写一条 system 行请人重生 / 改派, 那条也不关账。投递失败 (`failed` / `gone` / `modal` = 目标停在 CLI 原生确认框, 注入被拒) 按 `(uid, room, msg)` 指数退避 (30s × 2ⁿ, 封顶 30 分钟) 最多重试 5 次后停 (新行到来仍立即可试); 首次 modal / gone 落一条 `sys:"undelivered"` 系统行 (stats 记为「投不到」), 通用 failed 到上限同样落一行; `delivery.jsonl` 同一行的同状态只写一次。陈旧 GC 的判据同 §overdue 的 leaf/human/plan 保护, 显式触发 `corps rooms gc [--run]` / `POST /rooms/stale-gc`; 另有 `rooms.staleGc.autoRunMin` (缺省 60, 0 = 关) 定时兜底。处理人回在追问行上 = 回在它沿 `re` 链所跟的那条 duty 上 (通向多条则不认)。
+  - **pane 不存在 → 重建 pane 叫醒** (2026-11-24 人定, 推翻 11-19 的「按成员结束」): 在它欠账的每个 room 落一条 `kind:"trigger" sys:"pane-revive"` 行 (to = 它, re = 那些 duty), 唤醒泵投递时 `injectText` 探活 gone 会用 `--resume` 重生一块 pane 再把这批贴进去。**不写 canceled、不移出 room、不判实例结束** —— 绑定与转录都还在时, 重建才是唯一正确的动作 (旧理由「重生会带错档位」不成立: respawn 走 `respawnSpec`, 模型 / effort 都是绑定上记着的)。重生封顶 `REVIVE_MAX` (3) 次, 试满只留一条 warn, duty 交给逾期扫描升级; 只有观察到 pane 活着才清零, 计数不随事件重置 (否则又成 reap → 重生 → 注入没落地 的死循环)。**真正没有会话绑定** (`stop_wizard end` / `/kill`) 不算这条路: 泵的 `unattachedVerdict` 判 gone → `reportGone` 写一条 system 行请人重生 / 改派, 那条也不关账。投递失败 (`failed` / `gone` / `modal` = 目标停在 CLI 原生确认框, 注入被拒) 按 `(uid, room, msg)` 指数退避 (30s × 2ⁿ, 封顶 30 分钟) 最多重试 5 次后停 (新行到来仍立即可试); 首次 modal / gone 落一条 `sys:"undelivered"` 系统行 (stats 记为「投不到」), 通用 failed 到上限同样落一行; `delivery.jsonl` 同一行的同状态只写一次。陈旧 GC 的判据同 §overdue 的 leaf/human/plan 保护, 显式触发 `corps rooms gc [--run]` / `POST /rooms/stale-gc`; 另有 `rooms.staleGc.autoRunMin` (缺省 60, 0 = 关) 定时兜底。处理人回在追问行上 = 回在它沿 `re` 链所跟的那条 duty 上 (通向多条则不认)。
   - **pane 忙 → 只 warn 不纠偏** (带 busyForMs + openDuties)。理由: 卡死与长活在外部不可分, 猜错就是打断正在干的活; 卡死由人 stop_wizard。
 - pane cap 清扫误杀导致的 pane 消失属于 spawn 侧问题, 单独开活, 不进看门狗。
 
@@ -212,7 +212,7 @@ export const hostOf = (members: readonly { who: Who; ord: number }[]): string | 
 
 - 引导化身 = `<base>#guide` (被占就 `#guide-N`), 职责标记 `新群引导`; 它只表达, 判定 / 校验 / 落盘全在 daemon (`daemon/onboarding.ts` + `guideGate`)。
 - **工具面只有三件**: `chat_reply` / `chat_say` (本群 room) / `onboard_bind`; 其余一律拒 (`guideRefusal`), 审批层 (pre-tool-use) 与 daemon 路由层各把一道。CodeBuddy 把一切调用包进 `REPL` 的 `code` (`mcp.corps.x` / `mcp_corps.x` / `tools.mcp__corps__x`, 旧代 agentteam / wezard 同认), 所以 `REPL` 由 `guideExecRefusal` **下钻脚本**: 每一次调用都必须是这三件 (另加纯计算 `JSON.*` / `String` / `Promise.all` … 与 REPL 自己的 `searchTools` / `describeTools`), 认不出的调用 / `new` / `import` / 脚本解析失败一律拒 —— 放行方向 fail-closed。人手开的同名 `.guide` 没有职责标记, 不受限。
-- `onboard_bind({workspace?, create?, name?, roomName?})`: `workspace` = 管家目录 (`create` 只建最后一级, 父目录须已在, 必须在 `$HOME` 下); 目录上已有管家 (`<role, workspace>` 唯一) 就绑它。`name` 与 `workspace` **同给** = 给新建的管家起名 (类名; 实例 `<name>-1`, 全机唯一, 冲突 409 / 非法 400); 只给 `name` = 绑已有管家。`roomName` = 顺手给本群起显示名 (≤60 字), 交接时由引导 (此时还是 host) 先落一条 `name` op。
+- `onboard_bind({workspace?, create?, name?, roomName?})`: `workspace` = 管家目录 (`create` 只建最后一级, 父目录须已在, 必须在 `$HOME` 下); 目录上已有管家 (`<role, workspace>` 唯一) 就绑它。`name` 与 `workspace` **同给** = 给新建的管家起名 (管家名; 分身 `<name>-1`, 全机唯一, 冲突 409 / 非法 400); 只给 `name` = 绑已有管家。`roomName` = 顺手给本群起显示名 (≤60 字), 交接时由引导 (此时还是 host) 先落一条 `name` op。
 - 成功 = 绑定落盘 + room 交接 (`guideHandoffOps`): 管家 join → 引导名下 duty 全部 move 给它 (人的原话因此跟到管家手上) → 引导 leave → 完成系统行; 引导已经被它自己先关掉的人话另开一条 task 转交原话。之后引导被收尸 (`reapGuideAfterTurn`)。
 
 ## 5. 终句与提醒 (F-1)
@@ -225,7 +225,7 @@ export const hostOf = (members: readonly { who: Who; ord: number }[]): string | 
 ## 6. 迁移脚本 `cli/migrate-rooms.ts` (可重复跑)
 
 - **只读源**: routes.jsonl、state/members.json、state/chats/*.jsonl、wizards.json、state/message-events.json。原文件一个字不改。
-- **uid**: 每个实例的 uid 由 §1 的 `uidOf` 现算 (脚本不写 wizards.json; daemon boot 回填同一个值)。
+- **uid**: 每个成员的 uid 由 §1 的 `uidOf` 现算 (脚本不写 wizards.json; daemon boot 回填同一个值)。
 - **建 room**:
   - 每个绑定 base 一个文件。
   - join 顺序: 绑定的管家 (founder, ord=1) → members.json 行按 since → 近 7 天在该群有轮次的成员。

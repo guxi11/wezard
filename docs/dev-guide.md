@@ -110,7 +110,7 @@ reminder = 挂在一句话尾巴上的 `<system-reminder corps="<kind>" …>…<
 3. 写入方: `renderReminder({ corps: "<kind>", … }, lines)` (永远以 `\n` 起头 — 读侧的正则锚行首), 再交给注入口:
    - 定时任务 / 记忆整理: 经 `opts.envelope` 或 `renderTail(envelope, …旁注)` ([daemon/mirror-bridge.ts](../daemon/mirror-bridge.ts) `injectText`); **人话不再写信封, 也不把旁注拼进账本行** —— 人话触发的唤醒由 [daemon/wake-tail.ts](../daemon/wake-tail.ts) `humanWakeTail` 按触发行现算 `lead` 段 (steward hint / 点名提示), 经 `injectText({tail})` 在 pane 放行后挂上, 账本行只存原话;
    - 名册类增量: 放进 [daemon/notices.ts](../daemon/notices.ts) 的信箱, 下一次注入随带。
-   - 要**确认送达才推进**的 (如 `bulletin` 类公告, [daemon/class-bulletin.ts](../daemon/class-bulletin.ts)): 作为 `createNoticeBox({bulletin})` 的一段在尾巴上现算并暂存, `injectText` 确认成功后 `noticeCommitFor(target, full)` 按真正贴进去的文本推进游标 —— 信箱「读一次即清」的语义不适用于它。
+   - 要**确认送达才推进**的 (如 `bulletin` 管家公告, [daemon/class-bulletin.ts](../daemon/class-bulletin.ts)): 作为 `createNoticeBox({bulletin})` 的一段在尾巴上现算并暂存, `injectText` 确认成功后 `noticeCommitFor(target, full)` 按真正贴进去的文本推进游标 —— 信箱「读一次即清」的语义不适用于它。
    - `renderTail` 只收**渲染好的块**, 块外的字会被丢, 别喂正文。
 4. 读回 (只有被代码读的才需要): `parseEnvelope` 只认 `corps=envelope` 且 `kind ∈ ENVELOPE_KINDS` (`peer|human|task`; 现在只有 `task` 有写入方, `peer` / `human` 是读老转录用的)。新的**信封种类**要同时改 `ENVELOPE_KINDS`、`Envelope.kind`、`envelopeOfAttrs`, 以及读它的 [daemon/peers.ts](../daemon/peers.ts) (`talkTurns` / 标记归属) 与 `mirror-bridge.ts` 的 `openingOf` 一带 (无信封的 room 唤醒由 `openingOf` 经 [shared/inject-view.ts](../shared/inject-view.ts) `humanOpening` 读回 room / 发话人)。非信封的旁注块 (hint / roster 一类) **不需要** parse。
 5. 读侧 strip / collapse — **通常什么都不用加**:
@@ -180,6 +180,6 @@ reminder = 挂在一句话尾巴上的 `<system-reminder corps="<kind>" …>…<
 - **改 daemon 后**: `npm run build && ./cli/corps.sh reload && systemctl --user restart corps-svr.service` (macOS 用 `launchctl kickstart -k "gui/$(id -u)/com.corps.svr"`)。`reload` 只重启 daemon, 不动 svr; 只改了 rolepage / svr 数据面时 svr 也要重启才生效。先 `npm run typecheck`, 它不含 tests。
 - **测试**是单个脚本, 没有 `npm test`: `npx tsx tests/<f>.test.ts` (`.mjs` 用 `node`)。改哪块跑哪块, 并看 [docs/room/test-baseline.md](room/test-baseline.md) 里的基线。
 - **改 charter**: 改 `renderCharter` 的代码本身**不会**通知在跑的成员 — 它们只在 `/new`、`/clear`、压缩、死 pane 重生、spare 池认领时重新读到。但经 `config_set` 改配置、而 charter 里读了该配置时, daemon 会渲染前后两份 charter 并让受影响的成员 (和调用者) `handoff`。因此动 charter 相关配置要**攒成一批**再改, 别逐项 `config_set` 把全员折腾几遍; 档位行被当作出生快照, 改档位不触发。
-- **前端改动** (`web/chat.js` / `web/chat.css` / rolepage 渲染): 改完 build + reload (它截的是正在跑的 daemon) 后 `node scripts/shot.mjs --role <名字>` 截图, 用 `Read` 亲眼看; 窄屏加 `--mobile`; 首次先 `sh scripts/shot-setup.sh`。本机内存小, 截图脚本有单实例锁, 别多个分身同时截。
+- **前端改动** (`web/chat.js` / `web/chat.css` / rolepage 渲染): 改完 build + reload (它截的是正在跑的 daemon) 后 `node scripts/shot.mjs --role <名字>` 截图, 用 `Read` 亲眼看; 窄屏加 `--mobile`; 首次先 `sh scripts/shot-setup.sh`。本机内存小, 截图脚本有单实例锁, 别多个克隆同时截。
 - **共用工作区提交**: 多个成员共用一个 git index, 提交前用临时 index 只放自己的文件 (`I=$(mktemp); GIT_INDEX_FILE=$I git read-tree HEAD; GIT_INDEX_FILE=$I git add <paths>; GIT_INDEX_FILE=$I git diff --cached --stat; GIT_INDEX_FILE=$I git commit …; git reset -q -- <paths>`)。别用 `git stash`。
 - **版本号变更必须同步 [CHANGELOG.md](../CHANGELOG.md)** (见 CLAUDE.md「Release / changelog」)。

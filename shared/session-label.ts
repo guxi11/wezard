@@ -7,7 +7,7 @@
 // restarts, no persistence needed.
 
 import { stripNs } from "./account-ns.js";
-import { SIGIL_SRC, tierEmoji } from "./brand-ids.js";
+import { BRAND_EMOJI, SIGIL_SRC } from "./brand-ids.js";
 
 const ANIMALS = [
   "🦊", "🐬", "🦄", "🐙", "🦉", "🐢", "🦋", "🐝",
@@ -33,7 +33,7 @@ export const labelFor = (sessionId: string): string => {
 
 // ── wizard name lexicon ────────────────────────────────────────────────
 // 面 × 表示 (设计稿 §1.5 矩阵): 人面 (企微气泡头/审批卡) 写 `<记号> name` (记号 = 按档位取的人物 emoji, 见
-// brand-ids 的 tierEmoji); 系统面 (roster/room_read/charter/notices/rolepage) 只写裸 name; 人点名单写作 `.name`。
+// brand-ids 的 BRAND_EMOJI, 所有成员同一个, 不随档位变); 系统面 (roster/room_read/charter/notices/rolepage) 只写裸 name; 人点名单写作 `.name`。
 // 读入侧长期多态 —— `.name` 与 `<记号> name` 都认, 记号认 brand-ids 的 SIGIL_SRC (五个档位 emoji + 旧版 🧙 含
 // man-mage 全序列), 存量 transcript / 引用气泡 / 旧账本全带着旧表示。
 // One rule for
@@ -197,7 +197,7 @@ export interface TagLinker {
   nameOf: (target: string) => string;
   /** 它在群里替谁说话 (定时任务执行体 = 日程主人); undefined = 替自己。 */
   voiceOf?: (target: string) => string | undefined;
-  /** 它的档位 (WizardRecord.tier): 气泡头的人物 emoji 按它取; 没有 / 未知回落 standard。 */
+  /** 它的档位 (WizardRecord.tier)。写侧不再用 (回复头的 emoji 是统一的 BRAND_EMOJI, 不随档位变); 留给 rolepage 一类展示面。 */
   tierOf?: (target: string) => string | undefined;
 }
 let linker: TagLinker | undefined;
@@ -288,16 +288,16 @@ export const SPEAKER_KIT: Readonly<Record<string, (...a: never[]) => string>> = 
  *  displayName / stripSigil 的裸名 (§1.5 矩阵); 名字都拿不到时为空 (不写头)。 */
 export const tagHead = (target: string | undefined): string => {
   const name = displayName(target);
-  return name ? `${tierEmoji(target ? linker?.tierOf?.(target) : undefined)} ${name}` : "";
+  return name ? `${BRAND_EMOJI} ${name}` : "";
 };
 
 /** 会话边界确认文案: `👮 <身份名> created`。记号与名字都从 tagHead 取 —— 与气泡头
- *  同一个渲染原子 (tierEmoji, 不手写 emoji 字面量, 免得与头不一致)。
+ *  同一个渲染原子 (BRAND_EMOJI, 不手写 emoji 字面量, 免得与头不一致)。
  *  room 口径 (fix-task §8.3): 出站门已废, 确认由 mirror 的 pushProjectInfo 发这一种形态,
  *  不带系统前缀 (前缀写法只留给 daemon 系统行那一处)。名字拿不到时只剩 `👮 created`。
  *  注意它**不是气泡头**: 末尾是 ` created` 而非全角冒号, HEADER_RE 不会命中 (见 tests)。 */
 export const createdAck = (target: string | undefined): string =>
-  `${tagHead(target) || tierEmoji()} created`;
+  `${tagHead(target) || BRAND_EMOJI} created`;
 
 /** 头的链接形态 `[👮 name](url)` —— 点它就进那个 wizard 的 rolepage。
  *  HEADER_RE 认得这一形态, parseTagHeader 照样剥得掉。 */

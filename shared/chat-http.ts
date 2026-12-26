@@ -224,7 +224,7 @@ const turnLinker = (records: readonly DetailRecord[], f: WorldFacts) => {
   }
   for (const rs of byTarget.values()) rs.sort((a, b) => a.createdAt - b.createdAt);
   const uidTarget = new Map(f.wizards.filter((w) => w.uid).map((w) => [w.uid!, w.target] as const));
-  // 注册表里已经没有的实例 (切换前 migrate 进来的那批) 只剩显示名 —— 按 target 的 tag 兜底,
+  // 注册表里已经没有的成员 (切换前 migrate 进来的那批) 只剩显示名 —— 按 target 的 tag 兜底,
   // 不然这些成员的「过程」框永远点不开。
   const byTag = new Map<string, string>();
   for (const r of records.filter(isTurn)) {

@@ -18,7 +18,7 @@ store.upsert("chat:AAA#fix", { identity: "chat:AAA#fix", name: "fix", descriptio
 store.upsert("chat:BBB#fix", { identity: "chat:AAA#fix", name: "fix", description: "B群的fix", bornAt: 2 });
 store.upsert("chat:AAA", { name: "groupa", description: "A群管家", bornAt: 3 });
 store.upsert("chat:CCC", { name: "ccc", description: "C群管家", bornAt: 4 });
-store.upsert("chat:CCC#solo", { name: "solo", description: "C群分身", bornAt: 5 });
+store.upsert("chat:CCC#solo", { name: "solo", description: "C群克隆", bornAt: 5 });
 
 // ── 1. manifestationOf: 名字 → 身份 → base 聊天的化身 ─────────────────────
 assert.equal(manifestationOf(store, "fix", "chat:AAA"), "chat:AAA#fix", "A 群解析到 A 化身");

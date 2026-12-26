@@ -82,8 +82,8 @@ const shortSourceId = (id: string): string => {
   return bare.length > 10 ? bare.slice(0, 8) + "…" : bare;
 };
 
-/** 频道的 host 身份 (频道 → 类的绑定, 不是某个 room 的实例): identity = 类 id (解析不到类就是绑定里的名字),
- *  name = 类名。 */
+/** 频道的 host 身份 (频道 → 管家的绑定, 不是某个 room 的分身): identity = 管家 id (解析不到管家就是绑定里的名字),
+ *  name = 管家名。 */
 export interface ChannelHost { identity: string; name: string }
 
 /** channel-posts 映射的读侧形状 (由调用方注入; shared 不 import daemon)。

@@ -58,7 +58,7 @@ assert.equal(peek.length, 2);
 noticeCommitFor("lisct-3", renderCharter({ ...base, bulletins: peek }));
 assert.equal(loadJsonMap<BulletinSeen>(seenFile).get("lisct-3"), undefined, "stage=false (config_set 对比) 不推进");
 const charter = renderCharter({ ...base, bulletins: board.charter("lisct-3") });
-assert.match(charter, /## 本类公告/);
+assert.match(charter, /## 本管家公告/);
 assert.match(charter, /周五冻结发版/);
 assert.match(charter, /scope:"class"/, "类实例宪章指路 scope=class");
 const first = inject("lisct-3", "hello", charterPreamble(charter));

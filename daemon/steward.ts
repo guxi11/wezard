@@ -35,8 +35,8 @@ export const appointedChannelSteward = (cfg: Config, base: string): string => {
 export const stewardIdentityOf = (cfg: Config, store: WizardStore | undefined, base: string): string | undefined => {
   const name = appointedChannelSteward(cfg, base) || appointedSteward(cfg, base);
   if (name) {
-    // 绑定存的是**类名** (人 2026-11-23) —— 类名不在 wizard 名册里 (名册里是 <类名>-<序号> 的实例),
-    // 先问类表, 再回落到普通身份名。
+    // 绑定存的是**管家名** (人 2026-11-23) —— 管家名不在 wizard 名册里 (名册里是 <管家名>-<序号> 的分身),
+    // 先问管家表, 再回落到普通身份名。
     const cls = store?.classes?.byName(name);
     if (cls) return cls.id;
     const rec = store?.byName(name);
@@ -61,8 +61,8 @@ export const stewardsAt = (
 ): WizardRecord[] => {
   if (!store) return [];
   const want = normPath(workspace);
-  // 类世界先问类表: <role, workspace> 唯一的那条类记录就是判据 (人 2026-11-18)。
-  // 命中就回它的锚点实例 —— 调用方要的是「这个目录上的管家是谁」。
+  // 管家世界先问管家表: <role, workspace> 唯一的那条管家记录就是判据 (人 2026-11-18)。
+  // 命中就回它的锚点分身 —— 调用方要的是「这个目录上的管家是谁」。
   const cls = want ? store.classes?.byKey("steward", want) : undefined;
   const listed = cls ? anchorOf(store, cls.id) : undefined;
   if (listed) return [listed];
@@ -83,10 +83,10 @@ const manifestationIn = (store: WizardStore, identity: string, base: string) =>
     .slice()
     .sort((a, b) => Number(!!tagOfKey(a.target)) - Number(!!tagOfKey(b.target)) || a.bornAt - b.bornAt || (a.target < b.target ? -1 : 1))[0];
 
-/** 本 room 里某个管家身份 (类 id 或普通身份 id) 的化身 target —— 没有就开一个; 名册缺席 = ""。
- *  人 2026-11-23: **绑定只绑身份 (类名), 化身按 room 解析** —— 绝不把别的 room 的 target 当本
- *  room 的管家 (那会把别人家的实例拉进来当 host)。类是领序号的新实例 (openInstance: 本 room
- *  已有就复用它, 没有才 allocOrdinal); 非类身份是本 room 的又一条同身份记录 (名字取身份名 +
+/** 本 room 里某个管家身份 (管家 id 或普通身份 id) 的化身 target —— 没有就开一个; 名册缺席 = ""。
+ *  人 2026-11-23: **绑定只绑身份 (管家名), 化身按 room 解析** —— 绝不把别的 room 的 target 当本
+ *  room 的管家 (那会把别人家的分身拉进来当 host)。管家是领序号的新分身 (openInstance: 本 room
+ *  已有就复用它, 没有才 allocOrdinal); 非管家身份是本 room 的又一条同身份记录 (名字取身份名 +
  *  uniqueTag 防撞, 身份级字段从锚点继承), 与 stewardRoute.open 同一形态。 */
 export const localManifestation = (
   store: WizardStore | undefined,
@@ -122,7 +122,7 @@ export const globalStewardIdentity = (store: WizardStore | undefined): string | 
 export const dmReceptionIdentity = (cfg: Config, store: WizardStore | undefined, base: string): string | undefined =>
   stewardIdentityOf(cfg, store, base) ?? globalStewardIdentity(store);
 
-/** 绑定的目标 (`chatPolicy.<聊天>.steward` / `wrc.channel.steward.<topic>`) 写的是不是一个认得的管家: 类名 (首选) 或身份 / 实例名。
+/** 绑定的目标 (`chatPolicy.<聊天>.steward` / `wrc.channel.steward.<topic>`) 写的是不是一个认得的管家: 管家名 (首选) 或身份 / 分身名。
  *  写错一个字符的绑定读侧会静默当没绑 (stewardIdentityOf 悬空回落), 人看到的是「绑了但没生效」—— 写入时拒掉并给候选。
  *  不是这两条路径 / 值为空 (解绑) / 没有名册 = 放行 (undefined)。 */
 export const stewardBindingError = (
@@ -137,7 +137,7 @@ export const stewardBindingError = (
   const name = value.trim().replace(/^\./, "");
   if (!name || store.classes.byName(name) || store.byName(name)) return undefined;
   const classes = store.classes.all().filter((c) => c.role === "steward" && c.name).map((c) => c.name);
-  return `不认识管家「${value}」: 绑定要写已有的管家类名` + (classes.length ? ` (现有: ${classes.join(" / ")}; 也可 wizard_roster({classes:true}) 查)` : " (本机还没有管家类)");
+  return `不认识管家「${value}」: 绑定要写已有的管家名` + (classes.length ? ` (现有: ${classes.join(" / ")}; 也可 wizard_roster({classes:true}) 查)` : " (本机还没有管家)");
 };
 
 export interface StewardRoute {
@@ -145,8 +145,8 @@ export interface StewardRoute {
   target: string;
   /** 解析认定要在 base 新开一个管家化身 (记录还没落): 调用方须 upsert 记录并起 pane,
    *  目录用 workspace (身份锚点的工作区)。undefined = 无需新开。
-   *  `classId` 非空 = 这个身份是一个类: 调用方要先 `allocOrdinal` 领序号, 名字取
-   *  `<类名>-<序号>` 并按它落 target —— 本函数是纯的, 不分配序号 (target 只是按下一个
+   *  `classId` 非空 = 这个身份是一个管家: 调用方要先 `allocOrdinal` 领序号, 名字取
+   *  `<管家名>-<序号>` 并按它落 target —— 本函数是纯的, 不分配序号 (target 只是按下一个
    *  序号猜的那个, 调用方必须用自己算出的 final target)。 */
   fresh?: { identity: string; name: string; kind?: WizardKind; workspace?: string; classId?: string };
 }
@@ -164,7 +164,7 @@ export const stewardRoute = (
   store: WizardStore | undefined,
   base: string,
   cwdOf?: (target: string) => string,
-  /** 多源绑定 (§4.1): 源已绑进 room R 时, 接待对象 = R 的 host —— 不是该源自己的类绑定化身。
+  /** 多源绑定 (§4.1): 源已绑进 room R 时, 接待对象 = R 的 host —— 不是该源自己的管家绑定化身。
    *  由调用方注入 (本模块不持有 room 账本); 返回 undefined = 恒等路径 (走下面的原逻辑)。 */
   boundRoute?: (base: string) => { target: string } | undefined,
 ): StewardRoute => {
@@ -178,9 +178,9 @@ export const stewardRoute = (
     if (!anchor?.name) return { target: base };
     const taken = new Set(store.all().filter((w) => baseOfKey(w.target) === base).map((w) => tagOfKey(w.target)).filter(Boolean));
     const cls = store.classes?.get(identity);
-    // 身份级 workspace (新群引导落的 / 类行) 优先; 没写才从锚点会话的 live cwd 推。
+    // 身份级 workspace (新群引导落的 / 管家行) 优先; 没写才从锚点会话的 live cwd 推。
     const workspace = (cls ? cls.workspace : anchor.workspace) || cwdOf?.(anchor.target) || undefined;
-    // 类实例的名字是 <类名>-<下一个序号>; 序号由调用方领 (纯函数不分配)。
+    // 分身的名字是 <管家名>-<下一个序号>; 序号由调用方领 (纯函数不分配)。
     const name = cls ? cls.name : anchor.name;
     const tag = cls ? instanceName(cls.name, cls.nextOrdinal) : anchor.name;
     return {
@@ -195,8 +195,8 @@ export const stewardRoute = (
   };
   const bound = appointedChannelSteward(cfg, base) || appointedSteward(cfg, base);
   if (bound) {
-    // 绑的是类名 (人 2026-11-23): 类名不在 wizard 名册里, 先问类表 —— 本 room 没有化身时
-    // open() 给的是 fresh 描述子 (classId), 调用方领号新开, 不会拉别的 room 的实例。
+    // 绑的是管家名 (人 2026-11-23): 管家名不在 wizard 名册里, 先问管家表 —— 本 room 没有化身时
+    // open() 给的是 fresh 描述子 (classId), 调用方领号新开, 不会拉别的 room 的分身。
     const cls = store.classes?.byName(bound);
     if (cls) return open(cls.id);
     const rec = store.byName(bound);
@@ -229,7 +229,7 @@ export const markGlobalSteward = (store: WizardStore, home: string): { marked: b
   return { marked: true, target: h };
 };
 
-/** 泵投递拿到 gone 后能不能替这条记录冷启动。记录形态一律: 帖 room 的实例记录与起过会话的实例
+/** 泵投递拿到 gone 后能不能替这条记录冷启动。记录形态一律: 帖 room 的分身记录与起过会话的分身
  *  记录长得一样 (openInstance 只继承身份级字段), 所以只看「有没有过会话的证据」:
  *   - endedAt 在 → stop_wizard 显式结束过 (人的动作), 不替它重生;
  *   - parent / clonedFrom / forkOf / tier 在 → 当年是 spawn / clone 出来的, 有过会话;
