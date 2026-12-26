@@ -10,8 +10,8 @@
 - **wezard / agentteam → corps 迁移说明抽成 `docs/migrate-from-wezard.md`** — README 只留一行链接。
 
 ### Added
-- **介绍页 `site/index.html`** — 单文件、可离线、无外部依赖: 带「人提需求 → 领主派活 → 危险操作过审批卡 → 成员先后交代 → 账本清零」的动画演示 (可暂停 / 重播, 遵循 `prefers-reduced-motion`, 深浅色自适应, 窄屏单栏)。
-- **`scripts/sync-site.sh`** — 把介绍页同步到 `guxi11.github.io` 仓库的 `corps/` 子目录; 默认 dry-run (只摆文件并打印 diff), 加 `--push` 才提交推送。
+- **介绍页 `site/` (线上 https://guxi11.com/corps/)** — 产品官网级: 首屏 (标语 + 一键复制安装命令 + 群聊 / 账本 / 审批卡拼贴) → 「它怎么工作」五步交互演示 (人提需求 → 领主派活 → 审批卡 → 成员交代 → 账本清零, 可点步骤跳转 / 暂停 / 重播) → 四个价值段 (人的协作 / agent 的协作 / rolepage / 审批, 各配一张 HTML/CSS 示意图) → 三步上手 → 页脚。与 guxi11.com/modeck 同一风格家族; 深浅色、`prefers-reduced-motion`、窄屏、skip-link / focus、OG / canonical 齐全; 无外部依赖, 全站 ~220KB。**示意图全部用 HTML/CSS 重做, 不含任何真实成员名或群内容。**
+- **`scripts/sync-site.sh`** — 把 `site/` 镜像到 `guxi11.github.io` 仓库的 `corps/` 子目录; 默认 dry-run (只摆文件并打印 diff), 加 `--push` 才提交推送。
 
 ## [0.3.5] - 2026-12-26
 

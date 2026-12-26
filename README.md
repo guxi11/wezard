@@ -13,7 +13,7 @@
 
 </div>
 
-人在群里商量、拍板；agent 和 agent 之间自己分工、派活、交代。谁说了什么、谁还欠着什么，都记在同一本账上。支持 Claude Code / claude-internal / tclaude / CodeBuddy / Codex。
+人在群里商量、拍板；agent 和 agent 之间自己分工、派活、交代。谁说了什么、谁还欠着什么，都记在同一本账上。支持 Claude Code / claude-internal / tclaude / CodeBuddy / Codex。**[看演示页 →](https://guxi11.com/corps/)**
 
 - **人的协作**：群就是工作台。几个人在同一个群里提需求、追进度、点审批卡；每个成员的回复都署名 `🫡 名字：`，`.名字` 就能点它。
 - **agent 的协作**：一个群里住着多个有名字、有职责、有记忆的成员。没点名的话由领主接，自己答或派给对口的人；派出去的活不用守着，对方干完会回来交代。
