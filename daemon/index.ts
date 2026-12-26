@@ -123,7 +123,7 @@ import { baseOfKey, bindTagLinker, headed, ownHead, isGroupBase, isInternalKey, 
 import { createBulletinBoard, type BulletinSeen } from "./class-bulletin.js";
 import { appendEpisode, bulletinPath, clipForCharter, cwdOfMd, episodePath, inboxPath, mdsOf, proposedCwds, memoryPath, memoryRoot, proposeMemory, readMemory, workspaceRootOf, type MemoryScope } from "./wizard-memory.js";
 import { startSteward, stewardEnvelope, STEWARD_ID, STEWARD_RUN_MS, STEWARD_TARGET, type RefsOf } from "./memory-steward.js";
-import { bareDefersToHost, liveHostOf } from "./bare-route.js";
+import { bareDefersToHost, liveHostOf, replierTargetOf } from "./bare-route.js";
 import { chatBaseOf, chatNameOf, chatPolicyOf, listChatNames, peerAddress, type CharterChange, type CharterGuard } from "./chat-name.js";
 import { appointedSteward, stewardBindingError, coldStartVerdict, isStewardTarget, localManifestation, markGlobalSteward, STEWARD_KINDS, stewardIdentityOf, stewardRoute, stewardsAt } from "./steward.js";
 import { apprenticeOf, ensureApprentice, ensurePatrolTask, handoffLineOf, isApprentice } from "./apprentice.js";
@@ -596,13 +596,17 @@ const main = async (): Promise<void> => {
       else if (a.frame && a.streamId) void ws.client.replyStream(a.frame, a.streamId, refusal, true).catch(() => undefined);
       return;
     }
-    if (heldMs !== undefined && a.handle && !v.duplicate) hangBubble?.({ msgid: streamId, room, row: v.row.id, handle: a.handle, principal: a.principal, expires: cardExpires });
+    // 卡头 / 冷启动的对象 = 真会回话的人 (点名者 > host > 接待人), 不是入站路由出的 a.principal:
+    // 话题 room 里接待人可能是已退群的分身, 而 bareDefersToHost 已把这句交给 host。
+    const replier = replierTargetOf({ to, host: (() => { const s = roomStateOf?.(room); return s ? roomHost(s) : undefined; })(),
+      targetOf: (uid) => wizardStore()?.byUid(uid)?.target, fallback: a.principal });
+    if (heldMs !== undefined && a.handle && !v.duplicate) hangBubble?.({ msgid: streamId, room, row: v.row.id, handle: a.handle, principal: replier, expires: cardExpires });
     if (fromChannel) noteNativeRow({ room, author: author.id, text: baseText, msgid: streamId });
     // 冷目标 (会话还没起): pump 贴不进没有绑定的 pane, 先起一个; pump 30s 重 kick 会接上。
     postNameTrigger?.(room);
-    if (!bridge.hasMirrorTarget(a.principal)) {
+    if (!bridge.hasMirrorTarget(replier)) {
       const store = wizardStore();
-      if (store) void bridge.newSession(a.principal, settleName(store, chatNameOf(cfg, a.principal), a.principal) || a.principal, { silent: true })
+      if (store) void bridge.newSession(replier, settleName(store, chatNameOf(cfg, replier), replier) || replier, { silent: true })
         .catch(() => undefined);
     }
   }   }, sourcePath, (w, c) => guardCharter(w, c), { claims, onboarding, viaSink: true, transports: registry, chatOwnerOf: (k, alive) => chatOwnerHook(k, alive),
