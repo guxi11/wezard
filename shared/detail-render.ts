@@ -18,6 +18,7 @@ import type {
   TurnItem,
 } from "./detail-store.js";
 import { truncate, clipLine } from "./std.js";
+import { digestEvents, digestLine, type ToolEvent } from "./turn-digest.js";
 import { parseReminders, reminderLabel, stripReminders, type Reminder } from "./reminder.js";
 import { stripMcpPrefix } from "./brand-ids.js";
 import { stripNs } from "./account-ns.js";
@@ -1158,7 +1159,7 @@ const tagSig = (html: string): string =>
  *  连着的几段收进同一个虚线框; `call` = 这一段是一次工具调用, 给框头计数; `at` = 它自己的时刻
  *  (rolepage 的时间轴按它把过程段与消息行排进同一条流); `child` = 内联的子 agent 卡片;
  *  `text` = 一段文字 (不是工具 / 审批), rolepage 据此把末尾的 final text 并回前一个工具块。 */
-interface Part { key: string; html: string; step: boolean; call?: boolean; at: number; child?: boolean; text?: boolean }
+interface Part { key: string; html: string; step: boolean; call?: boolean; at: number; child?: boolean; text?: boolean; ev?: ToolEvent }
 
 /** `capped`: 隔着过程框的终句气泡头上带一行时刻 + 本轮的账 (rolepage 的消息要,
  *  自带 .tg-head 的独立片段不要)。 */
@@ -1211,6 +1212,7 @@ const turnParts = (r: TurnDetailRecord, keyPrefix = "", now = Date.now(), lazy =
       key, html: tagSig(body(p, key, i)),
       step: !isSay(p, i),
       call: p.kind === "pair",
+      ...(p.kind === "pair" ? { ev: { name: p.use.toolName, input: p.use.toolInput, ts: p.use.ts, ...(p.result ? { result: p.result.body } : {}) } } : {}),
       at: stamps[i]!,
       text: p.kind === "solo" && p.item.t === "text",
     };
@@ -1309,8 +1311,10 @@ const spliceChildren = (
 // 客户端的一次性信号: 已在屏上的框在它出现的那一刻收起一次, 之后用户再点开就不再管。
 const renderSteps = (run: readonly Part[], key: string, settled: boolean): string => {
   const calls = run.filter((p) => p.call).length;
+  // 收起态就读得出做了什么: 「8 次工具调用 · 改 a.md b.md · commit 928a114 · 45s」(摘要见 turn-digest; 认不出的后端只剩调用数 + 耗时)。
+  const head = calls ? digestLine(digestEvents(run.flatMap((p) => (p.ev ? [p.ev] : [])))) : "";
   return tagSig(`<div class="steps${settled ? " folded" : ""}" data-key="${key}:g"${settled ? " data-fold" : ""}><button type="button" class="steps-head">` +
-    `${calls ? `${calls} 次工具调用` : "过程"}</button>` +
+    `${head ? escHtml(head) : "过程"}</button>` +
     `<div class="bubbles">${run.map((p) => p.html).join("")}</div></div>`);
 };
 
@@ -1329,7 +1333,7 @@ const foldSteps = (parts: readonly Part[], done: boolean): string[] =>
  *  这里只给段与时刻, 不决定它们合成几个框 —— rolepage 的时间轴还要按「中间有没有消息插入」
  *  重新分组 (见 renderStepRun): 后到的消息不该被压在还在长的过程块下面。 */
 export type TurnAtom =
-  | { kind: "step"; key: string; at: number; html: string; call: boolean; text?: boolean }
+  | { kind: "step"; key: string; at: number; html: string; call: boolean; text?: boolean; ev?: ToolEvent }
   | { kind: "say" | "child"; key: string; at: number; html: string };
 
 export const turnAtoms = (r: TurnDetailRecord, now = Date.now(), children: readonly TurnFragment[] = [], deco?: HandoffDeco): TurnAtom[] => {
@@ -1337,12 +1341,12 @@ export const turnAtoms = (r: TurnDetailRecord, now = Date.now(), children: reado
   return spliceChildren(parts, stamps, children).map((p): TurnAtom =>
     !p.step ? { kind: "say", key: p.key, at: p.at, html: p.html }
       : p.child ? { kind: "child", key: p.key, at: p.at, html: p.html }
-        : { kind: "step", key: p.key, at: p.at, html: p.html, call: !!p.call, ...(p.text ? { text: true } : {}) });
+        : { kind: "step", key: p.key, at: p.at, html: p.html, call: !!p.call, ...(p.text ? { text: true } : {}), ...(p.ev ? { ev: p.ev } : {}) });
 };
 
 /** 把连续的一段过程段合成一个紧凑框 (键取首段, 往里添调用时还是同一个节点)。 */
 export const renderStepRun = (atoms: readonly Extract<TurnAtom, { kind: "step" }>[], settled: boolean): string =>
-  renderSteps(atoms.map((a): Part => ({ key: a.key, html: a.html, step: true, call: a.call, at: a.at })), atoms[0]!.key, settled);
+  renderSteps(atoms.map((a): Part => ({ key: a.key, html: a.html, step: true, call: a.call, at: a.at, ...(a.ev ? { ev: a.ev } : {}) })), atoms[0]!.key, settled);
 
 /** `standalone=false`: 这一轮是 rolepage 的一条消息, 不是自成一体的一段 —— 问的那句
  *  由发话方那条气泡承载, 本轮的账 (`meta`) 由消息行的 .mwho 承载, 片段里都不再带。 */

@@ -1,6 +1,7 @@
 // duty 看板的纯函数: 分列 (超时 / 开着 / 完成 / 取消·passed) + 时间范围 + 当事人 / room / 频道过滤 + 限条数 + 预筛。
 import assert from "node:assert/strict";
 import { buildDutyBoard, loadCut, roomWorthLoading, whoOfRef, type BoardEnv } from "../shared/duty-board.js";
+import { dutyMarksOf } from "../shared/room-view.js";
 import { overdueDue, overdueStateOf } from "../shared/room-overdue.js";
 import type { RenderNames } from "../shared/room.js";
 import { H, room, say, uid, W } from "./room-fixture.js";
@@ -108,6 +109,41 @@ const ids = (b: ReturnType<typeof buildDutyBoard>, c: keyof ReturnType<typeof bu
   assert.equal(b.columns.open.total, 5); assert.equal(b.columns.open.cards.length, 2);
   assert.deepEqual(b.columns.open.cards.map((c) => c.summary), ["t0", "t1"], "开着的: 开得最早在前");
   assert.equal(buildDutyBoard([s], { limit: 9999 }, env(10 * MIN)).columns.open.cards.length, 5);
+}
+
+// ── 题 / 交代摘要 / 材料: 卡片上的「派 → 交代」两段 ──
+{
+  const s = room("adhoc:t", [A, B]);
+  const t = ask(s, B, 5 * MIN, "人在 a519e283.310 说 (你在 dm 里看不到, 原话): 「README 里的截图还要不要?」\n请摘掉再交代");
+  const r = say(s, { author: B, kind: "reply", re: [t.id], status: "done", statusGiven: true, text: "已摘, commit 928a114 已推。\nARTIFACT: /tmp/a.png" }, { now: 9 * MIN });
+  const open = ask(s, B, 10 * MIN, '{ "probe": "x", "readMs": 3 }');
+  const b = buildDutyBoard([s], {}, env(20 * MIN));
+  const done = b.columns.done.cards[0]!, live = b.columns.open.cards[0]!;
+  assert.equal(done.title, "README 里的截图还要不要", "转述头剥掉, 取人说的第一句");
+  assert.equal(done.closeMsg, r.id, "关账行 id (前端挂过程摘要用)");
+  assert.equal(done.brief!.line, "已摘, commit 928a114 已推");
+  assert.deepEqual(done.brief!.commits, ["928a114"]);
+  assert.deepEqual(done.brief!.artifacts, ["/tmp/a.png"]);
+  assert.equal(live.title, "数据 · probe, readMs");
+  assert.equal(live.brief, undefined, "开着的账没有交代"); assert.equal(live.closeMsg, undefined);
+  assert.equal(live.msg, open.id);
+}
+
+// ── 账的两端互指: 派活行说开着 / 已交代, 回复行说关了哪件事 ──
+{
+  const s = room("adhoc:m", [A, B, C]);
+  const t = say(s, { author: A, kind: "task", to: [B, C], text: "查导出无响应。别的不动" }, { now: 5 * MIN });
+  const r = say(s, { author: B, kind: "reply", re: [t.id], status: "done", statusGiven: true, text: "修了, commit abc1234" }, { now: 9 * MIN });
+  const m = dutyMarksOf(s, names);
+  const marks = m.asks.get(t.id)!;
+  assert.equal(marks.length, 2, "一条消息派给两个人 = 两枚标");
+  const bob = marks.find((x) => x.holderName === "bob")!, carol = marks.find((x) => x.holderName === "carol")!;
+  assert.deepEqual([bob.open, bob.status, bob.closedAt, bob.closeMsg], [false, "done", 9 * MIN, r.id]);
+  assert.deepEqual([carol.open, carol.status, carol.closeMsg], [true, undefined, undefined], "没交代的那个还开着");
+  const c = m.closes.get(r.id)!;
+  assert.equal(c.length, 1);
+  assert.deepEqual([c[0]!.ask, c[0]!.title, c[0]!.askerName, c[0]!.holderName, c[0]!.status, c[0]!.commits], [t.id, "查导出无响应 别的不动", "alice", "bob", "done", ["abc1234"]]);
+  assert.equal(m.closes.get(t.id), undefined); assert.equal(m.asks.get(r.id), undefined);
 }
 
 // ── 预筛: 有未决 duty 的 room 一律载; 其余看最后动静 ≥ cut; since=0 全载 ──

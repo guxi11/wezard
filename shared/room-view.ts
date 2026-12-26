@@ -20,6 +20,7 @@ import { kindOfId, transportOfRoomId, type RoomKindV2 } from "./room-kind.js";
 import { stripSigil } from "./session-label.js";
 import { channelBaseOf } from "./topic-room.js";
 import { clipLine } from "./std.js";
+import { closeBrief, dutyTitle } from "./duty-title.js";
 
 // ── 快照 ───────────────────────────────────────────────────────────────
 
@@ -435,6 +436,44 @@ export const renderRoomRead = (
   };
 };
 
+
+// ── 账的两端互指 ─────────────────────────────────────────────────────
+// 房里的派活行要说「开着 / 已交代」, 回复行要说「交代了哪件事」—— 两头都从同一份 duty 事实读出, 不进账本。
+
+/** 派活行上的一枚标: 这条消息开出的一条账 (一条消息可派给几个人 → 几枚)。 */
+export interface DutyMark { holderName: string; open: boolean; status?: ReplyStatus; at: number; closedAt?: number; closeMsg?: string }
+/** 回复行上的一枚标: 这一行关掉了哪件事。brief = 它说了什么 (commit / ARTIFACT, 来自回复正文)。 */
+export interface CloseMark { ask: string; title: string; askerName: string; holderName: string; at: number; closedAt: number; status: ReplyStatus; commits: string[] }
+
+/** 关账行索引: duty key → 关掉它的那一行 (MsgRow.closes 是完成的唯一事实)。 */
+export const closersOf = (s: RoomState): Map<string, MsgRow> =>
+  new Map(s.msgs.flatMap((m) => (m.closes ?? []).map((k) => [k, m] as const)));
+
+export const dutyMarksOf = (s: RoomState, n: RenderNames): { asks: Map<string, DutyMark[]>; closes: Map<string, CloseMark[]> } => {
+  const closers = closersOf(s);
+  const asks = new Map<string, DutyMark[]>();
+  const closes = new Map<string, CloseMark[]>();
+  const push = <T>(m: Map<string, T[]>, k: string, v: T): void => { m.set(k, [...(m.get(k) ?? []), v]); };
+  for (const d of s.duties.values()) {
+    if (d.kind === "join-req") continue;
+    const holder = holderOf(s, d);
+    const holderName = holder ? n.nameOf(holder) : "";
+    const closer = d.closed ? closers.get(d.key) : undefined;
+    push(asks, d.msg, {
+      holderName, open: !d.closed, at: d.at,
+      ...(d.closed ? { status: d.closed.status, closedAt: d.closed.at } : {}),
+      ...(closer ? { closeMsg: closer.id } : {}),
+    });
+    if (d.closed && closer) {
+      const asked = s.byId.get(d.msg);
+      push(closes, closer.id, {
+        ask: d.msg, title: asked ? dutyTitle(rowText(asked)) : "", askerName: n.nameOf(d.asker), holderName, at: d.at, closedAt: d.closed.at, status: d.closed.status,
+        commits: closeBrief(rowText(closer)).commits,
+      });
+    }
+  }
+  return { asks, closes };
+};
 
 /** 开这条 duty 的那一行的一行摘要 (成员栏 / 看板卡片的「题」)。 */
 export const dutySummary = (s: RoomState, d: Duty): string => {

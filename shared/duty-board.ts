@@ -10,12 +10,14 @@
 // 时间范围按「开账或关账落在范围内」收已关的; 开着的 (含超时) 无论多久都在, 开账早于范围起点的标 carried。
 // 调用方只喂「已载入的 room 状态」: 冷归档 room 不在其中 (本层从不触发归档恢复)。
 import {
-  holderOf, sameWho, type Duty, type RenderNames, type RoomState, type Who,
+  holderOf, rowText, sameWho, type Duty, type MsgRow, type RenderNames, type RoomState, type Who,
 } from "./room.js";
 import {
   buildClosedDone, buildDescendantActivity, buildOpenChildDuties, overdueStateOf, type OverdueThresholds,
 } from "./room-overdue.js";
-import { dutySummary, type ChannelOf } from "./room-view.js";
+import { closersOf, dutySummary, type ChannelOf } from "./room-view.js";
+import { closeBrief, dutyTitle, type CloseBrief } from "./duty-title.js";
+import type { LiveLine } from "./turn-digest.js";
 import { blockerOf, buildDutyTree, type Blocker, type DutyTree, type HolderState } from "./duty-tree.js";
 
 export type BoardColumn = "open" | "overdue" | "done" | "dropped" | "stale";
@@ -36,6 +38,18 @@ export interface BoardCard {
   holder?: Who;
   holderName: string;
   summary: string;
+  /** 题: 派活正文的第一句话 (剥掉转述头, JSON 折成「数据 · 键」); summary 仍是正文头, 给成员栏等老读者用。 */
+  title: string;
+  /** 派活时带的材料: 附件个数 / 要等的前置账个数 (只记个数, 点进去看原行)。 */
+  files?: number;
+  after?: number;
+  /** 已关的账: 关账那一行 (id 给前端挂过程摘要) 与它说了什么 (第一句 / commit / ARTIFACT)。 */
+  closeMsg?: string;
+  brief?: CloseBrief;
+  /** 「做」: 关账那一轮的过程摘要 (已关); 在跑的账是此刻这一轮到目前为止的摘要。由路由按 turn 记录补 (enrichBoard), 本层不碰 turn。 */
+  dg?: string;
+  /** 在跑的账此刻在做什么 (持有人最近一次工具调用)。同上, 只在 blocker=running 时有。 */
+  live?: LiveLine;
   /** 血缘 / 计划: 账本上本来就有的两个字段, 原样透传 (树靠 for 串, planId 只是记录)。 */
   for?: string;
   planId?: string;
@@ -114,6 +128,12 @@ export const buildDutyBoard = (states: readonly RoomState[], q: BoardQuery, env:
   const descendant = buildDescendantActivity(states);
   const openChild = buildOpenChildDuties(states, env.known);
   const closedDone = buildClosedDone(states);
+  const closers = new Map<RoomState, Map<string, MsgRow>>();
+  const closerOf = (s: RoomState, d: Duty): MsgRow | undefined => {
+    const idx = closers.get(s) ?? closersOf(s);
+    closers.set(s, idx);
+    return idx.get(d.key);
+  };
   const cardOf = (s: RoomState, d: Duty): BoardCard => {
     const holder = holderOf(s, d);
     const ch = env.channelOf?.(s.id);
@@ -126,6 +146,8 @@ export const buildDutyBoard = (states: readonly RoomState[], q: BoardQuery, env:
       asker: d.asker, ...(holder ? { holder } : {}), ...(d.last ? { lastStatus: d.last.status } : {}),
     };
     const blocker = blockerOf(facts, holder?.kind === "wizard" ? env.holderState?.(holder.id) : undefined, { openChild: open && openChild(d.msg), holderGone: gone, staleMs: env.staleMs });
+    const asked = s.byId.get(d.msg);
+    const closer = d.closed ? closerOf(s, d) : undefined;
     return {
       key: d.key, msg: d.msg, seq: d.seq, room: s.id, roomLabel: env.names.roomLabel(s.id),
       ...(ch ? { channel: { id: ch.channel, name: env.channelName?.(ch.channel) ?? env.names.roomLabel("chat:" + ch.channel) } } : {}),
@@ -134,6 +156,10 @@ export const buildDutyBoard = (states: readonly RoomState[], q: BoardQuery, env:
       asker: d.asker, askerName: env.names.nameOf(d.asker),
       ...(holder ? { holder } : {}), holderName: holder ? env.names.nameOf(holder) : "",
       summary: dutySummary(s, d),
+      title: asked ? dutyTitle(rowText(asked)) || dutySummary(s, d) : dutySummary(s, d),
+      ...(asked?.files?.length ? { files: asked.files.length } : {}),
+      ...(d.after?.length ? { after: d.after.length } : {}),
+      ...(closer ? { closeMsg: closer.id, brief: closeBrief(rowText(closer)) } : {}),
       ...(d.for ? { for: d.for } : {}),
       ...(d.planId ? { planId: d.planId } : {}),
       blocker,
