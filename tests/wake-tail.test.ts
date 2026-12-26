@@ -1,5 +1,5 @@
 // 人话信封删除 + 提醒尾巴改在唤醒时挂 (admin 定; 本测试覆盖这套协议的各面):
-//  (a) 账本行 / inbound 交出的人话 == 原话, 不含 <system-reminder (即使收件人是管家、话里点了名)
+//  (a) 账本行 / inbound 交出的人话 == 原话, 不含 <system-reminder (即使收件人是领主、话里点了名)
 //  (b) 唤醒渲染里该人话行之后才挂 steward hint / 点名提示; 同伴触发的唤醒不挂; 账本与 pane 文本本身不含尾巴
 //  (c) openingOf (turn-opening) 对无信封的新形态唤醒读回 channel = 群 / speaker = user:<id>, dm / adhoc 读回私下
 //  (d) 老信封 transcript 仍读回原 channel / speaker
@@ -26,12 +26,12 @@ import { uid } from "./room-fixture.js";
 
 const TAG = "<system-reminder";
 
-// ── (a) inbound: 管家收到带点名的人话, 交出去的仍是原话 ───────────────────────
+// ── (a) inbound: 领主收到带点名的人话, 交出去的仍是原话 ───────────────────────
 {
   const ROOT = mkdtempSync(join(tmpdir(), "wake-tail-in-"));
   const cfg = ConfigSchema.parse({ bot: { botId: "test", secret: "test" }, wrc: { allowFrom: ["user:tester"] }, defaultChat: "user:home" });
   const store = bindWizardStore(loadWizardStore(join(ROOT, "wizards.json")));
-  store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局管家", kind: "global-steward", bornAt: 1 });
+  store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局领主", kind: "global-steward", bornAt: 1 });
   const handlers = new Map<string, (f: unknown) => Promise<void>>();
   const dispatched: Array<{ text: string; rawText?: string; channel?: string; speaker?: string }> = [];
   const attached = new Set<string>(["user:home"]);
@@ -102,7 +102,7 @@ assert.deepEqual(pasted[0]!.tail?.via, { human: { channel: room } }, "(b) via = 
   assert.ok(at("job=\"查日志\"") > at('corps="mention"'));
   assert.ok(!full.includes('corps="envelope"'), "(b) 没有人话信封");
 }
-// 非管家被点名的人话: 只挂点名提示, 不挂管家自查
+// 非领主被点名的人话: 只挂点名提示, 不挂领主自查
 {
   const noSteward = humanWakeTail({ isSteward: () => false, mentionsOf: () => [mention], cwdOf: () => "" }, "chat:wrG#b", [store.get(room)!.msgs.at(-1)!]);
   const full = noSteward!.lead.map((p) => p(() => false).text).join("");
@@ -175,7 +175,7 @@ const opening = (content: string, home = HOME) => turnOpening(lastUserTurn(jsonl
   // 绑定群里人说话: channel = 群 (非 home), speaker = user:<id>; 唤醒前挂着宪章 preamble + 尾巴也不影响
   const charter = '<system-reminder corps="charter">\n你是 wizard\n</system-reminder>\n';
   const wake = "【某群】(chat:wrOther)\n[wrOther.3] admin: 你好\n你要交代: wrOther.3 (human, 来自 admin) —— 用 chat_reply({re, text, status}) 交代。";
-  const o = opening(charter + pasteWrap(wake + renderReminder({ corps: "hint" }, ["管家自查"])));
+  const o = opening(charter + pasteWrap(wake + renderReminder({ corps: "hint" }, ["领主自查"])));
   assert.equal(o?.channel, "chat:wrOther", "(c) 人话唤醒头的 room = 群 → channel");
   assert.equal(o?.speaker, "user:admin", "(c) 触发行作者 = 人 → speaker");
   // home 群说话: channel = 群 base principal (== home, consumeChannel 会把它折回缺省)
@@ -211,7 +211,7 @@ const opening = (content: string, home = HOME) => turnOpening(lastUserTurn(jsonl
 
 // ── (e) 老账本行带尾巴: 读侧剥掉, 不改写 ─────────────────────────────────────
 {
-  const legacyText = '你好\n<system-reminder corps="envelope" kind="human" from="admin">\n</system-reminder>\n<system-reminder corps="hint">\n管家自查\n</system-reminder>\n<system-reminder corps="roster">\n- x\n</system-reminder>';
+  const legacyText = '你好\n<system-reminder corps="envelope" kind="human" from="admin">\n</system-reminder>\n<system-reminder corps="hint">\n领主自查\n</system-reminder>\n<system-reminder corps="roster">\n- x\n</system-reminder>';
   const row = { op: "msg", at: 5, room, id: "wrG.99", seq: 99, author: human, ord: 0, speak: "human", kind: "say", text: legacyText, wake: [], origin: "inbound" } as unknown as MsgRow;
   assert.equal(rowText(row), "你好", "(e) 读侧剥末尾 corps 块");
   assert.equal(row.text, legacyText, "(e) 不改写老行");

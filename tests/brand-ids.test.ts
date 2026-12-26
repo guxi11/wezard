@@ -59,7 +59,7 @@ const OLD = ["agentteam", "wezard"] as const;
     assert.deepEqual(callsInExec(src).map((c) => c.toolName), ["mcp__corps__chat_say"], src);
   }
 
-  // 管家手刹、set_model scope:default 守卫、codex 自调用豁免: 各代名字
+  // 领主手刹、set_model scope:default 守卫、codex 自调用豁免: 各代名字
   const guard = makeStewardGuard();
   for (const g of GENS) {
     const n = `mcp__${g}__delegate`;
@@ -202,7 +202,7 @@ const OLD = ["agentteam", "wezard"] as const;
   assert.equal(selfConfigWriteOf("mcp__foocorps__set_model", { scope: "default" }), undefined);
   assert.equal(selfConfigWriteOf("mcp__x__wezard__set_model", { scope: "default" }), undefined);
 
-  // 管家手刹: 自家 server 的调用免配额; 子串含名字的别人的 server 吃配额
+  // 领主手刹: 自家 server 的调用免配额; 子串含名字的别人的 server 吃配额
   const quota = (name: string): boolean => {
     const g = makeStewardGuard();
     return [0, 1].map(() => g({ sessionId: "s", turn: "t", toolName: name, toolInput: {}, budget: 1 })).some((r) => r !== undefined);

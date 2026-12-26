@@ -125,7 +125,7 @@ const replyRes = { t: "tool_result" as const, toolUseId: "cr", body: JSON.string
 const rh = hintsOf(replyUse, replyRes);
 assert.deepEqual(rh.map((h) => h.k === "post" && [h.via, h.chats, h.delivered, h.state, h.text, h.re]), [["reply", ["sanitizer"], "placeholder", "ok", "看过了, 是配置问题", "h1"]]);
 // 真实形态 (2026-11-17 study 答 hi): REPL 里 const r = await mcp.corps.chat_reply(...); return JSON.stringify(r) —— 回包被包了三层
-const code = 'const r = await mcp.corps.chat_reply({ re: "hf00", text: "在，我是这个群的管家 study。" });\nreturn JSON.stringify(r);';
+const code = 'const r = await mcp.corps.chat_reply({ re: "hf00", text: "在，我是这个群的领主 study。" });\nreturn JSON.stringify(r);';
 const replRepl: Extract<TurnItem, { t: "tool_use" }> = { t: "tool_use", toolUseId: "cr2", toolName: "REPL", toolInput: { code, description: "回复 hi" }, ts: 1 };
 const realRes = { t: "tool_result" as const, toolUseId: "cr2", body: JSON.stringify({ result: JSON.stringify(JSON.stringify({ ok: true, delivered: "placeholder", event: "edf2f44", chat: "chat:wrX" })), stdout: "", stderr: "" }), ts: 2 };
 const ph = hintsOf(replRepl, realRes);
@@ -137,7 +137,7 @@ assert.ok(summary.includes("回复 hi · chat_reply") && !summary.includes("cons
 assert.ok(!replyHtml.includes('class="tool-result-line"'), "调成了不再摆回包 JSON 预览行");
 // 调成了的回复: 「谁 → 群 → 谁」搬到气泡头上了, 过程框里连摘要行都不留 (去处不再重复, 也不泄 base)
 assert.ok(!replyHtml.includes('class="handoff') && !replyHtml.includes("未命名群") && !replyHtml.includes("chat:wrX"), "成功的回复在过程框里不再有发送摘要行");
-assert.ok(!replyHtml.includes("在，我是这个群的管家 study。"), "回复正文就是下面的气泡, 过程里不再重复");
+assert.ok(!replyHtml.includes("在，我是这个群的领主 study。"), "回复正文就是下面的气泡, 过程里不再重复");
 // 状态不明 (没回包) 的回复: 仍可见, 不能因为隐藏成功行把「不确定」也藏了
 const lostHtml = turnOfCalls([replyUse]);
 assert.ok(lostHtml.includes("handoff") && lostHtml.includes("回复"), "调用中 / 无回包仍留摘要行");

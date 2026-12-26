@@ -203,7 +203,7 @@
   // 帖子 room 的帖号尾 6 位: 服务端给 rootPost (新 / 旧帖子 room 都带); 没有就取 id 末 6 位 (新 id `topic:<T>/<P>` 末段正是帖号)。
   var postTail = function (r) { return String(r.rootPost || r.id).slice(-6); };
   // 帖子 room 的可读名: 频道名已在频道框标题 / 侧栏分组上, 这里不再重复「频道名 · 帖 xxxxxx」。
-  // 优先级 = 显式 title > 管家总结的自动短名 alias > 首条人话缩略 firstAsk (服务端, 读账本算) > 旧的聊天名 > 「帖 xxxxxx」。
+  // 优先级 = 显式 title > 领主总结的自动短名 alias > 首条人话缩略 firstAsk (服务端, 读账本算) > 旧的聊天名 > 「帖 xxxxxx」。
   // firstAsk 排在自动聊天名之前: 帖子 room 的 chatNames 是从频道 / 工作目录派生的自动名 (形如「cc-wecom」), 会把首条人话挡住。
   var topicBase = function (r) { return r.title || r.alias || r.firstAsk || W.chatNames[r.id] || ('帖 ' + postTail(r)); };
   // 同一频道里两个帖子撞名 (比如同一句话开了两帖) 时追加「· 帖xxxxxx」消歧; 不撞名不追加。

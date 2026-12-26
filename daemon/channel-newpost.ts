@@ -38,7 +38,7 @@ export interface NewPostCaller {
   monitor: boolean;
   /** 引导化身 (只在本群 room 说话)。 */
   guide: boolean;
-  /** 是该频道 host 管家 (`wrc.channel.steward.<T>` 绑的身份) 的某个分身。 */
+  /** 是该频道 host 领主 (`wrc.channel.steward.<T>` 绑的身份) 的某个分身。 */
   hostClass: boolean;
   /** 是存档频道 room `chat:<T>` 的成员。 */
   archiveMember: boolean;
@@ -47,7 +47,7 @@ export interface NewPostCaller {
 export type NewPostGate = { ok: true } | { ok: false; status: 403; reason: string };
 
 /** 开新帖要过的硬门 —— **在 send_post 之前**判 (先发后判 = 帖子已经出去了才被拒, 外发收不回): 拒 monitor / 引导化身;
- *  其余调用方须是该频道 host 管家的分身, 或存档频道 room 的成员。judge 管不到这条路 (帖子 room 此刻还没有)。 */
+ *  其余调用方须是该频道 host 领主的分身, 或存档频道 room 的成员。judge 管不到这条路 (帖子 room 此刻还没有)。 */
 export const newPostGate = (c: NewPostCaller): NewPostGate => {
   if (c.monitor) return { ok: false, status: 403, reason: "perceptron 不发言, 更不开新帖 (它只 room_activate)" };
   if (c.guide) return { ok: false, status: 403, reason: "引导会话不开新帖" };

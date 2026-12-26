@@ -1,4 +1,4 @@
-// 频道引导 (人 2026-11-23 拍板: 「频道没有管家就该由 guide 接待并走引导绑定」)。
+// 频道引导 (人 2026-11-23 拍板: 「频道没有领主就该由 guide 接待并走引导绑定」)。
 //
 // 与群引导 (onboarding.ts / inbound.ts guideGate) 同构, 差别只在入口: 群是「bot 被拉进群,
 // 第一条人话进 guideGate」, 频道没有这个时刻 —— 频道里的 room 由第一条帖子事件才诞生, 而且每一条
@@ -13,8 +13,8 @@
 // 三条硬口径:
 //   ① 引导期不建 perceptron —— shared/room.ts 的唤醒规则「有 perceptron 只唤醒它」会把每一条
 //      没点名的人话从引导化身手里抢走, 引导就再也接不到话。
-//   ② 引导是**频道**粒度: 一个频道一个管家、一条引导。topic room 在绑定前没有 host (人话归引导),
-//      绑定后由管家每个 room 各坐一个分身 (settleBoundChannel)。
+//   ② 引导是**频道**粒度: 一个频道一个领主、一条引导。topic room 在绑定前没有 host (人话归引导),
+//      绑定后由领主每个 room 各坐一个分身 (settleBoundChannel)。
 //   ③ 绑定落 wrc.channel.steward.<topic_id> (bindSteward 经 channelOf 认频道, channel-posts
 //      的 learnChannel 保证未配对过帖子的频道也认得出), 落定后对引导所在的每个 topic room 做
 //      guideHandoffOps, 各 room 坐本 room 的 steward 分身当 host。
@@ -60,7 +60,7 @@ export const channelMonitorLeaveOps = (s: RoomState, at: number): RoomOp[] =>
   [...s.members.values()].filter((m) => m.role === "monitor")
     .flatMap((m) => leaveOps(s, m.who, DAEMON, at, "频道引导期, monitor 退场"));
 
-/** 管家还不在这个 room 里就补一条 join (绑定落定 / 换绑 / boot 自愈用)。 */
+/** 领主还不在这个 room 里就补一条 join (绑定落定 / 换绑 / boot 自愈用)。 */
 export const hostJoinOps = (s: RoomState, who: Who, at: number): RoomOp[] =>
   s.members.has(whoKey(who)) ? [] : [{ op: "join", at, room: s.id, who, ord: s.nextOrd, via: "invite", by: DAEMON }];
 

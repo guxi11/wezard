@@ -102,7 +102,7 @@ const configSteward = (): ((chat: string) => string | undefined) => {
   try {
     policy = loadConfig().config.chatPolicy;
   } catch {
-    // 没配置 / 配坏了: 那就没有管家绑定, founder 退回「本群的默认会话」。
+    // 没配置 / 配坏了: 那就没有领主绑定, founder 退回「本群的默认会话」。
   }
   return (chat) => policy[chat]?.steward;
 };
@@ -115,7 +115,7 @@ export interface MigrateOptions {
   stateDir?: string;
   dryRun?: boolean;
   now?: number;
-  /** 测试注入; 缺省从 loadConfig() 的 chatPolicy 读绑定管家。 */
+  /** 测试注入; 缺省从 loadConfig() 的 chatPolicy 读绑定领主。 */
   stewardOf?: (chat: string) => string | undefined;
 }
 

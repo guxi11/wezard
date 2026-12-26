@@ -54,9 +54,9 @@ export interface WorldFactWizard {
   /** 被克隆的那个 wizard —— 只在它不是 parent 时才有 (parent 克隆了别人)。 */
   forkOf?: string;
   bornAt?: number;
-  /** 分身的序号 (daemon/wizard.ts WizardRecord.ordinal); 有它 = 名字是 <管家名>-<序号>。 */
+  /** 分身的序号 (daemon/wizard.ts WizardRecord.ordinal); 有它 = 名字是 <领主名>-<序号>。 */
   ordinal?: number;
-  /** 它是所在聊天此刻的管家分身 (daemon/steward.ts isStewardTarget)。老 daemon 快照没有。 */
+  /** 它是所在聊天此刻的领主分身 (daemon/steward.ts isStewardTarget)。老 daemon 快照没有。 */
   steward?: boolean;
   /** 当前档位 (WizardRecord.tier, mini..ultra): 出生时记, set_model 换模型 / effort 后由 daemon 反查档位表更新。老 daemon 快照没有。 */
   tier?: string;
@@ -68,8 +68,8 @@ export interface WorldFactWizard {
   summary: string;
 }
 
-/** 管家表 (daemon/classes.ts) 的一行: <role, workspace> 唯一的人物设定。
- *  分身名是 <name>-<ordinal>; rolepage 只用 name 标「所属管家」。老 daemon 快照没有。 */
+/** 领主表 (daemon/classes.ts) 的一行: <role, workspace> 唯一的人物设定。
+ *  分身名是 <name>-<ordinal>; rolepage 只用 name 标「所属领主」。老 daemon 快照没有。 */
 export interface WorldFactClass { id: string; name: string; role: string; workspace: string }
 
 export interface WorldFactSchedule {
@@ -110,7 +110,7 @@ export interface WorldFacts {
   humanNames?: Readonly<Record<string, string>>;
   /** 微信 ClawBot 通道的账号状态, 每个绑定的微信用户一个群 (chat:wx_…)。 */
   weixin?: readonly WorldFactWeixin[];
-  /** 管家表 —— 群成员列表用它标出分身所属的管家。老 daemon 快照没有 = 只画名字。 */
+  /** 领主表 —— 群成员列表用它标出分身所属的领主。老 daemon 快照没有 = 只画名字。 */
   classes?: readonly WorldFactClass[];
   /** room 账本的快照 (daemon 现扫, svr 随快照带): 关系图与 room 视图的唯一来源。
    *  老 daemon 没有 = 只有轮次视图, 图退化成家谱。 */

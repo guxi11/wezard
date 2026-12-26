@@ -20,7 +20,7 @@ const cfg = ConfigSchema.parse({
   defaultChat: "user:home",
 });
 const store = bindWizardStore(loadWizardStore(join(ROOT, "wizards.json")));
-store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局管家", kind: "global-steward", bornAt: 1 });
+store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局领主", kind: "global-steward", bornAt: 1 });
 
 const handlers = new Map<string, (f: unknown) => Promise<void>>();
 const dispatched: unknown[] = [];

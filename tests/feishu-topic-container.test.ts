@@ -1,6 +1,6 @@
-// 飞书话题群 = 企微频道的同一概念 (容器 + 每个话题一个 room): 上层 (管家绑定 / 准入 / 开新话题 / 历史 / 展示) 不分是哪家。
+// 飞书话题群 = 企微频道的同一概念 (容器 + 每个话题一个 room): 上层 (领主绑定 / 准入 / 开新话题 / 历史 / 展示) 不分是哪家。
 //   ① shared/topic-room 的命名空间感知 helper (企微 `topic:` 行为不变; 飞书 `feishu:thread:` 认得出容器)
-//   ② channel-posts / steward: wrc.channel.steward.<容器 room id> 绑管家, 话题 room 经 channelOf 回到容器 → 同一个绑定
+//   ② channel-posts / steward: wrc.channel.steward.<容器 room id> 绑领主, 话题 room 经 channelOf 回到容器 → 同一个绑定
 //   ③ 开新话题 (chat_say 到容器): newPostChannelOf 认容器 + channelNewPost 开 `feishu:thread:<C>/<root>` room + registry.createThread 走中间件
 //   ④ 出站不被带偏: planOutbound 仍把飞书话题当 group 走 registry.send (回评根话题), 不当企微帖子
 //   ⑤ 准入: 话题 room 的 allowFrom 认容器群
@@ -64,17 +64,17 @@ const cfgOf = (steward: Record<string, string> = {}, name: Record<string, string
   ok("topic-room: 命名空间感知 (企微 topic: 不变, 飞书话题 → 容器键)");
 }
 
-// ── ② 管家绑定按容器 ──────────────────────────────────────────────────
+// ── ② 领主绑定按容器 ──────────────────────────────────────────────────
 {
   const store = loadWizardStore(join(ROOT, "wizards.json"));
   store.upsert("chat:A#fix", { identity: "chat:A#fix", name: "fix", description: "修东西的工人", bornAt: 2 });
   const bound = cfgOf({ [C]: "fix" });
   assert.equal(channelOf(bound, T), C, "话题 room → 容器");
   assert.equal(channelOf(bound, T + "#fix"), C, "带 slot 的化身 key 同样回到容器");
-  assert.equal(channelOf(bound, C), C, "绑过管家的容器键自己也认得出是频道");
+  assert.equal(channelOf(bound, C), C, "绑过领主的容器键自己也认得出是频道");
   assert.equal(channelOf(bound, "feishu:chat:oc_plain"), "", "没绑的普通飞书群不是频道");
   assert.equal(channelOf(bound, "feishu:user:ou_a"), "");
-  assert.equal(appointedChannelSteward(bound, T), "fix", "话题 room 复用容器的管家绑定");
+  assert.equal(appointedChannelSteward(bound, T), "fix", "话题 room 复用容器的领主绑定");
   assert.equal(stewardIdentityOf(bound, store, T), "chat:A#fix");
   assert.equal(stewardIdentityOf(bound, store, C), "chat:A#fix", "按容器键问 (seatChannelRoom 的口径) 同一个身份");
   assert.equal(appointedChannelSteward(cfgOf(), T), "", "没绑 → 不改变现状 (话题 room 各自默认会话)");
@@ -83,17 +83,17 @@ const cfgOf = (steward: Record<string, string> = {}, name: Record<string, string
   assert.equal(channelMonitorWanted(bound, store, C), true, "飞书容器不走新群引导 (needsOnboarding 只认 chat:), 绑与不绑都直接要 perceptron");
   assert.deepEqual(channelRefOf(bound, T), { channel: C, post: "om_root1" });
   assert.deepEqual(channelRefOf(bound, C), { channel: C, post: "" });
-  assert.deepEqual(knownChannels(bound), [C], "绑了管家的容器进已知频道表 (rolepage 的频道框)");
+  assert.deepEqual(knownChannels(bound), [C], "绑了领主的容器进已知频道表 (rolepage 的频道框)");
   assert.deepEqual(topicRoomsOf(bound, C, [T, "feishu:thread:oc_other/om_9", "feishu:chat:oc_topic", "chat:wrx"]), [T], "容器下的话题 room (绑定落定 / 换绑时每个 room 补本 room 的 host 实例)");
   assert.equal(channelNameOf(cfgOf({ [C]: "fix" }, { [C]: "运营话题群" }), C), "运营话题群", "频道名表按容器键");
-  ok("channel-posts / steward: wrc.channel.steward.<容器 room id> 绑管家, 话题 room 复用");
+  ok("channel-posts / steward: wrc.channel.steward.<容器 room id> 绑领主, 话题 room 复用");
 }
 
 // ── ③ 开新话题 ───────────────────────────────────────────────────────
 {
   const bound = cfgOf({ [C]: "fix" });
   const chOf = (b: string) => channelOf(bound, b);
-  assert.equal(newPostChannelOf(C, chOf), C, "已绑管家的容器 = 开新话题虚地址");
+  assert.equal(newPostChannelOf(C, chOf), C, "已绑领主的容器 = 开新话题虚地址");
   assert.equal(newPostChannelOf(" " + C + " ", chOf), C);
   assert.equal(newPostChannelOf(T, chOf), undefined, "话题 room 不是虚地址: 在里面说话 = 评论根话题");
   assert.equal(newPostChannelOf("feishu:chat:oc_plain", chOf), undefined, "没认出的群不算 (isContainer 另问传输)");

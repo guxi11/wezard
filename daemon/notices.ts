@@ -51,7 +51,7 @@ const none: Section = { text: "", keys: [] };
 export interface Via { human?: { channel: string } }
 
 /** 一次唤醒注入要额外挂的尾巴 (room-hub 按触发行算, injectText 在 pane 放行之后交给 noticeSuffixFor):
- *  `lead` 排在名册增量前面 (点名提示 / 管家自查), `via` 说明这次注入是从哪来的。 */
+ *  `lead` 排在名册增量前面 (点名提示 / 领主自查), `via` 说明这次注入是从哪来的。 */
 export interface WakeTail {
   lead: readonly Part[]; via: Via;
   /** 这一轮的出处 (最后一条人话触发行): paste 时作 injectText 的 channel / speaker, 与 reload 后 turnOpening 读回的同一条规则。 */
@@ -64,10 +64,10 @@ export interface NoticeBox {
   post: (audience: readonly string[], n: Notice | string) => void;
   /** 取走并清空某个 wizard 的待投递变动。 */
   drain: (target: string) => Notice[];
-  /** 这一次注入的整条尾巴 (前置段 + 管家公告 + 名册 + 挂起事项), 并把挂了什么记进窗口。
+  /** 这一次注入的整条尾巴 (前置段 + 领主公告 + 名册 + 挂起事项), 并把挂了什么记进窗口。
    *  `carried` = 同一次注入里尾巴之前的文本 (宪章 preamble + 正文)。 */
   suffix: (target: string, via: Via, lead: readonly Part[], carried?: string) => string;
-  /** 注入确认成功 (`pasted` = 真正贴进去的整段): 需要确认才推进的 (管家公告游标) 在这里推进。 */
+  /** 注入确认成功 (`pasted` = 真正贴进去的整段): 需要确认才推进的 (领主公告游标) 在这里推进。 */
   commit: (target: string, pasted: string) => void;
   /** 它的上下文不再含有之前挂过的那些 (/clear / 压缩 / 新宪章): 窗口清零。 */
   forget: (target: string) => void;
@@ -255,7 +255,7 @@ export const createNoticeBox = (o: {
   snapshot?: (target: string) => (() => readonly SnapRow[]) | undefined;
   seen?: SeenRing;
   cwdOf?: (target: string) => string;
-  /** 管家公告栏 (class-bulletin.ts): 尾巴现算 + 确认后推进游标。 */
+  /** 领主公告栏 (class-bulletin.ts): 尾巴现算 + 确认后推进游标。 */
   bulletin?: { tail: (target: string, carried: string) => string; commit: (target: string, pasted: string) => void };
 } = {}): NoticeBox => {
   const max = o.max ?? 24;
@@ -275,7 +275,7 @@ export const createNoticeBox = (o: {
     drain,
     suffix: (target, via, lead, carried = "") => {
       const seen = ring.of(target);
-      // 管家公告不进去重窗口: 它有自己的游标, 只在确认贴进去后推进。
+      // 领主公告不进去重窗口: 它有自己的游标, 只在确认贴进去后推进。
       const bulletin: Part = () => ({ text: o.bulletin?.tail(target, carried) ?? "", keys: [] });
       const parts = [...lead, bulletin, rosterPart(drain(target), o.cwdOf?.(target) ?? "", o.snapshot?.(target)), ...(o.digest ? [o.digest(target, via)] : [])];
       const secs = parts.map((p) => p(seen));
@@ -297,7 +297,7 @@ export const noticeBox = (): NoticeBox | undefined => bound;
 /** 注入边界上取一次尾巴。`lead` 是排在名册前面的段 (人那条路径上的点名提示)。
  *  slash 命令按行解析, 尾巴上多挂一段会让它不再被识别成命令 —— 这类注入直接跳过
  *  (信箱不清空, 窗口不前进, 等下一条普通消息)。没绑信箱时前置段照样给, 只是不去重。
- *  `text` 可以带着宪章 preamble (preamble 只挂在非斜杠注入上, 所以斜杠判定不变): 管家公告据此不重挂。 */
+ *  `text` 可以带着宪章 preamble (preamble 只挂在非斜杠注入上, 所以斜杠判定不变): 领主公告据此不重挂。 */
 export const noticeSuffixFor = (target: string, text: string, via: Via = {}, lead: readonly Part[] = []): string => {
   if (text.trimStart().startsWith("/")) return "";
   const box = noticeBox();
@@ -313,7 +313,7 @@ export interface Subject { parent?: string; description?: string; owners?: reado
 /** 收件人 `t` 该不该听到关于 `who` 的变动 —— 只有会改变它接下来怎么做的才算:
  *  - 长住且有职责的 (没有 parent、写了 description): 同群都该知道, 别人照它的职责派活、按名字找它。
  *  - 克隆 / 帮手 (有 parent): 只是生它那位与拉它进工单那位手上的活。不往上走家谱 —— 孙辈是子
- *    wizard 自己的事: 回归测试的一整批临时克隆曾这样从跑测试那位一路刷到群管家。
+ *    wizard 自己的事: 回归测试的一整批临时克隆曾这样从跑测试那位一路刷到群领主。
  *  - 没有 parent 也没写职责的 (还没自我介绍的新会话、forget 之后残留的冷记录): 谁也不告诉;
  *    它写下职责那一刻 (job 事件) 才算登场。 */
 export const hears = (who: Subject) => (t: string): boolean =>

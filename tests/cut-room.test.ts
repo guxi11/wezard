@@ -134,9 +134,9 @@ const mkRegistry = (client: FakeWecomClient) => {
 // ── 3. 入站 ─────────────────────────────────────────────────────────────
 {
   const store = bindWizardStore(loadWizardStore(join(ROOT, "wizards.json")));
-  store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局管家", kind: "global-steward", bornAt: 1 });
-  // 群里有记录的管家 = 不是新群 (否则先走 onboarding 引导, 与本测试要看的入站落 room 无关)
-  for (const c of ["chat:wrG", "chat:wrBound", "chat:wrTarget"]) store.upsert(c, { identity: c, name: c.slice(5), description: "群管家", kind: "worker", bornAt: 1 });
+  store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局领主", kind: "global-steward", bornAt: 1 });
+  // 群里有记录的领主 = 不是新群 (否则先走 onboarding 引导, 与本测试要看的入站落 room 无关)
+  for (const c of ["chat:wrG", "chat:wrBound", "chat:wrTarget"]) store.upsert(c, { identity: c, name: c.slice(5), description: "群领主", kind: "worker", bornAt: 1 });
   const bound = new Map<string, string>([["chat:wrBound", "chat:wrTarget"]]);
   const existing = new Set<string>();
   const dispatched: Array<{ channel?: string; principal: string; speaker?: string; text: string }> = [];

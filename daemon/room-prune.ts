@@ -5,7 +5,7 @@
 //   · host —— 保留 (移掉会换 host, 且未点名的人话按 host 落账)
 //   · 本 room 有未结 duty —— 保留 (移掉会把它的账取消掉)
 //   · keepRecentMs 内在本 room 说过话 (origin 不是 migrate) —— 保留
-//   · 本群的默认身份 (target === room id) 与本群管家 —— 保留 (群不能因为清理而没人接)
+//   · 本群的默认身份 (target === room id) 与本群领主 —— 保留 (群不能因为清理而没人接)
 //   · 订阅了这个 room (watch) —— 保留
 // 其余 (迁移进来的历史实例 / 名册已无记录的 uid) 一律离开, why 里写清依据。
 import { DAEMON, applyOp, holderOf, leaveOps, openDuties, roomHost, sameWho } from "../shared/room.js";
@@ -17,7 +17,7 @@ export interface PruneCtx {
   keepRecentMs: number;
   /** uid → 名册记录; undefined = 名册已没有这个身份。 */
   rec: (uid: string) => { target: string; name: string } | undefined;
-  /** 本群被绑定的管家 uid (没有就是没绑 / 解析不出)。 */
+  /** 本群被绑定的领主 uid (没有就是没绑 / 解析不出)。 */
   stewardUid?: string;
 }
 
@@ -57,7 +57,7 @@ export const selectRoomPrune = (s: RoomState, ctx: PruneCtx): RoomPrunePlan => {
       : mine ? "duty " + mine
       : lastAt && ctx.now - lastAt <= ctx.keepRecentMs ? hours(ctx.now - lastAt) + " 前说过话"
       : rec && rec.target === s.id ? "本群默认身份"
-      : ctx.stewardUid && who.id === ctx.stewardUid ? "本群管家"
+      : ctx.stewardUid && who.id === ctx.stewardUid ? "本群领主"
       : m.watch ? "订阅中"
       : "";
     if (why) { keep.push({ who, name, why }); continue; }

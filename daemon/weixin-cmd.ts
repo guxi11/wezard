@@ -85,7 +85,7 @@ export interface BoundDeps {
 }
 
 /** 绑定落定: 进 allowFrom、生默认 wizard —— 与企微群聊首条消息同一套。聊天不再命名
- *  (2026-11-16): 微信群也一样用 chat id 标识; 默认 wizard (该群的管家) 的**名字**按
+ *  (2026-11-16): 微信群也一样用 chat id 标识; 默认 wizard (该群的领主) 的**名字**按
  *  微信短名落一个 —— 只填空 (身份已有名字不动), 窗口名/点名靠它。返回给绑定卡的是 chat id。 */
 export const makeOnBound = ({ cfg, sourcePath, log, hasSession, newSession }: BoundDeps) =>
   async (acct: WxAccount, wantName: string): Promise<string> => {

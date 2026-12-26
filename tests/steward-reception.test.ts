@@ -1,4 +1,4 @@
-// v3 P3 接待闭环 (inbound 集成): 全新聊天的裸消息 → 管家接待解析 → 新化身注册 →
+// v3 P3 接待闭环 (inbound 集成): 全新聊天的裸消息 → 领主接待解析 → 新化身注册 →
 // 在身份工作区 ensureSession → dispatch 落到该化身。第二条消息不再重复 spawn。
 // 存量聊天 (untagged 记录在) 裸消息仍落 base, 且不触发任何 spawn —— 行为零变化。
 import assert from "node:assert/strict";
@@ -17,9 +17,9 @@ const cfg = ConfigSchema.parse({
   defaultChat: "user:home",
 });
 
-// 名册: 家的默认会话 = 全局管家 (boot markGlobalSteward 之后的世界); 测试聊天 user:tester 还没有任何记录。
+// 名册: 家的默认会话 = 全局领主 (boot markGlobalSteward 之后的世界); 测试聊天 user:tester 还没有任何记录。
 const store = bindWizardStore(loadWizardStore(join(ROOT, "wizards.json")));
-store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局管家", kind: "global-steward", bornAt: 1 });
+store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局领主", kind: "global-steward", bornAt: 1 });
 
 const handlers = new Map<string, (f: unknown) => Promise<void>>();
 const replies: string[] = [];
@@ -56,7 +56,7 @@ const msgOf = (text: string) => ({
 });
 const send = async (text: string): Promise<void> => { await handlers.get("message.text")!(msgOf(text)); };
 
-// ── 新聊天: 裸消息 → 全局管家化身, 起在身份工作区 ──────────────────────────
+// ── 新聊天: 裸消息 → 全局领主化身, 起在身份工作区 ──────────────────────────
 await send("你好, 帮我看看这个仓库");
 const target = "user:tester#gsw";
 assert.equal(spawned.length, 1, "第一条裸消息触发一次 spawn");
@@ -64,9 +64,9 @@ assert.equal(spawned[0]!.target, target);
 assert.equal(spawned[0]!.opts.cwd, "/home/ws", "新化身起在身份工作区, 不是兜底目录");
 assert.equal(spawned[0]!.opts.silent, true);
 assert.equal(dispatched.length, 1);
-assert.equal(dispatched[0]!.principal, target, "消息投给管家化身, 不是 untagged 兜底");
+assert.equal(dispatched[0]!.principal, target, "消息投给领主化身, 不是 untagged 兜底");
 assert.ok(dispatched[0]!.text.includes("你好"), "正文原样");
-// 化身记录已注册: 身份/名字/种类对齐全局管家。
+// 化身记录已注册: 身份/名字/种类对齐全局领主。
 const rec = store.get(target);
 assert.equal(rec?.identity, "user:home");
 assert.equal(rec?.name, "gsw");
@@ -81,16 +81,16 @@ assert.equal(dispatched.length, 2);
 assert.equal(dispatched[1]!.principal, target);
 
 // ── worker 跨群点名: 沿用它唯一那条会话, 不在本群新开化身 / pane ────────────
-// 按群隔离会话只属于管家 (人 2026-11-17); worker 从别的聊天被点名落锚点。
+// 按群隔离会话只属于领主 (人 2026-11-17); worker 从别的聊天被点名落锚点。
 store.upsert("user:home#helper", { identity: "user:home#helper", name: "helper", kind: "worker", bornAt: 3 });
 attached.add("user:home#helper");
 await send(".helper 跨群来问一句");
 assert.equal(dispatched.at(-1)!.principal, "user:home#helper", "worker 跨群点名 → 它自己的那条会话");
 assert.equal(spawned.length, 1, "worker 跨群点名不触发 spawn");
 assert.equal(store.all().filter((w) => w.identity === "user:home#helper").length, 1, "不在本群落新化身记录");
-// 对照: 管家在新群点名开的是本群化身 (上面 user:tester#gsw), 不是 user:home 那条。
-await send(".gsw 管家在吗");
-assert.equal(dispatched.at(-1)!.principal, target, "点名全局管家 → 本群化身 (按群隔离)");
+// 对照: 领主在新群点名开的是本群化身 (上面 user:tester#gsw), 不是 user:home 那条。
+await send(".gsw 领主在吗");
+assert.equal(dispatched.at(-1)!.principal, target, "点名全局领主 → 本群化身 (按群隔离)");
 
 // ── 存量聊天 (untagged 记录在): 裸消息仍落 base, 零 spawn ────────────────
 store.upsert("user:oldchat", { identity: "user:oldchat", name: "old", bornAt: 2 });

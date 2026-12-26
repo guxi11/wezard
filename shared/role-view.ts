@@ -168,7 +168,7 @@ export const messageOfPost = (p: PostDetailRecord): Msg => ({
 
 /** 全部消息 (轮次折叠出来的 + notify 贴进来的), 按时间合并。
  *  分身之间不做任何改写: 同身份的两个分身 (corps-1 / corps-15) 的 from/to 各是各的 ——
- *  人 2026-11-22 拍板, 同管家的分身是独立节点、独立会话页, 不混杂。 */
+ *  人 2026-11-22 拍板, 同领主的分身是独立节点、独立会话页, 不混杂。 */
 export const allMessages = (records: readonly DetailRecord[], now: number): Msg[] => {
   const echoes = injectEchoesOf(records);
   return [...convTurns(records, now).flatMap((r) => messagesOfTurn(r, echoes)), ...records.filter(isPost).map(messageOfPost)]

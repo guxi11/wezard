@@ -63,7 +63,7 @@ const lines = (s: string): string[] => s.split(String.fromCharCode(10));
   const ls = lines(text);
   assert.ok(ls.length <= ROSTER_L0_MAX_LINES, "L0 总行数 ≤ " + ROSTER_L0_MAX_LINES + ", 实际 " + ls.length);
   assert.ok(ls.some((l) => l.includes("me")), "自己在场");
-  assert.ok(ls.some((l) => l.includes("steward")), "本群管家在场");
+  assert.ok(ls.some((l) => l.includes("steward")), "本群领主在场");
   assert.ok(ls.some((l) => l.includes("app")), "学徒永远在场 (即使不活跃)");
   assert.ok(!text.includes("old"), "48h 外的本群成员不进 L0");
   assert.ok(!text.includes("far"), "别的聊天不进 L0");

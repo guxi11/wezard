@@ -43,7 +43,7 @@ export interface RoomFact {
   kind: RoomKind;
   /** host 起的显示别名 (room_open 的 title 或 room_name 改的); 空 = 没起名, 显示名回落到聊天名 / 成员。 */
   title: string;
-  /** 频道帖管家总结的自动短名 (alias op fold); 显式 title 优先, 缺省 = 没有。 */
+  /** 频道帖领主总结的自动短名 (alias op fold); 显式 title 优先, 缺省 = 没有。 */
   alias?: string;
   /** 群公告; 空 = 没有。 */
   notice: string;
@@ -82,8 +82,8 @@ const shortSourceId = (id: string): string => {
   return bare.length > 10 ? bare.slice(0, 8) + "…" : bare;
 };
 
-/** 频道的 host 身份 (频道 → 管家的绑定, 不是某个 room 的分身): identity = 管家 id (解析不到管家就是绑定里的名字),
- *  name = 管家名。 */
+/** 频道的 host 身份 (频道 → 领主的绑定, 不是某个 room 的分身): identity = 领主 id (解析不到领主就是绑定里的名字),
+ *  name = 领主名。 */
 export interface ChannelHost { identity: string; name: string }
 
 /** channel-posts 映射的读侧形状 (由调用方注入; shared 不 import daemon)。

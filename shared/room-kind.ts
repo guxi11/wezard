@@ -27,7 +27,7 @@ export interface KindSpec {
   wakeHostOnHuman: boolean;
   /** 新 room 走 onboarding 引导 (只有新群: onboarding.ts 要 `chat:` 群 id)。 */
   onboarding: boolean;
-  /** host 管家按容器绑定 (wrc.channel.steward.<container>): container 是绑定点, thread 每帖一个分身。 */
+  /** host 领主按容器绑定 (wrc.channel.steward.<container>): container 是绑定点, thread 每帖一个分身。 */
   hostByContainer: boolean;
   /** 可作为 `send` 的落点 (container 只是开新帖的地址)。 */
   writable: boolean;
@@ -59,7 +59,7 @@ export const KIND_SPECS: Readonly<Record<RoomKindV2, KindSpec>> = {
   container: {
     bound: false, wakeHostOnHuman: false, onboarding: false, hostByContainer: true, writable: false, mark: "群",
     requires: ["createThread"], wants: ["history"],
-    degrade: "不是可写 room, 只是开新帖的地址 + host 管家的绑定点; 无 history 则 read_channel 不可用",
+    degrade: "不是可写 room, 只是开新帖的地址 + host 领主的绑定点; 无 history 则 read_channel 不可用",
   },
   me: {
     bound: true, wakeHostOnHuman: true, onboarding: false, hostByContainer: false, writable: true, mark: "单",

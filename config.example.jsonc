@@ -66,7 +66,7 @@
   //     }
   //   }
   //
-  // 带账号前缀的 id 也用在 chatPolicy 的键上, 例如 "feishu@sales:chat:oc_xxx": { "steward": "<管家类名>" }
+  // 带账号前缀的 id 也用在 chatPolicy 的键上, 例如 "feishu@sales:chat:oc_xxx": { "steward": "<领主类名>" }
   // (同一个群在默认账号下是另一个键 "feishu:chat:oc_xxx")。
 
   // ── Daemon (resident process) ─────────────────────────────────────
@@ -195,7 +195,7 @@
 
   // ── 按难度分档的模型 ─────────────────────────────────────────────
   // spawn_wizard / clone_wizard 按 wrc.defaultCli 选后端档位; 显式 model / effort 优先。
-  // 管家档位由 router 设置；各 CLI 的模型和 effort 在对应后端下配置。
+  // 领主档位由 router 设置；各 CLI 的模型和 effort 在对应后端下配置。
   "models": {
     "router": "standard",
     "backends": {

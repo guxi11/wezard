@@ -1,4 +1,4 @@
-// 类迁移 (P1): 管家身份 → 类 + 有序号实例; 计划是纯函数, 执行幂等且失败安全。
+// 类迁移 (P1): 领主身份 → 类 + 有序号实例; 计划是纯函数, 执行幂等且失败安全。
 // 验收: 5 化身按 bornAt → x-1..x-5 (锚点 target / identity 不变) / 第二次 0 写 /
 // 冲突整组跳过 (同 workspace、-数字 结尾、无名、超长、撞名) / 类改名同步实例名 /
 // byName 类名 → 锚点实例 / 自由名避开类名空间。
@@ -43,12 +43,12 @@ try {
     const wizFile = join(scratch("mig"), "wizards.json");
     const clsFile = join(scratch("mig"), "classes.json");
     seed(wizFile, [
-      wiz("chat:A", { name: "x", description: "A 群管家", memory: ["记住 A"], bornAt: 10, workspace: "/tmp/ws/" }),
+      wiz("chat:A", { name: "x", description: "A 群领主", memory: ["记住 A"], bornAt: 10, workspace: "/tmp/ws/" }),
       wiz("chat:C#two", { identity: "chat:A", name: "x", bornAt: 20, description: "C 的写法" }),
       wiz("chat:D#three", { identity: "chat:A", name: "x", bornAt: 30 }),
       wiz("chat:E#four", { identity: "chat:A", name: "x", bornAt: 40 }),
       wiz("chat:B#one", { identity: "chat:A", name: "x", bornAt: 50 }),
-      // 非管家: 一个字节都不迁。
+      // 非领主: 一个字节都不迁。
       { target: "chat:W#worker", identity: "chat:W#worker", kind: "worker", name: "w1", description: "", bornAt: 5, memory: [] },
       { target: "chat:AP", identity: "chat:AP", kind: "apprentice", name: "app", description: "", bornAt: 6, memory: [] },
     ]);
@@ -57,13 +57,13 @@ try {
     const classes = loadClassStore(clsFile);
 
     const plan = planClasses(store.all(), [], () => "");
-    assert.equal(plan.classes.length, 1, "只有管家那组建类");
+    assert.equal(plan.classes.length, 1, "只有领主那组建类");
     const cls = plan.classes[0]!;
     assert.equal(cls.id, "chat:A", "类 id = 原 identity (锚点 target)");
     assert.equal(cls.name, "x");
     assert.equal(cls.role, "steward");
     assert.equal(cls.workspace, "/tmp/ws", "workspace 规范化");
-    assert.equal(cls.description, "A 群管家", "身份字段取锚点");
+    assert.equal(cls.description, "A 群领主", "身份字段取锚点");
     assert.deepEqual(cls.memory, ["记住 A"]);
     assert.equal(cls.nextOrdinal, 6, "nextOrdinal = n + 1");
     assert.equal(cls.createdAt, 10, "createdAt = 组内最早出生");
@@ -93,7 +93,7 @@ try {
       assert.equal(rec.identity, "chat:A");
       assert.equal(rec.target, t);
     }
-    // 非管家组原样。
+    // 非领主组原样。
     assert.equal(store.get("chat:W#worker")!.ordinal, undefined);
     assert.equal(store.get("chat:W#worker")!.name, "w1");
     assert.equal(store.get("chat:AP")!.name, "app");
@@ -174,7 +174,7 @@ try {
     assert.deepEqual(plan.renames.map((r) => r.target).sort(), ["chat:P", "chat:V"]);
     const skipped = plan.conflicts.filter((c) => c.startsWith("skip:"));
     assert.equal(skipped.length, 5);
-    assert.ok(skipped.some((c) => c.includes("chat:Q") && c.includes("同占")), "同 workspace 两个管家 → 待人确认合并");
+    assert.ok(skipped.some((c) => c.includes("chat:Q") && c.includes("同占")), "同 workspace 两个领主 → 待人确认合并");
     assert.ok(skipped.some((c) => c.includes("chat:R") && c.includes("-数字")), "名字以 -2 结尾");
     assert.ok(skipped.some((c) => c.includes("chat:S") && c.includes("没有名字")));
     assert.ok(skipped.some((c) => c.includes("chat:T") && c.includes("28")));

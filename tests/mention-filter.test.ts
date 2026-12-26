@@ -113,7 +113,7 @@ const run = async (botNames: string[], bodies: Array<Record<string, unknown>>): 
   // 频道原生帧 (chatid = 帖子群) 要先配上频道映射才进主路 (配对超时的原生帧被丢弃, 不走引导)。
   learnChannelPost(cfg, "chat:G", "topicG", "p1");
   const store = bindWizardStore(loadWizardStore(join(ROOT, "wizards.json")));
-  store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局管家", kind: "global-steward", bornAt: 1 });
+  store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局领主", kind: "global-steward", bornAt: 1 });
   store.upsert("chat:G#fix", { identity: "chat:G#fix", name: "fix", description: "工人", bornAt: 2 });
   const handlers = new Map<string, (f: unknown) => Promise<void>>();
   let dispatched = 0;

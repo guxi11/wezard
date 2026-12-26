@@ -1,5 +1,5 @@
 // v3 P6 (§7 学徒): 每 bot 实例唯一、代表人、连续唯一会话。
-// Part A: boot 落位 —— home 是单聊时建档 (home 的 slot, 不占默认会话/全局管家锚点),
+// Part A: boot 落位 —— home 是单聊时建档 (home 的 slot, 不占默认会话/全局领主锚点),
 //         幂等; home 非单聊不造幽灵; 名字来自 config。
 // Part B: 锁定 —— evictStaleName 永不顶学徒; /new 被拦 (整理记忆 + 原会话继续, 不换会话);
 //         /kill 被拦; 定时任务 fresh 恒 false (显式 true 也不行)。
@@ -41,7 +41,7 @@ store.upsert("user:home", { identity: "user:home", name: "gsw", kind: "global-st
 const cfg = cfgOf();
 const a1 = ensureApprentice(store, "user:home", cfg.wrc.apprentice.name);
 assert.equal(a1.created, true);
-assert.equal(a1.target, "user:home#apprentice", "学徒住在 home 单聊的一个 slot, 不占默认会话 (那是全局管家锚点)");
+assert.equal(a1.target, "user:home#apprentice", "学徒住在 home 单聊的一个 slot, 不占默认会话 (那是全局领主锚点)");
 const rec = store.get(a1.target)!;
 assert.equal(rec.kind, "apprentice");
 assert.equal(rec.name, "学徒");
@@ -176,7 +176,7 @@ assert.ok(!charterPlain.includes("学徒"), "普通身份不带学徒章");
 // (approval.ts 的 HTTP 流不在此测; 这里钉判定函数的输入输出关系 —— 用 isApprentice 的
 //  面即可, approval 侧同一谓词。)
 assert.equal(isApprentice(store2, anchor2), true);
-assert.equal(isApprentice(store2, "user:home"), false, "全局管家不享受学徒的特殊纪律");
+assert.equal(isApprentice(store2, "user:home"), false, "全局领主不享受学徒的特殊纪律");
 
 // 巡检装配: config 是权威。
 const mkRegistry = (): TaskRegistry => {

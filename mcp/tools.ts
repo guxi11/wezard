@@ -448,15 +448,15 @@ export const createCorpsServer = (): McpServer => {
       title: "Bind a steward for a brand-new chat (onboarding only)",
       description:
         "**只有新群引导会话能调** (引导期由 daemon 起在 <chat>#guide 的那个), 其余调用 403 —— 已绑过 / 绑定完成就不要再调。"
-        + "把本群管家定下来: 给 workspace (目录; 要新建就 create:true —— 只建最后一级, 父目录必须已存在, 且必须在 $HOME 下) 或给 name (已有管家)。"
-        + "人一句话里的三件事可以一次办完: workspace + create (目录) + name (给**新**管家起的名字, 与 workspace 同给; 分身会叫 <name>-1) + roomName (本群显示名)。"
-        + "成功 = 绑定完成、引导结束: 管家进 room 接手, 人的原话连 duty 一起转给它; 你这一轮到此为止, 不要再说话、不要再调工具。"
-        + "失败 = 4xx 带原因 (目录不存在 / 父目录不在 / 名字没认出 / 管家名被占用或非法), 引导继续, 用 chat_reply 向人追问或如实回报。"
-        + "绑定之外的任何要求都不要自己做 —— 绑定后连原话一起交给管家。",
+        + "把本群领主定下来: 给 workspace (目录; 要新建就 create:true —— 只建最后一级, 父目录必须已存在, 且必须在 $HOME 下) 或给 name (已有领主)。"
+        + "人一句话里的三件事可以一次办完: workspace + create (目录) + name (给**新**领主起的名字, 与 workspace 同给; 分身会叫 <name>-1) + roomName (本群显示名)。"
+        + "成功 = 绑定完成、引导结束: 领主进 room 接手, 人的原话连 duty 一起转给它; 你这一轮到此为止, 不要再说话、不要再调工具。"
+        + "失败 = 4xx 带原因 (目录不存在 / 父目录不在 / 名字没认出 / 领主名被占用或非法), 引导继续, 用 chat_reply 向人追问或如实回报。"
+        + "绑定之外的任何要求都不要自己做 —— 绑定后连原话一起交给领主。",
       inputSchema: currentAddressSchema({
-        workspace: z.string().optional().describe("管家的工作目录 (绝对路径或 ~ 开头)。要建目录就同时给 create:true。"),
+        workspace: z.string().optional().describe("领主的工作目录 (绝对路径或 ~ 开头)。要建目录就同时给 create:true。"),
         create: z.boolean().optional().describe("workspace 不存在时建它 (只建最后一级; 父目录必须已存在; 必须在 $HOME 下)。"),
-        name: z.string().optional().describe("给新管家起的名字 (与 workspace 同给; 管家名, 分身为 <name>-1, 全机唯一); 只给 name 不给 workspace = 绑一个已有管家。"),
+        name: z.string().optional().describe("给新领主起的名字 (与 workspace 同给; 领主名, 分身为 <name>-1, 全机唯一); 只给 name 不给 workspace = 绑一个已有领主。"),
         roomName: z.string().optional().describe("顺手把本群起个显示名 (rolepage 用)。"),
       }),
     },
@@ -494,7 +494,7 @@ export const createCorpsServer = (): McpServer => {
         room: z.string().describe(ROOM_DOC),
         name: z.string().optional().describe("新的显示名, 一句话, 最多 60 字; 空串 = 清除。"),
         notice: z.string().optional().describe("群公告正文, 最多 500 字 (空白会折成单个空格); 空串 = 清除。"),
-        auto: z.boolean().optional().describe("自动短名 (频道帖管家总结用): true = 只写自动短名 (不碰显式 title, 已有显式 title 时忽略), 仅该帖的频道管家 / host 可调。"),
+        auto: z.boolean().optional().describe("自动短名 (频道帖领主总结用): true = 只写自动短名 (不碰显式 title, 已有显式 title 时忽略), 仅该帖的频道领主 / host 可调。"),
       }),
     },
     async ({ room, name, notice, auto }) =>
@@ -682,7 +682,7 @@ export const createCorpsServer = (): McpServer => {
     "room_unbind",
     {
       title: "Unbind an info source from this room (host / human only)",
-      description: "解除本 room 对一个信息源的绑定 (只有目标 room 的 host 或人能解)。解绑后源**回落恒等**: 群源回到自己的 1:1 room (原 room 与管家分身原样保留); 存量的帖子源 (早先 room_bind 过的) 回落成帖子自己的 room (下一条消息时才按需诞生, lazy)。之后再想合并对话就重新 room_bind。",
+      description: "解除本 room 对一个信息源的绑定 (只有目标 room 的 host 或人能解)。解绑后源**回落恒等**: 群源回到自己的 1:1 room (原 room 与领主分身原样保留); 存量的帖子源 (早先 room_bind 过的) 回落成帖子自己的 room (下一条消息时才按需诞生, lazy)。之后再想合并对话就重新 room_bind。",
       inputSchema: currentAddressSchema({
         source: z.string().describe("要解绑的源 base principal (与 room_bind 时给的一样)。"),
         room: z.string().optional().describe("从哪个 room 解: 缺省 = 唤醒你这一轮的 room。"),
@@ -940,10 +940,10 @@ export const createCorpsServer = (): McpServer => {
     {
       title: "Name yourself / declare your job",
       description:
-        "修改 name、description 或 expertise。不给 to = 改自己; 给 to (分身名, 带不带点都认) = 改那个成员 —— 只有它的直属 parent 或管家分身能改。目标是分身时 name 是**新管家名** (该管家的全部分身同步成 新管家名-N, 序号不变; 形如 X-3 的名字直接拒)。返回落定名; 管家改名附管家名与分身清单。",
+        "修改 name、description 或 expertise。不给 to = 改自己; 给 to (分身名, 带不带点都认) = 改那个成员 —— 只有它的直属 parent 或领主分身能改。目标是分身时 name 是**新领主名** (该领主的全部分身同步成 新领主名-N, 序号不变; 形如 X-3 的名字直接拒)。返回落定名; 领主改名附领主名与分身清单。",
       inputSchema: currentAddressSchema({
-        to: z.string().optional().describe("要改谁: 成员的地址 (分身名 / 管家名, 例如 `corps-2` 或 `.corps-2`)。不传 = 改自己。"),
-        name: z.string().optional().describe("新名字, 1-32 位字母/数字/`_`/`-`, 全机唯一。分身 = 新管家名 (不以 -数字 结尾)。不改就别传。"),
+        to: z.string().optional().describe("要改谁: 成员的地址 (分身名 / 领主名, 例如 `corps-2` 或 `.corps-2`)。不传 = 改自己。"),
+        name: z.string().optional().describe("新名字, 1-32 位字母/数字/`_`/`-`, 全机唯一。分身 = 新领主名 (不以 -数字 结尾)。不改就别传。"),
         description: z.string().optional().describe("一句话职责, 例如 '盯 corps 主仓的重构与发版'。不改就别传。"),
         expertise: z.string().optional().describe("一句话专长: 熟哪块代码 / 领域, 例如 'rolepage 前端 (web/chat.js · role-view)'。名册与 delegate 候选行都显示它, 任务与它重叠时可据此选择。传 '-' 清掉。"),
       }),
@@ -962,7 +962,7 @@ export const createCorpsServer = (): McpServer => {
     {
       title: "Roster pyramid: 在场 → 本群 → 全机",
       description:
-        "名册是金字塔, 默认只给 **L0 在场** (≤12 行): 你 + 本群管家 + 本聊天 48h 内动过的化身, 各一行, 尾行全机普查 (N 身份 · M 群 · 忙/闲/冷)。\n" +
+        "名册是金字塔, 默认只给 **L0 在场** (≤12 行): 你 + 本群领主 + 本聊天 48h 内动过的化身, 各一行, 尾行全机普查 (N 身份 · M 群 · 忙/闲/冷)。\n" +
         "**升级靠显式参数**: `chat` (聊天名) = **L1 本群** 该聊天全部化身含冷的, 带职责/最近/家谱 (≤40 行); `scope:\"all\"` = **L2 组团** 每个聊天一行名字概览 (≤60 行); 单个成员的详情用 `peek_peer`。\n" +
         "**自动降级**: 你的 ctx 到交接线时只回 L0 并注明 —— 那时候也别拉大表。\n" +
         "`query` 匹配名字/职责/地址, `cwd` 反查工作区, `alive:true` 只看活着的; 这些过滤器对每一层都生效。问了一个名字、它不在本群在场名单里时, L0 尾行会提示升级参数。这是你感知同伴的唯一入口 —— 拿到名字再 chat_ask / peek_peer。",
@@ -972,7 +972,7 @@ export const createCorpsServer = (): McpServer => {
         cwd: z.string().optional().describe("只看工作区路径包含这一段的成员 —— 「谁在 /path 下干活」的反查。"),
         alive: z.boolean().optional().describe("true = 只看 pane 还活着的。默认全给 (冷会话发消息就会被唤醒)。"),
         scope: z.enum(["all"]).optional().describe("升级到 L2: 全机分群概览, 每个聊天一行 (名字串, ≤60 行)。"),
-        classes: z.boolean().optional().describe("true = 只列**管家目录** (管家名 · 工作区 · 简述 · 已有分身), 不看成员。人让你把本群 / 本单聊「绑定某个项目 / 身份」时先看它: 已有对应的管家就 `config_set chatPolicy.<本 room 全 id>.steward = 管家名`, 别 set_workspace。名册行里的「管家 X」是同一个名字。"),
+        classes: z.boolean().optional().describe("true = 只列**领主目录** (领主名 · 工作区 · 简述 · 已有分身), 不看成员。人让你把本群 / 本单聊「绑定某个项目 / 身份」时先看它: 已有对应的领主就 `config_set chatPolicy.<本 room 全 id>.steward = 领主名`, 别 set_workspace。名册行里的「领主 X」是同一个名字。"),
       },
     },
     async ({ query, chat, cwd, alive, scope, classes }) =>
@@ -1067,7 +1067,7 @@ export const createCorpsServer = (): McpServer => {
       title: "What I dispatched and is still open",
       description:
         "挂起事项全表: 你派出去 (chat_ask / delegate / 带 task 的 spawn) 还没了结的每一件 —— 件号、对象、一句话题、为谁派的; 关账只认对方那条 chat_reply 的 status。已交代的、同一对改派了的自动消掉; 没结论的留着, 直到你改派、chat_ask 追问, 或用 `drop` 显式消掉。\n" +
-        "管家平时只会在注入尾巴上收到必要的一行增量, 快忘的时候 (交接 / 压缩后、隔了很多轮) 收到一次全表; 其余时候想看就调它。",
+        "领主平时只会在注入尾巴上收到必要的一行增量, 快忘的时候 (交接 / 压缩后、隔了很多轮) 收到一次全表; 其余时候想看就调它。",
       inputSchema: currentAddressSchema({
         drop: z.array(z.string()).optional().describe("要消掉的那几项: 写对方的名字 (= 你派给它、还开着的那项), 或表里每行开头的 event id: 不再需要、或已经另行处理了。"),
         why: z.string().optional().describe("消掉的理由, 一句话 (记进账本)。"),
@@ -1101,11 +1101,11 @@ export const createCorpsServer = (): McpServer => {
     {
       title: "Write something into your long-term memory",
       description:
-        "写一条长期记忆。它不在对话里 —— 每次成员 (重)开会话时重新压进系统提示, 所以能跨 /clear、跨交接、跨重启活下来。作用域: `self` (默认) 只属于你 —— 你若是某个管家的分身 (宪章「我是谁」写着), self 就是**该管家所有分身共享**的长期设定, 该管家每个分身的宪章都带它; `chat` 是**本群共享**的记忆 (这个群里人的习惯、约定), 在这个群出生的每个成员都会读到; `workspace` 是**本工作区共享**的记忆 (这个仓库的硬约束、踩过的坑、'发版前必须更新 CHANGELOG' 这种规矩), 在这个目录下干活的每个成员都会读到; `class` 是**本管家公告** (只限分身): 不是长期记忆, 是要该管家的其他分身**下一条消息**就知道的事, 立即生效、随它们下一次收到的消息带到、新会话随宪章带到, 7 天后自动过期 (只用 note, 不支持 forget)。chat / workspace 存成 markdown (`~/.corps/memory/…`), 人也会直接改; 你写的只是一条**提议**, 由定时的记忆整理者去重、改写、合并 (半小时内), 所以不必先读全文查重, 也别为改一个字反复提交。一条一句话, 越具体越有用; 选对作用域 —— 属于群/仓库的别只记在自己身上。传 forget (子串匹配) 删掉 / 提议删掉过时的那条。别拿它存这次任务的临时状态 —— 那种东西属于交接简报。",
+        "写一条长期记忆。它不在对话里 —— 每次成员 (重)开会话时重新压进系统提示, 所以能跨 /clear、跨交接、跨重启活下来。作用域: `self` (默认) 只属于你 —— 你若是某个领主的分身 (宪章「我是谁」写着), self 就是**该领主所有分身共享**的长期设定, 该领主每个分身的宪章都带它; `chat` 是**本群共享**的记忆 (这个群里人的习惯、约定), 在这个群出生的每个成员都会读到; `workspace` 是**本工作区共享**的记忆 (这个仓库的硬约束、踩过的坑、'发版前必须更新 CHANGELOG' 这种规矩), 在这个目录下干活的每个成员都会读到; `class` 是**本领主公告** (只限分身): 不是长期记忆, 是要该领主的其他分身**下一条消息**就知道的事, 立即生效、随它们下一次收到的消息带到、新会话随宪章带到, 7 天后自动过期 (只用 note, 不支持 forget)。chat / workspace 存成 markdown (`~/.corps/memory/…`), 人也会直接改; 你写的只是一条**提议**, 由定时的记忆整理者去重、改写、合并 (半小时内), 所以不必先读全文查重, 也别为改一个字反复提交。一条一句话, 越具体越有用; 选对作用域 —— 属于群/仓库的别只记在自己身上。传 forget (子串匹配) 删掉 / 提议删掉过时的那条。别拿它存这次任务的临时状态 —— 那种东西属于交接简报。",
       inputSchema: {
         note: z.string().optional().describe("要记住的一句话。"),
         forget: z.string().optional().describe("要忘掉的记忆里的一个子串, 命中的整条删除。"),
-        scope: z.enum(["self", "chat", "workspace", "class"]).optional().describe("记在哪: self (默认, 只属于你; 分身 = 该管家所有分身共享设定) / chat (本群共享) / workspace (本工作区共享) / class (本管家公告, 同管家的分身下一条消息收到, 7 天过期)。"),
+        scope: z.enum(["self", "chat", "workspace", "class"]).optional().describe("记在哪: self (默认, 只属于你; 分身 = 该领主所有分身共享设定) / chat (本群共享) / workspace (本工作区共享) / class (本领主公告, 同领主的分身下一条消息收到, 7 天过期)。"),
       },
     },
     async ({ note, forget, scope }) =>

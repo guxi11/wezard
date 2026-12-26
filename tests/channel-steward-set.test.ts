@@ -1,6 +1,6 @@
-// 话题群 (飞书) 的「绑管家」: config_set 写 chatPolicy.<话题键 | 话题容器键>.steward 改写到频道表
+// 话题群 (飞书) 的「绑领主」: config_set 写 chatPolicy.<话题键 | 话题容器键>.steward 改写到频道表
 // wrc.channel.steward.<容器键>, 且频道表被写的当下, 该容器每个话题 room 的 host 立刻换成新绑类在本 room 的实例
-// (旧 host —— 全局管家 —— 不离开)。对照: 普通群 / 没有话题 room 的容器键仍落 chatPolicy。
+// (旧 host —— 全局领主 —— 不离开)。对照: 普通群 / 没有话题 room 的容器键仍落 chatPolicy。
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,13 +45,13 @@ assert.equal((pinChatKeys(cfg, { path: `chatPolicy.${SALES}.steward`, op: "set",
 const pl = planSet(cfg, src, { path: pin(`chatPolicy.${THREAD}.steward`).path, op: "set", value: "lisct" } as never);
 assert.ok(pl.ok, "planSet 认 wrc.channel.steward.<容器键>: " + JSON.stringify(pl));
 
-// ── 世界: 全局管家是话题 room 的 founder (host), lisct 是类 ──
+// ── 世界: 全局领主是话题 room 的 founder (host), lisct 是类 ──
 const classes = loadClassStore(join(dir, "classes.json"));
 classes.create({ id: "chat:L", name: "lisct", role: "steward", workspace: "/tmp/lisct-ws", nextOrdinal: 1 });
 classes.create({ id: "user:G", name: "workspace", role: "steward", workspace: "/tmp/gs-ws", nextOrdinal: 1 });
 const store = loadWizardStore(join(dir, "wizards.json"), () => undefined, classes);
-store.upsert("user:G", { identity: "user:G", kind: "global-steward", name: "workspace", workspace: "/tmp/gs-ws", description: "全局管家" });
-store.upsert("chat:L", { identity: "chat:L", kind: "steward", name: "lisct-1", ordinal: 1, workspace: "/tmp/lisct-ws", description: "lisct 管家" });
+store.upsert("user:G", { identity: "user:G", kind: "global-steward", name: "workspace", workspace: "/tmp/gs-ws", description: "全局领主" });
+store.upsert("chat:L", { identity: "chat:L", kind: "steward", name: "lisct-1", ordinal: 1, workspace: "/tmp/lisct-ws", description: "lisct 领主" });
 const gsOf = (room: string): string => {
   const t = room + "#workspace";
   store.upsert(t, { identity: "user:G", kind: "global-steward", name: "workspace", workspace: "/tmp/gs-ws" });
@@ -89,7 +89,7 @@ for (const [room, gs] of [[THREAD, gs1], [THREAD2, gs2]] as const) {
   const s = rooms.get(room)!;
   const host = roomHost(s)!;
   const rec = store.byUid?.(host.id) ?? store.all().find((w) => w.uid === host.id);
-  assert.notEqual(host.id, gs, `${room}: host 不再是全局管家`);
+  assert.notEqual(host.id, gs, `${room}: host 不再是全局领主`);
   assert.equal(rec?.identity, "chat:L", `${room}: host 是 lisct 类在本 room 的实例`);
   assert.ok(rec!.target.startsWith(room + "#"), `${room}: 是本 room 的实例, 不是别处的`);
   assert.ok(s.members.has("wizard:" + gs) || [...s.members.values()].some((m) => m.who.id === gs), `${room}: 旧 host 没离开`);

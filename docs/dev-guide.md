@@ -28,7 +28,7 @@
 **不用动的 (默认已覆盖)**
 
 - 审批: [shared/allow-rules.ts](../shared/allow-rules.ts) `isCorpsMcpTool` 对 `mcp__corps__*` (及旧代 `mcp__agentteam__*` / `mcp__wezard__*`) 内置豁免, 不发卡。
-- 管家手刹: [daemon/steward-guard.ts](../daemon/steward-guard.ts) 对 `corps` (及旧代 `agentteam` / `wezard`) 自家 server 的工具一律 `free`。
+- 领主手刹: [daemon/steward-guard.ts](../daemon/steward-guard.ts) 对 `corps` (及旧代 `agentteam` / `wezard`) 自家 server 的工具一律 `free`。
 - 引导化身: [daemon/onboarding.ts](../daemon/onboarding.ts) `GUIDE_TOOLS` 是白名单 (`chat_reply` / `chat_say` / `onboard_bind`), 新工具**默认被拒**, 符合预期。CodeBuddy 的 REPL (PTC) 由 `guideExecRefusal` 下钻脚本判内层调用 (只认同样的三件 + 纯计算), 白名单外的内层调用整条拒 —— 给白名单加工具时不用额外改, 它会自动放行新名字。
 - 按会话注入的 MCP 配置 ([shared/session-mcp.ts](../shared/session-mcp.ts)) 不列工具名。
 
@@ -110,7 +110,7 @@ reminder = 挂在一句话尾巴上的 `<system-reminder corps="<kind>" …>…<
 3. 写入方: `renderReminder({ corps: "<kind>", … }, lines)` (永远以 `\n` 起头 — 读侧的正则锚行首), 再交给注入口:
    - 定时任务 / 记忆整理: 经 `opts.envelope` 或 `renderTail(envelope, …旁注)` ([daemon/mirror-bridge.ts](../daemon/mirror-bridge.ts) `injectText`); **人话不再写信封, 也不把旁注拼进账本行** —— 人话触发的唤醒由 [daemon/wake-tail.ts](../daemon/wake-tail.ts) `humanWakeTail` 按触发行现算 `lead` 段 (steward hint / 点名提示), 经 `injectText({tail})` 在 pane 放行后挂上, 账本行只存原话;
    - 名册类增量: 放进 [daemon/notices.ts](../daemon/notices.ts) 的信箱, 下一次注入随带。
-   - 要**确认送达才推进**的 (如 `bulletin` 管家公告, [daemon/class-bulletin.ts](../daemon/class-bulletin.ts)): 作为 `createNoticeBox({bulletin})` 的一段在尾巴上现算并暂存, `injectText` 确认成功后 `noticeCommitFor(target, full)` 按真正贴进去的文本推进游标 —— 信箱「读一次即清」的语义不适用于它。
+   - 要**确认送达才推进**的 (如 `bulletin` 领主公告, [daemon/class-bulletin.ts](../daemon/class-bulletin.ts)): 作为 `createNoticeBox({bulletin})` 的一段在尾巴上现算并暂存, `injectText` 确认成功后 `noticeCommitFor(target, full)` 按真正贴进去的文本推进游标 —— 信箱「读一次即清」的语义不适用于它。
    - `renderTail` 只收**渲染好的块**, 块外的字会被丢, 别喂正文。
 4. 读回 (只有被代码读的才需要): `parseEnvelope` 只认 `corps=envelope` 且 `kind ∈ ENVELOPE_KINDS` (`peer|human|task`; 现在只有 `task` 有写入方, `peer` / `human` 是读老转录用的)。新的**信封种类**要同时改 `ENVELOPE_KINDS`、`Envelope.kind`、`envelopeOfAttrs`, 以及读它的 [daemon/peers.ts](../daemon/peers.ts) (`talkTurns` / 标记归属) 与 `mirror-bridge.ts` 的 `openingOf` 一带 (无信封的 room 唤醒由 `openingOf` 经 [shared/inject-view.ts](../shared/inject-view.ts) `humanOpening` 读回 room / 发话人)。非信封的旁注块 (hint / roster 一类) **不需要** parse。
 5. 读侧 strip / collapse — **通常什么都不用加**:

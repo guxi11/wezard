@@ -1948,7 +1948,7 @@ export const forceCardFor = (
 export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, getMirrorTarget, flushBeforeCard, nativeModal, externalPrincipals, cardRetryDelaysMs = CARD_RETRY_DELAYS_MS, sleep: wait = sleep }: ApprovalDeps): Handler => {
   const cards = resolveCardPort({ cards: port, client, cfg, log });
   const stewardGuard = makeStewardGuard();
-  // 轮结束按会话清管家手闸的本轮预算 (turn id 缺失时的唯一复位途径, 见 steward-guard.ts)。
+  // 轮结束按会话清领主手闸的本轮预算 (turn id 缺失时的唯一复位途径, 见 steward-guard.ts)。
   onTurnClosed((sid) => stewardGuard.resetTurn(sid));
   setCardQuoteMax(cfg.approval.cardQuoteMaxChars);
   const detailUrlFor = (id: string, approver?: string): string =>
@@ -2187,9 +2187,9 @@ export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, 
       }
     }
 
-    // 群管家的手闸 (见 steward-guard.ts): 排在所有审批之前 —— 拦的不是危险, 是越位,
+    // 群领主的手闸 (见 steward-guard.ts): 排在所有审批之前 —— 拦的不是危险, 是越位,
     // 放行窗口 / allowRules / skipAll 都不该替它开门。
-    // v3 §3: 判定从「untagged 默认会话」升为「该聊天绑定的管家化身」(config chatPolicy.steward
+    // v3 §3: 判定从「untagged 默认会话」升为「该聊天绑定的领主化身」(config chatPolicy.steward
     // 指定优先, 没绑 = 现存默认会话) —— 指定的化身即使是 tagged 也 arm, 换绑后旧默认会话不再 arm。
     const owner = getMirrorTarget?.(sessionId);
     // 外部轮 (第 2 步 §2): 接待 wizard 的会话, matcher 拦下的调用一律发卡 —— 不走 allowRules /
@@ -2207,7 +2207,7 @@ export const makeApproveHandler = ({ cfg, log, client, cards: port, sourcePath, 
       json(res, 200, { decision: "deny", reason: faceDeny } satisfies ApproveResp);
       return;
     }
-    // 管家手闸只看 role (wiring B: 出站门已废, 契约 §7 改由 role 触发)。
+    // 领主手闸只看 role (wiring B: 出站门已废, 契约 §7 改由 role 触发)。
     if (owner && isStewardTarget(cfg, wizardStore(), owner)) {
       const verdict = stewardGuard({
         sessionId,

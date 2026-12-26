@@ -1,6 +1,6 @@
-// 频道引导 (人 2026-11-23 拍板「频道没有管家就该由 guide 接待并走引导绑定」):
+// 频道引导 (人 2026-11-23 拍板「频道没有领主就该由 guide 接待并走引导绑定」):
 //   ① 未绑定频道的第一条人话 → 引导化身在**人说话的 topic room** 接住, 且不建 monitor (monitor 会抢唤醒);
-//   ② 绑定落定 → 管家当 host, 引导退场, monitor 补建;
+//   ② 绑定落定 → 领主当 host, 引导退场, monitor 补建;
 //   ③ 已绑定的频道 → 只有 monitor, 没有引导;
 //   ④ topic room 在未绑定频道下诞生不炸 (没有 host, 只有 daemon 建的行)。
 // 2026-11-27 (docs/evolve/channel-topic-rooms.md §5): 频道自己没有 room —— 引导状态键是频道键 chat:<topic_id>,
@@ -31,7 +31,7 @@ const cfgOf = (dir: string, channelSteward: Record<string, string> = {}) =>
 const dirOf = (tag: string): string => mkdtempSync(join(tmpdir(), "channel-onboarding-" + tag + "-"));
 const G = W(uid(7));   // 引导化身
 const M = W(uid(9));   // monitor
-const S = W(uid(5));   // 管家
+const S = W(uid(5));   // 领主
 
 // ── ① 未绑定频道: 引导接住, 没有 monitor ────────────────────────────────
 {
@@ -93,7 +93,7 @@ const S = W(uid(5));   // 管家
   assert.deepEqual(say(stale, { author: H("u2"), text: "再来", origin: "inbound" }).wake, [G.id], "引导接回人话");
 }
 
-// ── ② 绑定落定: 管家当 host, 引导退场, monitor 补建 ──────────────────────
+// ── ② 绑定落定: 领主当 host, 引导退场, monitor 补建 ──────────────────────
 {
   const dir = dirOf("bound");
   const cfg = cfgOf(dir, { topicB: "butler" });
@@ -106,21 +106,21 @@ const S = W(uid(5));   // 管家
     { author: "u1", text: "你好", msgid: "m9" });
   assert.equal(plan, undefined, "已绑定频道不交引导");
 
-  // 账本重放: 引导在 → 绑定 → 引导 leave → 管家 join → monitor join。
+  // 账本重放: 引导在 → 绑定 → 引导 leave → 领主 join → monitor join。
   const s = mkRoom("topic:topicB/p1", [G]);
-  for (const op of leaveOps(s, G, DAEMON, 2_000, "引导完成, 管家接手")) applyOp(s, op);
+  for (const op of leaveOps(s, G, DAEMON, 2_000, "引导完成, 领主接手")) applyOp(s, op);
   assert.equal(s.members.has(whoKey(G)), false, "引导被收走");
   for (const op of hostJoinOps(s, S, 2_100)) applyOp(s, op);
   applyOp(s, { op: "join", at: 2_200, room: s.id, who: M, ord: s.nextOrd, via: "invite", by: DAEMON, role: "monitor" });
-  assert.equal(roomHost(s), S, "管家当 host (monitor 不抢)");
-  // 2026-11-24 门控 (人二次拍板): 单管家频道也进感知 —— 未点名人话交给 perceptron, 不回落 host。
+  assert.equal(roomHost(s), S, "领主当 host (monitor 不抢)");
+  // 2026-11-24 门控 (人二次拍板): 单领主频道也进感知 —— 未点名人话交给 perceptron, 不回落 host。
   const row = say(s, { author: H("u1"), text: "看这个", origin: "inbound" });
-  assert.deepEqual(row.wake, [M.id], "单管家: 未点名人话只唤醒 perceptron");
+  assert.deepEqual(row.wake, [M.id], "单领主: 未点名人话只唤醒 perceptron");
   assert.equal(row.monitor, true);
   assert.deepEqual(openDuties(s), [], "判定前不在 host 槽位开 duty");
 }
 
-// ── ③ 已绑定的频道: topic room 建出来就是管家 founder (+ 懒建 monitor), 没有引导 ──
+// ── ③ 已绑定的频道: topic room 建出来就是领主 founder (+ 懒建 monitor), 没有引导 ──
 {
   const dir = dirOf("settled");
   const cfg = cfgOf(dir, { topicC: "butler" });
@@ -133,9 +133,9 @@ const S = W(uid(5));   // 管家
   assert.equal(channelMonitorWanted(cfg, store, channelKeyOf(cfg, "chat:opkC")), true, "帖子 room 跟频道一起要 monitor");
   for (const room of ["chat:opkC", "topic:topicC/p9"]) assert.equal(planChannelGuideTurn({ cfg, store, onboarding: loadOnboardingStore(cfg), room },
     { author: "u1", text: "在吗", msgid: "m10" }), undefined, "已绑定频道的帖子 (旧 / 新口径) 都不交引导: " + room);
-  // topic room 诞生时频道已绑定 → 管家 (本 room 的实例) 作 founder 直接进来。
+  // topic room 诞生时频道已绑定 → 领主 (本 room 的实例) 作 founder 直接进来。
   const born = topicRoomBirthOps("topic:topicC/p9", S, 3_000);
-  assert.deepEqual(born.map((o) => o.op === "open" ? "open:" + o.kind : o.op), ["open:topic-post", "join"], "已绑定: 开房 + 管家 founder");
+  assert.deepEqual(born.map((o) => o.op === "open" ? "open:" + o.kind : o.op), ["open:topic-post", "join"], "已绑定: 开房 + 领主 founder");
 }
 
 // ── ④ topic room 在未绑定频道下诞生: 只有 daemon 开房那一行, 不炸 ────────────
@@ -146,9 +146,9 @@ const S = W(uid(5));   // 管家
   for (const op of ops) applyOp(s, op);
   assert.equal(roomHost(s), undefined, "topic room 没有 host");
   assert.equal(s.members.size, 0, "一个成员都没有");
-  // 绑定后补 host: 同一条 helper 把管家拉进来。
+  // 绑定后补 host: 同一条 helper 把领主拉进来。
   for (const op of hostJoinOps(s, S, 5_100)) applyOp(s, op);
-  assert.equal(roomHost(s), S, "绑定后管家补成 host");
+  assert.equal(roomHost(s), S, "绑定后领主补成 host");
 }
 
 console.log("channel-onboarding ok");

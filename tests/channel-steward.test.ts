@@ -1,12 +1,12 @@
 // v3 P5 (§6 channel 组团化): 频道 = 组团里的一个群。
-// Part A: 频道管家表 (wrc.channel.steward) 绑定解析 —— 与 chatPolicy.<chat>.steward 是两张
+// Part A: 频道领主表 (wrc.channel.steward) 绑定解析 —— 与 chatPolicy.<chat>.steward 是两张
 //         互不覆盖的表, 频道先查自己的; 绑定 → 频道化身 (无则 fresh 描述子); 存量频道零变化;
 //         手闸 (isStewardTarget) 跟随频道绑定。
-// Part B: 判官邻居感知 —— 职责行取频道管家身份的描述; others 段带 bot: 作者聚合。
+// Part B: 判官邻居感知 —— 职责行取频道领主身份的描述; others 段带 bot: 作者聚合。
 // Part C: 主 wizard 注入上下文带「本频道最近活跃的机器人」行 (botAuthors 自身剔除)。
 // Part D: 跨 bot 出声面 (安全边界): 只有 send_post / send_reply 会跨 bot 出去;
 //         审批卡 (template_card) 与非 markdown 一律不进频道; 非频道 chatid 原样放行。
-// Part E: 频道事件 → 伪装群帧 → inbound 接待: 频道消息落 channel 管家化身 (端到端)。
+// Part E: 频道事件 → 伪装群帧 → inbound 接待: 频道消息落 channel 领主化身 (端到端)。
 // 全程合成事件 + 假 author, 不打真实跨 bot 网络。
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -48,7 +48,7 @@ const cfgOf = (channelSteward: Record<string, string> = {}, chatSteward: Record<
 
 // ── Part A: 绑定解析 (纯函数) ──────────────────────────────────────────
 const store = loadWizardStore(join(ROOT, "wizards.json"));
-store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局管家", kind: "global-steward", bornAt: 1 });
+store.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局领主", kind: "global-steward", bornAt: 1 });
 store.upsert("chat:A#fix", { identity: "chat:A#fix", name: "fix", description: "修东西的工人", bornAt: 2 });
 store.upsert("chat:topicE", { identity: "chat:topicE", name: "topic-helper", description: "旧频道默认会话", bornAt: 3 });
 
@@ -76,7 +76,7 @@ assert.deepEqual(stewardRoute(cfgChannel, store, "chat:topicE"), { target: "chat
 // 存量频道零变化: 未绑定的频道, untagged 默认会话照旧。
 const cfgFree = cfgOf();
 assert.deepEqual(stewardRoute(cfgFree, store, "chat:topicE"), { target: "chat:topicE" }, "存量频道裸消息仍落 untagged base");
-// 新频道 (无绑定无默认会话) → 全局管家接待 (§6: 频道也是组团里的一个群)。
+// 新频道 (无绑定无默认会话) → 全局领主接待 (§6: 频道也是组团里的一个群)。
 const freshChannel = stewardRoute(cfgFree, store, "chat:topicNEW", (t) => (t === "user:home" ? "/home/ws" : ""));
 assert.equal(freshChannel.target, "chat:topicNEW#gsw");
 assert.deepEqual(freshChannel.fresh, { identity: "user:home", name: "gsw", kind: "global-steward", workspace: "/home/ws" });
@@ -172,10 +172,10 @@ const rep1 = calls.find((c) => c.via === "cmd" && c.cmd === "aibot_topic_send_re
 assert.ok(rep1 && rep1.content?.includes("\"post_id\":\"pE\"") && rep1.content.includes("批准结果"), "topic room 的通知 → 评论根帖 (send_reply, post_id 取自 id)");
 assert.ok(!calls.some((c) => c.cmd === "aibot_topic_send_post"), "不发新帖");
 
-// ── Part E: 频道消息落 channel 管家化身 (inbound 端到端, 绑定解析) ─────
+// ── Part E: 频道消息落 channel 领主化身 (inbound 端到端, 绑定解析) ─────
 const ROOT2 = mkdtempSync(join(tmpdir(), "channel-route-"));
 const store2 = bindWizardStore(loadWizardStore(join(ROOT2, "wizards.json")));
-store2.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局管家", kind: "global-steward", bornAt: 1 });
+store2.upsert("user:home", { identity: "user:home", name: "gsw", description: "全局领主", kind: "global-steward", bornAt: 1 });
 store2.upsert("chat:A#fix", { identity: "chat:A#fix", name: "fix", description: "修东西的工人", bornAt: 2 });
 const cfgE = cfgOf({ topicF: "fix" });
 const handlers = new Map<string, (f: unknown) => Promise<void>>();
@@ -207,9 +207,9 @@ const channelFrame = (text: string) => ({
 });
 await handlers.get("message.text")!(channelFrame("[频道上下文] topic=topicF post=p1 msgid=m1\n——\n频道里求助: 帮我看个报错"));
 assert.equal(spawned.length, 1, "频道首访触发一次化身 spawn");
-assert.equal(spawned[0]!.target, "chat:topicF#fix", "落 channel 管家 (绑定身份) 的频道化身");
+assert.equal(spawned[0]!.target, "chat:topicF#fix", "落 channel 领主 (绑定身份) 的频道化身");
 assert.equal(spawned[0]!.opts.cwd, "/repo/fix", "化身起在身份工作区, 不落兜底目录");
-assert.equal(dispatchedE[0]!.principal, "chat:topicF#fix", "消息投给频道管家化身");
+assert.equal(dispatchedE[0]!.principal, "chat:topicF#fix", "消息投给频道领主化身");
 assert.equal(store2.get("chat:topicF")?.identity, undefined, "不再 auto-spawn untagged 频道默认会话");
 const recF = store2.get("chat:topicF#fix");
 assert.equal(recF?.identity, "chat:A#fix", "化身记录归到绑定身份");

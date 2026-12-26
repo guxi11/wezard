@@ -16,8 +16,8 @@ const store: WizardStore = bindWizardStore(loadWizardStore(file));
 // 同一身份 (identity = chat:AAA#fix) 在 A、B 两群各一条化身; 另有 1:1 记录数条。
 store.upsert("chat:AAA#fix", { identity: "chat:AAA#fix", name: "fix", description: "A群的fix", bornAt: 1 });
 store.upsert("chat:BBB#fix", { identity: "chat:AAA#fix", name: "fix", description: "B群的fix", bornAt: 2 });
-store.upsert("chat:AAA", { name: "groupa", description: "A群管家", bornAt: 3 });
-store.upsert("chat:CCC", { name: "ccc", description: "C群管家", bornAt: 4 });
+store.upsert("chat:AAA", { name: "groupa", description: "A群领主", bornAt: 3 });
+store.upsert("chat:CCC", { name: "ccc", description: "C群领主", bornAt: 4 });
 store.upsert("chat:CCC#solo", { name: "solo", description: "C群克隆", bornAt: 5 });
 
 // ── 1. manifestationOf: 名字 → 身份 → base 聊天的化身 ─────────────────────
@@ -33,7 +33,7 @@ assert.equal(resolveName("chat:BBB", "fix"), "chat:BBB#fix", "B 群点名 → B 
 assert.equal(resolveName("chat:CCC", "fix"), "chat:AAA#fix", "C 群点名 → 锚点化身 (= 旧跨群点名行为)");
 assert.equal(resolveName("chat:AAA", ""), "chat:AAA", "裸消息 → 本聊天默认会话");
 assert.equal(resolveName("chat:CCC", "newbie"), "chat:CCC#newbie", "不认识的名字 → 本聊天新 slot");
-assert.equal(resolveName("chat:AAA", "groupa"), "chat:AAA", "untagged 管家名 → 管家 (本群)");
+assert.equal(resolveName("chat:AAA", "groupa"), "chat:AAA", "untagged 领主名 → 领主 (本群)");
 
 // ── 3. 旧 target 形态全仍可解析 ─────────────────────────────────────────
 for (const t of ["chat:AAA", "chat:AAA#fix", "chat:BBB#fix", "chat:CCC", "chat:CCC#solo"]) {
@@ -41,7 +41,7 @@ for (const t of ["chat:AAA", "chat:AAA#fix", "chat:BBB#fix", "chat:CCC", "chat:C
   assert.ok(rec, `旧 target ${t} 仍可按 target 解析`);
   assert.equal(typeof identityOf(rec), "string");
 }
-assert.equal(store.byName("ccc")?.target, "chat:CCC", "untagged 管家名可解析");
+assert.equal(store.byName("ccc")?.target, "chat:CCC", "untagged 领主名可解析");
 assert.equal(store.byName("solo")?.target, "chat:CCC#solo", "tagged 名可解析");
 assert.equal(store.byName("groupa")?.target, "chat:AAA", "1:1 锚点名可解析");
 

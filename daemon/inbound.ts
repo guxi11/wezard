@@ -83,7 +83,7 @@ export const resolveName = (base: string, name: string): string => {
   if (!name) return base;
   const rec = wizardStore()?.byName(name);
   // 名字属于身份 (§2): 投递落「身份在本聊天的化身」—— 有就用本群的, 没有回落锚点化身
-  //  (共享锚点上下文), 不自动新建。按群隔离会话是管家专用 (resolve → stewardReception);
+  //  (共享锚点上下文), 不自动新建。按群隔离会话是领主专用 (resolve → stewardReception);
   //  worker 跨群点名沿用同一会话, 不每群新开 pane (人 2026-11-17, 测试 steward-reception 钉住)。
   if (rec) return manifestationOf(wizardStore(), name, base) ?? rec.target;
   const slot = name;
@@ -239,7 +239,7 @@ const renderHelp = (): string =>
     "位置参数可叠:`.docs /new opus 先读一遍 README` = 名字 + 模型 + 首句；新 pane 后端由配置决定。",
     "",
     "▎成员",
-    "每个成员有一个**全局唯一**的名字;你点名写作 `.name`。管家名是一个人的设定 (`X`), 分身地址是 `X-1`、`X-2`… (新群由引导落定)。",
+    "每个成员有一个**全局唯一**的名字;你点名写作 `.name`。领主 = 绑定一块领地 (项目目录) 的主人, 领主名是它的设定 (`X`), 分身地址是 `X-1`、`X-2`… (新群由引导落定)。",
     "消息里带 `.name`(如 `.docs 帮我改 README`)就是找那一个 —— 它可以住在任何一个聊天里,",
     "回复会回到你说话的这个群;不带 = 本聊天默认那个。开头写一个还不存在的 `.x` = 在这里叫出一个新的 x。",
     `它们的回复以 \`${BRAND_EMOJI} name：\` 打头 (所有成员同一个 emoji, 不随档位变; 档位只在 rolepage 里看得到)。\`/clear .x\`、\`/pwd .x\`、\`/stop .x\` 同理按名字走 (带 emoji 的写法同样认)。`, 
@@ -253,9 +253,9 @@ const renderHelp = (): string =>
     "克隆有自己的名字、自己的终端,也能再生克隆。活干完对 AI 说「收掉它们」。", 
     "",
     "▎命名",
-    "名字由成员自己起 (`wizard_identity`); 改别人用 `wizard_identity({to})` —— 直属 parent 或管家分身可改",
-    "管家改名会同步它的全部分身 (`X-1..X-N`) 与指向它的管家绑定; 分身名 (形如 `X-3`) 不能当管家名",
-    "名字 1-32 位字母/数字/`_`/`-`,全机唯一,跟着管家身份走 (同一管家进多个群共用一个名字)。",
+    "名字由成员自己起 (`wizard_identity`); 改别人用 `wizard_identity({to})` —— 直属 parent 或领主分身可改",
+    "领主改名会同步它的全部分身 (`X-1..X-N`) 与指向它的领主绑定; 分身名 (形如 `X-3`) 不能当领主名",
+    "名字 1-32 位字母/数字/`_`/`-`,全机唯一,跟着领主身份走 (同一领主进多个群共用一个名字)。",
     "对 AI 说「让 .fix 看一眼」「在 daily 里开个 .ingest 跑这个目录」即可。",
     "",
     "▎协作",
@@ -634,7 +634,7 @@ export interface InboundOpts {
   /** 人这句落进本群 room (guide 作 founder, ord=1) 并唤醒它。room = 频道原生 @ 帧所在帖子的 topic room
    *  (频道没有 room, 引导住人说话的那个帖子 room); 群引导不给, 落 base 本身。 */
   guideInbound?: (a: { base: string; guide: string; text: string; from: string; streamId: string; frame: WsFrame<BaseMessage>; handle?: ReplyHandle; room?: string }) => Promise<{ ok: boolean; reason?: string }>;
-  /** 引导落定: 引导在 room 里时 join 管家 / 转 duty / leave / 系统行。false = 没得交 (不在 room 里)。 */
+  /** 引导落定: 引导在 room 里时 join 领主 / 转 duty / leave / 系统行。false = 没得交 (不在 room 里)。 */
   guideSettle?: (base: string, bound: OnboardingBound) => boolean;
   /** 本群 room 的群公告 (`/notice` 读)。 */
   getNotice?: (base: string) => string | undefined;
@@ -760,7 +760,7 @@ export const installInboundRouter = (
     serializeSpawn(who, async () => {
       claimAsked(who, asked);
       settleName(wizardStore(), chatNameOf(cfg, who), who);
-      // 管家化身 (/new 或裸消息首条) 落在身份的工作区 (引导落的身份级 workspace,
+      // 领主化身 (/new 或裸消息首条) 落在身份的工作区 (引导落的身份级 workspace,
       // 或锚点会话的 live cwd), 不落兜底目录。
       return settleFresh(who, await spawnSession(who, false, model, freshSteward.get(who) || identityWorkspaceOf(wizardStore(), who) || undefined));
     });
@@ -1133,7 +1133,7 @@ export const installInboundRouter = (
     // sender is already in allowFrom, we treat that authorization as license
     // to auto-spawn: this inbound becomes both the binding signal and the
     // first prompt — attach, then fall through to dispatch.
-    // v3 §3: 管家接待的新化身与 slash 命令同权 —— 裸消息也是该聊天的第一条消息,
+    // v3 §3: 领主接待的新化身与 slash 命令同权 —— 裸消息也是该聊天的第一条消息,
     // 直接在身份的工作区里起 pane, 不再回「还没有会话 — 发 /new」。其余 named slot
     // 照旧 (点一个名字 ≠ 创建它, 创建走 spawn 的 409-clash 路径)。
     // 学徒的首触同样在这里起 pane (工作区 = wrc.apprentice.workspace) —— 之后 pane 死亡由
@@ -1178,19 +1178,19 @@ export const installInboundRouter = (
   };
 
   // 名字 → 它指向谁。哪个 `.x` 是路由不在这里定: parseTag 只认消息开头那一个。
-  // 裸消息 (name = "") 走管家接待 (§3): 绑定的管家身份在本群的化身; 解析要新开化身时先落记录
+  // 裸消息 (name = "") 走领主接待 (§3): 绑定的领主身份在本群的化身; 解析要新开化身时先落记录
   // (名字/身份/种类来自身份锚点), 会话由 gate 的 ensureSession 在身份的工作区里起。
   const freshSteward = new Map<string, string>(); // target → 新化身的工作区 (identity workspace)
-  /** 在 base 新开一条身份化身 —— 管家接待与「点管家名」走同一条路 (人 2026-11-18):
-   *  身份有管家 → 领一个序号 (allocOrdinal, 永不复用), 名字 `<管家名>-<N>`, target 用分身名
-   *  (uniqueTag 防撞), 记录带 identity=管家 id / ordinal, 并继承管家的字段;
-   *  没有管家 → 旧行为 (锚点的名字 + 身份级字段)。返回落定的 target。 */
+  /** 在 base 新开一条身份化身 —— 领主接待与「点领主名」走同一条路 (人 2026-11-18):
+   *  身份有领主 → 领一个序号 (allocOrdinal, 永不复用), 名字 `<领主名>-<N>`, target 用分身名
+   *  (uniqueTag 防撞), 记录带 identity=领主 id / ordinal, 并继承领主的字段;
+   *  没有领主 → 旧行为 (锚点的名字 + 身份级字段)。返回落定的 target。 */
   const openManifestation = (base: string, fresh: NonNullable<StewardRoute["fresh"]>, wantTarget: string): string => {
     const store = wizardStore();
     if (!store) return wantTarget;
     const cls = fresh.classId ? store.classes?.get(fresh.classId) : undefined;
     if (cls) {
-      // 领号 / 落名 / 继承管家字段都在 wizard.openInstance 里 (同一把尺子给「点管家名」复用)。
+      // 领号 / 落名 / 继承领主字段都在 wizard.openInstance 里 (同一把尺子给「点领主名」复用)。
       const target = openInstance(store, base, cls.id, fresh.kind ?? "steward");
       if (target) {
         freshSteward.set(target, cls.workspace);
@@ -1217,13 +1217,13 @@ export const installInboundRouter = (
     if (r.fresh && !freshSteward.has(r.target)) return openManifestation(base, r.fresh, r.target);
     return r.target;
   };
-  // 点名: 已绑定的群里点本群管家 → 仍走接待 (落本群化身, 没有就新开), 不回落锚点 ——
-  // 否则点名会与别的群共享那条会话, 而它明确是指「本群的管家」。这是「按群隔离会话」
-  // 的唯一入口: 其余点名 (worker、别群的管家) 都走 resolveName, 跨群共享同一会话。
+  // 点名: 已绑定的群里点本群领主 → 仍走接待 (落本群化身, 没有就新开), 不回落锚点 ——
+  // 否则点名会与别的群共享那条会话, 而它明确是指「本群的领主」。这是「按群隔离会话」
+  // 的唯一入口: 其余点名 (worker、别群的领主) 都走 resolveName, 跨群共享同一会话。
   const resolve: Resolve = (base, name, speaker) => {
     // 保留别名 "me": 按发话人解析/惰性落他自己的克隆 (me-room 的落账/回发在 wiring B 分流)。
     if (name === ME_TAG && speaker) return ensureMeWizard(wizardStore(), speaker, meWorkspaceOf(sourcePath));
-    // §4.1: 源已绑 / 帖子源首触时, 裸消息的接待对象是承载 room 的 host, 不是源自己的管家绑定化身
+    // §4.1: 源已绑 / 帖子源首触时, 裸消息的接待对象是承载 room 的 host, 不是源自己的领主绑定化身
     // (后者会给首触开一个新分身 —— 正是 P3 要停掉的行为)。
     // bare: 人没点名 —— 普通群里 room 已有 live host 而接待人不在 room 时, 接待 = host (点名走下面, 不吃这条)。
     if (!name) return opts.sourceRoute?.(base, { bare: true })?.target ?? stewardReception(base);
@@ -1231,10 +1231,10 @@ export const installInboundRouter = (
     const rec = store?.byName(name);
     if (store && rec) {
       const id = identityOf(rec);
-      // 分身名 (`<管家名>-<N>`) 是精确地址: 那一条就是那一条 (跨群也直接投它, 回复回本群)。
+      // 分身名 (`<领主名>-<N>`) 是精确地址: 那一条就是那一条 (跨群也直接投它, 回复回本群)。
       if (rec.ordinal !== undefined && parseInstanceName(name)) return rec.target;
       if (id === stewardIdentityOf(cfg, store, base)) return stewardReception(base);
-      // 管家名: 本群有该管家的分身就用它; 没有就在本群新建一个 (与管家接待同一路径)。
+      // 领主名: 本群有该领主的分身就用它; 没有就在本群新建一个 (与领主接待同一路径)。
       const cls = store.classes?.get(id);
       if (cls) {
         const hit = store.all().find((w) => identityOf(w) === id && baseOfKey(w.target) === base);
@@ -1254,10 +1254,10 @@ export const installInboundRouter = (
 
   // ── 新群引导 (onboarding.ts) ──────────────────────────────────────
   // 人 2026-11-17 改口径: 引导要一个**真实的引导会话** (对话式比系统行友好), 且「工作区
-  // 设置以后就等同于绑定了管家, 就该退出引导」。daemon 是状态机主人 —— 判定/校验/落盘/
+  // 设置以后就等同于绑定了领主, 就该退出引导」。daemon 是状态机主人 —— 判定/校验/落盘/
   // 强制全在这里 (模型跳不了步、落不了错盘); 引导化身 (base#guide, 不占 untagged —— 那是
-  // 管家锚点的保留位) 只把 daemon 的指令转成人话回群, 没有工具面 (见 guideRefusal)。
-  // 绑定即收: 目录 / 已有管家名一落定, 完成确认走 daemon 系统行, 引导化身当场 kill + drop
+  // 领主锚点的保留位) 只把 daemon 的指令转成人话回群, 没有工具面 (见 guideRefusal)。
+  // 绑定即收: 目录 / 已有领主名一落定, 完成确认走 daemon 系统行, 引导化身当场 kill + drop
   // —— 不再留告别窗口与定时器 (reload 丢定时器 = 群里残留一个「等指令」的会话)。兜底:
   // 绑定已在 (人手改 config、上个进程死在半路) 而引导化身还挂着, 下一条群消息进门时收尸。
   const onboarding = opts.onboarding ?? loadOnboardingStore(cfg);
@@ -1270,16 +1270,16 @@ export const installInboundRouter = (
     wizardStore()?.drop(guide);
     log.info({ base, guide, why, killed: r.ok, reason: r.reason }, "onboarding: guide reaped");
   };
-  // 频道 (人 2026-11-17 拍板: 整个频道一个管家, 每个帖子复用): 原生帧的 base 是帖子群, 先等它与
+  // 频道 (人 2026-11-17 拍板: 整个频道一个领主, 每个帖子复用): 原生帧的 base 是帖子群, 先等它与
   // 同句 topic_at_bot 配上对拿到频道键 (原生帧可能先到), 再把散落的帖子级绑定收口成频道一条。
   const settleChannelPost = async (base: string): Promise<void> => {
     const topicId = channelOfPost(cfg, base) || await awaitChannelOfPost(cfg, base, opts.channelPairWaitMs ?? CHANNEL_PAIR_WAIT_MS);
     if (!topicId) { log.info({ base }, "channel post: 未配上频道 (没有同句 topic_at_bot), 不是普通群 — 丢弃不引导"); return; }
     const { r } = guardCharter(() => settleChannelSteward(cfg, wizardStore(), sourcePath, base),
-      (s) => (s ? { what: "频道 " + s.topicId + " 的管家收口为 " + s.name + " (清掉帖子级绑定 " + s.cleared.join(", ") + ")", byHuman: false } : undefined));
+      (s) => (s ? { what: "频道 " + s.topicId + " 的领主收口为 " + s.name + " (清掉帖子级绑定 " + s.cleared.join(", ") + ")", byHuman: false } : undefined));
     if (r) log.info({ base, ...r }, "channel post: steward settled at channel level");
   };
-  // 频道级绑定落定: 同频道其余帖子的在途引导一并收掉 —— 它们从此复用这个管家。
+  // 频道级绑定落定: 同频道其余帖子的在途引导一并收掉 —— 它们从此复用这个领主。
   const reapChannelSiblings = async (base: string): Promise<void> => {
     const topicId = channelOf(cfg, base);
     if (!topicId) return;
@@ -1295,9 +1295,9 @@ export const installInboundRouter = (
     if (sourceOf(msg) === "channel") {
       await settleChannelPost(base);
       // §4.1: 这个源已绑进某个 room / 帖子 room 已有 host → 接待在 room 里, 不走频道引导
-      // (绑定优先于「频道还没绑定管家」—— 一个帖子可以绑进别处, 不该被频道引导截走)。
+      // (绑定优先于「频道还没绑定领主」—— 一个帖子可以绑进别处, 不该被频道引导截走)。
       if (opts.sourceRoute?.(base)) return false;
-      // 频道: 绑定与引导的粒度都是频道 (人 2026-11-23: 一个频道一个管家、一条引导)。原生帧的
+      // 频道: 绑定与引导的粒度都是频道 (人 2026-11-23: 一个频道一个领主、一条引导)。原生帧的
       // base 是**帖子**群 (chat:opk…), 配上频道就换成频道键 (引导的状态键, 不是 room); 引导化身
       // 住人说话的那个帖子 room (guideRoom) —— 频道自己没有 room (2026-11-27)。
       const topicId = channelOfPost(cfg, base);
@@ -1331,7 +1331,7 @@ export const installInboundRouter = (
     if (!text) { await replySystem(frame, msg, "[corps] 本群还在初始化引导中 — 请发文字: " + GUIDE_TWO_WAYS + "。"); return true; }
     // 点名 .x / 👮 x 的消息不拦: 人在明确找某个 wizard (或叫一个新的), 与本群初始化无关。
     if (parseTag(text).tag) return false;
-    // 免授权的发现面 (/id /help) 引导期照样给 —— 直接答, 不走 route (那会顺手注册管家化身)。
+    // 免授权的发现面 (/id /help) 引导期照样给 —— 直接答, 不走 route (那会顺手注册领主化身)。
     if (isIdCommand(text)) { await replySystem(frame, msg, renderIds(msg, allow)); return true; }
     if (isHelpCommand(text)) { await replySystem(frame, msg, renderHelp()); return true; }
     const input = classifyOnboardingInput(text);
@@ -1349,11 +1349,11 @@ export const installInboundRouter = (
       const verdict = judgeOnboarding(store, base, input, (t) => bridge.sessionInfo(t)?.cwd ?? "");
       if (verdict.kind !== "retry") {
         const bound = applyOnboarding(store!, onboarding, base, verdict,
-          (name) => guardCharter(() => bindSteward(cfg, sourcePath, base, name), () => ({ what: verdict.kind === "bind-new" ? "新群引导新建管家 " + name + " (工作区 " + verdict.workspace + ") 并绑到 " + base : "新群引导把 " + name + " 绑为 " + base + " 的管家", byHuman: true })),
+          (name) => guardCharter(() => bindSteward(cfg, sourcePath, base, name), () => ({ what: verdict.kind === "bind-new" ? "新群引导新建领主 " + name + " (工作区 " + verdict.workspace + ") 并绑到 " + base : "新群引导把 " + name + " 绑为 " + base + " 的领主", byHuman: true })),
           (t) => identityWorkspaceOf(store, t) || ((c) => c.runningCwd || c.defaultCwd)(bridge.getCwd(t)),
           undefined, guideRoom || base);
         log.info({ base, ...bound }, "onboarding: steward bound (fast path)");
-        // 引导化身在 room 里 (上一句已经交给它了): 管家接进 room、duty 连原话一起转过去,
+        // 引导化身在 room 里 (上一句已经交给它了): 领主接进 room、duty 连原话一起转过去,
         // 完成确认由 room 的系统行发; 否则照旧回一条 daemon 系统行。
         if (!(opts.guideSettle?.(base, bound) ?? false)) await replySystem(frame, msg, renderOnboardingDone(bound));
         await reapGuide(base, "bound");
@@ -1363,8 +1363,8 @@ export const installInboundRouter = (
       retryReason = verdict.reason;
     }
     // ② 别的都是引导化身的事: 起/续引导会话, 把这轮的话术挂到它下一次注入上 (它就是引导的宪章),
-    // 人这句由 inbound 端口落进本群 room (guide 作 founder) 并唤醒它 —— 绑定后 duty 连原话交给管家。
-    // 引导化身自己的工作区 = 全局默认 (cfg.wrc.cwd) —— 要绑的 workspace 是管家的。
+    // 人这句由 inbound 端口落进本群 room (guide 作 founder) 并唤醒它 —— 绑定后 duty 连原话交给领主。
+    // 引导化身自己的工作区 = 全局默认 (cfg.wrc.cwd) —— 要绑的 workspace 是领主的。
     const guide = guideTargetOf(store, base);
     if (!bridge.hasMirrorTarget(guide)) {
       store?.upsert(guide, { identity: guide, kind: "worker", description: GUIDE_DESC, workspace: expandHome(cfg.wrc.cwd) });
@@ -1385,7 +1385,7 @@ export const installInboundRouter = (
   /** `text` 进 prompt (可带引用前缀); `spoken` = 人自己打的那部分, 账本人话行只存它;
    *  `mentionBot` = 这句 @ 了机器人 (见 atBot) —— 账本行记 mention:"bot", 不再交给 monitor 判决。 */
   const send = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, who: string, text: string, images: string[] = [], spoken = "", mentionBot = false, named?: boolean): Promise<void> => {
-    // 账本行只存人的原话: 信封已删 (谁说的 = 行作者, 哪个群 = 行所在 room), 管家自查 / 点名提示 /
+    // 账本行只存人的原话: 信封已删 (谁说的 = 行作者, 哪个群 = 行所在 room), 领主自查 / 点名提示 /
     // 名册增量这些提醒尾巴也不在这里拼 —— 它们在唤醒渲染那一刻才挂 (wake-tail.ts / room-hub)。
     // §4.1: 入口源已绑 / 帖子源首触 → 落承载 room (不是入口 base), 行上写死 src / post。
     const sr = opts.sourceRoute?.(chatPrincipal(msg));

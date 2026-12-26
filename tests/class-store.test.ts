@@ -42,7 +42,7 @@ try {
   // ── 写穿表: 唯一性 / 规范化 / 落盘 ───────────────────────────────────
   const file = join(ROOT, "classes.json");
   const classes = loadClassStore(file);
-  const a = classes.create({ id: "chat:A", name: "boss", role: "steward", workspace: "/tmp/ws-a/", description: "A 群管家", memory: ["m1"] });
+  const a = classes.create({ id: "chat:A", name: "boss", role: "steward", workspace: "/tmp/ws-a/", description: "A 群领主", memory: ["m1"] });
   assert.equal(a.workspace, "/tmp/ws-a", "workspace 规范化 (去尾 /)");
   assert.equal(a.nextOrdinal, 1);
   assert.equal(classes.byName("BOSS")?.id, "chat:A", "类名大小写不敏感");

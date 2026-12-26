@@ -2,7 +2,7 @@
 //
 // 一个 WeCom 聊天的身份是 `chat:wrkSxxxxx…` 这种不可读 id; chats{} 表曾是
 // 「名字 → base principal」的写入侧 (/name / name_chat / 按工作区自动补名)。现在
-// 写入侧整体下线: 新群走引导 (onboarding.ts), wizard 名字只剩管家身份名一种
+// 写入侧整体下线: 新群走引导 (onboarding.ts), wizard 名字只剩领主身份名一种
 // (/name / wizard_identity), 聊天一律用 principal 标识。
 //
 // 存量已命名的聊天**保留为纯显示标签**: rolepage / 名册 / 信封里 chatNameOf 照读,
@@ -71,8 +71,8 @@ export const chatPolicyOf = (cfg: Config, target: string): ChatPolicy =>
 const GUIDE_TAG_RE = /^guide(?:-\d+)?$/;
 export const isGuideTag = (target: string): boolean => GUIDE_TAG_RE.test(tagOfKey(target));
 
-/** 群的默认会话就是 router; 统一取 models.router, 非管家不套档。
- *  内部 key (daemon 内建的记忆整理执行体, `wezard:internal#steward`) 同属管家型: 它带着 slot 名,
+/** 群的默认会话就是 router; 统一取 models.router, 非领主不套档。
+ *  内部 key (daemon 内建的记忆整理执行体, `wezard:internal#steward`) 同属领主型: 它带着 slot 名,
  *  但既不属于任何群、也不是谁的克隆 —— 不给档它就落 CLI 自己的默认模型, 比 router 那档重得多。真 slot 克隆才不套档。
  *  引导化身 (guide / guide-N) 同为「替一个聊天接待人」的常驻会话: 首建、/new、死 pane 重生都走 router。 */
 export const stewardTierOf = (cfg: Config, target: string): TierName | undefined =>
