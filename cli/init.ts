@@ -284,7 +284,7 @@ const kindTag = (e: ExistingFiles, k: EndpointKind): string => {
   const have = configuredLabels(e).filter((l) => l === k || l.startsWith(`${k}@`));
   return have.length ? ` (已配置: ${have.join(", ")})` : "";
 };
-const listPrompt = async (what: string, kind: "feishu" | "slack", account: string | undefined, hint: string): Promise<string[]> =>
+const listPrompt = async (what: string, kind: "feishu" | "slack" | "wecom", account: string | undefined, hint: string): Promise<string[]> =>
   parseList(await input({
     message: `${what} (逗号分隔, 留空 = 之后用口令认领; ${hint}):`,
     default: "",
@@ -312,14 +312,21 @@ const collectSlack = async (account: string | undefined): Promise<EndpointInput>
   return { kind: "slack", ...(account ? { account } : {}), botToken, appToken, allowFrom, approvers };
 };
 
-/** 飞书 / Slack: 默认实例 (已配置可保持 / 修改) + 任意个命名账号 (同一平台多个 bot)。 */
-const collectPlatform = async (e: ExistingFiles, kind: "feishu" | "slack"): Promise<EndpointInput[]> => {
+const collectWecomNamed = async (account: string, cur: Record<string, unknown> | undefined): Promise<EndpointInput> => {
+  const pre = `wecom@${account}:`;
+  const botId = (await input({ message: "智能机器人 botId (每个 bot 全局唯一, 不能与别的 bot 重复):", default: typeof cur?.botId === "string" ? cur.botId : undefined, required: true })).trim();
+  const secret = await password({ message: "机器人 secret:", mask: "•" });
+  const allowFrom = await listPrompt("放行名单 allowFrom", "wecom", account, `值形如 ${pre}<企微 userid>; 不知道 id 就先留空, 之后在该 bot 里发 /id`);
+  const approvers = await listPrompt("审批人 approvers", "wecom", account, `值形如 ${pre}<企微 userid>`);
+  return { kind: "wecom", account, botId, secret, allowFrom, approvers };
+};
+
+/** 命名账号循环 (同一平台多个 bot; 默认账号之外): 飞书 / Slack / 企微共用。 */
+const collectNamedAccounts = async (
+  e: ExistingFiles, kind: "feishu" | "slack" | "wecom", out: EndpointInput[],
+  collect: (account: string, cur?: Record<string, unknown>) => Promise<EndpointInput>,
+): Promise<void> => {
   const label = ENDPOINT_LABEL[kind];
-  const collect = (account: string | undefined, cur?: Record<string, unknown>) => (kind === "feishu" ? collectFeishu(account, cur) : collectSlack(account));
-  const out: EndpointInput[] = [];
-  const def = configuredInstance(e, kind);
-  if (!def) out.push(await collect(undefined));
-  else if (await confirm({ message: `${label} 默认账号已配置, 修改它的凭据?`, default: false })) out.push(await collect(undefined, def));
   const taken = new Set(out.flatMap((i) => ("account" in i && i.account ? [i.account] : [])));
   while (await confirm({ message: `再加一个${label}账号 (命名账号, 同一平台多个 bot; 默认账号之外)?`, default: false })) {
     const account = await input({
@@ -339,6 +346,17 @@ const collectPlatform = async (e: ExistingFiles, kind: "feishu" | "slack"): Prom
     if (cur) log(c.dim(`  ${kind}@${name} 已配置; 这次填的凭据会覆盖它`));
     out.push(await collect(name, cur));
   }
+};
+
+/** 飞书 / Slack: 默认实例 (已配置可保持 / 修改) + 任意个命名账号 (同一平台多个 bot)。 */
+const collectPlatform = async (e: ExistingFiles, kind: "feishu" | "slack"): Promise<EndpointInput[]> => {
+  const label = ENDPOINT_LABEL[kind];
+  const collect = (account: string | undefined, cur?: Record<string, unknown>) => (kind === "feishu" ? collectFeishu(account, cur) : collectSlack(account));
+  const out: EndpointInput[] = [];
+  const def = configuredInstance(e, kind);
+  if (!def) out.push(await collect(undefined));
+  else if (await confirm({ message: `${label} 默认账号已配置, 修改它的凭据?`, default: false })) out.push(await collect(undefined, def));
+  await collectNamedAccounts(e, kind, out, (account, cur) => collect(account, cur));
   return out;
 };
 
@@ -358,12 +376,16 @@ const collectEndpoints = async (e: ExistingFiles): Promise<EndpointInput[]> => {
   const inputs: EndpointInput[] = [];
   for (const k of ENDPOINT_KINDS.filter((x) => picked.includes(x))) {
     if (k === "wecom") {
-      if (wecomConfigured(e)) {
+      const keep = wecomConfigured(e) && (() => {
         const botId = String((e.secrets.bot as { botId?: string } | undefined)?.botId ?? "");
-        log(c.dim(`  企业微信已配置 botId=${mask(botId)}; 目前只支持一个企微 bot, 这里只能改这一个。`));
-        if (!(await confirm({ message: "修改企业微信凭据?", default: false }))) continue;
+        log(c.dim(`  企业微信默认 bot 已配置 botId=${mask(botId)}。`));
+        return true;
+      })();
+      if (!keep || (await confirm({ message: "修改企业微信默认 bot 的凭据?", default: false }))) {
+        inputs.push({ kind: "wecom", botId: (await input({ message: "智能机器人 botId:", required: true })).trim(), secret: await password({ message: "机器人 secret:", mask: "•" }) });
       }
-      inputs.push({ kind: "wecom", botId: (await input({ message: "智能机器人 botId:", required: true })).trim(), secret: await password({ message: "机器人 secret:", mask: "•" }) });
+      // 再接别的企微 bot = 命名账号 (各自一条长连接; 同一个人私聊两个 bot 是两个独立会话)
+      await collectNamedAccounts(e, "wecom", inputs, collectWecomNamed);
     } else if (k === "weixin") {
       inputs.push({ kind: "weixin" });
     } else {
@@ -381,7 +403,8 @@ const printAdmission = (a: Admission): void => a.lines.forEach((l) => log(c.dim(
 // ── 非交互: `corps init --endpoint <kind> …` 只写端点配置 ─────────────────
 // 不装 daemon / 不认领 / 不拉 pane (那些仍由交互的 `corps init` 完成); 适合脚本、容器、CI 里补一个端点。
 const USAGE = `用法 (非交互, 每次一个端点, 要接几个就跑几次; 幂等: 已配置的凭据不覆盖, 除非加 --overwrite):
-  corps init --endpoint wecom   [--bot-id <id>]                      (环境变量 CORPS_${INIT_ENV.wecomBotId} 亦可)
+  corps init --endpoint wecom   [--bot-id <id>] [--account <名>]      (环境变量 CORPS_${INIT_ENV.wecomBotId} 亦可; --account = 再接一个企微 bot)
+                                [--allow-from <id,…>] [--approvers <id,…>]   (仅命名账号)
   corps init --endpoint feishu  --app-id cli_… [--domain feishu|lark] [--account <名>]
                                 [--allow-from <id,…>] [--approvers <id,…>]
   corps init --endpoint slack   [--account <名>] [--allow-from <id,…>] [--approvers <id,…>]
@@ -389,7 +412,7 @@ const USAGE = `用法 (非交互, 每次一个端点, 要接几个就跑几次; 
 secret 一律走环境变量, 命令行不收 (会进 shell 历史 / ps):
   企微  CORPS_${INIT_ENV.wecomSecret}                 飞书  CORPS_${INIT_ENV.feishuAppSecret}
   Slack CORPS_${INIT_ENV.slackBotToken} + CORPS_${INIT_ENV.slackAppToken}
---account: 飞书 / Slack 的命名账号 (同一平台多个 bot); --allow-from / --approvers 的每项要带本账号前缀 (feishu@<名>:ou_… / feishu:ou_…)。
+--account: 飞书 / Slack / 企微的命名账号 (同一平台多个 bot); --allow-from / --approvers 的每项要带本账号前缀 (feishu@<名>:ou_… / wecom@<名>:<userid>)。
 写入后需重载 daemon 生效: corps reload`;
 
 const FLAG_OPTIONS = {

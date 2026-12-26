@@ -26,7 +26,9 @@ import { errText } from "../../last-response.js";
 import { inboxName, saveToInbox, sniffExt } from "../../media.js";
 import { reachable } from "../../reach.js";
 import type { DaemonWs } from "../../ws.js";
-import { wecomAddrOf, wecomOwns, wecomRoomOf } from "./addr.js";
+import { DEFAULT_ACCOUNT, validAccountName } from "../../../shared/account-ns.js";
+import { isTerminalWsPhase } from "../../../shared/transport-view.js";
+import { defaultWecomAddr, makeNamedWecomAddr } from "./addr.js";
 import { cardActionOf, cardPrelude, renderTemplateCard, type RenderLimits, type WecomClickHandle } from "./card.js";
 import { clone, type Frame } from "./frame.js";
 import { humanLineOf } from "./inbound.js";
@@ -55,10 +57,17 @@ export interface WecomDeps {
   topicFacts?: TopicRoomFacts;
   /** 卡片截断口径 (见 card.ts RenderLimits); 缺省 = 最宽松的现行值。 */
   cardLimits?: Partial<RenderLimits>;
+  /** 命名企微账号 (shared/account-ns.ts; 缺 / `default` = 默认 bot, 老前缀无, 行为一字不变)。命名账号: room / 人 id 带 `wecom@<名>:` 前缀,
+   *  所有入站 / 句柄 / 生命周期事件盖 account, 没有频道 / topic (caps.threads=false), @ 判定用本 bot 的 botId。 */
+  account?: string;
+  /** 本 bot 的 botId (命名账号必填; 默认账号缺省读 cfg.bot.botId)。 */
+  botId?: string;
 }
 
 type Dataed = { frame?: Frame; streamId?: string; expires?: number };
-const dataOf = (h: ReplyHandle | undefined): Dataed | undefined => (h?.transport === "wecom" && h.data && typeof h.data === "object" ? (h.data as Dataed) : undefined);
+/** 句柄里的数据 —— 只认**本实例**签出的句柄 (stream id / 点击帧都只在签出它的那条连接上有效, 拿别的 bot 的句柄来用会静默失败)。 */
+const dataOfFor = (account: string) => (h: ReplyHandle | undefined): Dataed | undefined =>
+  h?.transport === "wecom" && (h.account || DEFAULT_ACCOUNT) === account && h.data && typeof h.data === "object" ? (h.data as Dataed) : undefined;
 
 const fail = (reason: string, retryable = false): SendResult => ({ ok: false, reason, retryable });
 /** SDK 的回执失败 reject 的是回执帧 ({errcode, errmsg}), 传输层失败 (超时 / 断线) 是 Error: 前者重试无用, 后者值得稍后重试。 */
@@ -71,28 +80,41 @@ const textOf = (m: OutMsg): string => [m.quote?.text ? quoteMd(m.quote.text) : "
 const isChannelFrame = (f: Frame | undefined): boolean => (f?.body as { compat_info?: { source?: string } } | undefined)?.compat_info?.source === "channel";
 
 export const createWecomTransport = (deps: WecomDeps): Transport => {
-  const { client, cfg, log } = deps;
+  const { client, cfg } = deps;
+  if (deps.account && deps.account !== DEFAULT_ACCOUNT && !validAccountName(deps.account)) throw new Error(`wecom: 非法账号名 ${JSON.stringify(deps.account)}`);
+  // 默认账号不盖 account (与老版本一字不变); 命名账号所有出入站对象都盖
+  const account = deps.account && deps.account !== DEFAULT_ACCOUNT ? deps.account : undefined;
+  const acctOf = account ? { account } : {};
+  const log = account ? deps.log.child({ account }) : deps.log;
   const now = deps.now ?? Date.now;
   const channels = deps.channels ?? ((): readonly string[] => knownChannels(cfg));
-  const mentionCtx = () => ({ botNames: cfg.wrc.botNames, botId: cfg.bot.botId });
+  const named = account ? makeNamedWecomAddr(account) : undefined;
+  const wa = named ?? defaultWecomAddr(channels);
+  const dataOf = dataOfFor(account ?? DEFAULT_ACCOUNT);
+  /** 频道 / topic 只属于默认 bot (channel.ts 的补丁栈与 3s 帧配对是按默认 client 装的): 命名账号一律当「没有这回事」。 */
+  const isTopic = (chat: string): boolean => !account && isTopicChat(`chat:${chat}`);
+  const mentionCtx = () => ({ botNames: cfg.wrc.botNames, botId: deps.botId ?? cfg.bot.botId });
   let started = false;
   let offs: Array<() => void> = [];
 
   const caps: TransportCaps = {
     markdown: "wecom",
     get maxTextBytes(): number { return cfg.wrc.mirror.chunkBytes; },
-    placeholder: { windowMs: WECOM_PLACEHOLDER_WINDOW_MS },
+    // 命名账号: 占位气泡由 daemon 持句柄收口 (bubble-table 的句柄项, 句柄带 account 落盘, reload 后仍回原 bot 的连接); 默认 bot 走 frame 表 (老路径, 不动)
+    placeholder: account ? { windowMs: WECOM_PLACEHOLDER_WINDOW_MS, hold: true } : { windowMs: WECOM_PLACEHOLDER_WINDOW_MS },
     cards: "native",
     cardUpdateWindowMs: WECOM_CARD_UPDATE_WINDOW_MS,
-    threads: true,
-    createThread: true,
+    threads: !account,
+    createThread: !account,
     replyToId: false,
     media: "upload-then-send",
-    history: true,
+    history: !account,
   };
 
-  const addrOf = (room: string): Addr | undefined => wecomAddrOf(room, channels());
+  const addrOf = wa.addrOf;
   const connected = (): boolean => client.isConnected;
+  /** 断线的失败形: 命名实例已被摘 (停 / 认证失败 / 被踢) = 不会再回来, 不可重试 (room 泵别再按退避死磕); 其余 = 等重连的可重试。默认 bot 不看 ws 阶段, 与老版本一致。 */
+  const down = (): SendResult => (account && isTerminalWsPhase(deps.ws?.status().phase) ? fail("account_detached", false) : fail("ws_disconnected", true));
 
   // ── 出站 ──────────────────────────────────────────────────────────────
 
@@ -142,13 +164,13 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
   };
 
   const send = async (addr: Addr, m: OutMsg): Promise<SendResult> => {
-    if (!connected()) return fail("ws_disconnected", true);
+    if (!connected()) return down();
     const md = textOf(m);
     const files = m.files ?? [];
     try {
-      if (addr.kind === "thread") return await sendThread(addr.container, addr.root, md, files);
+      if (addr.kind === "thread") return account ? fail("wecom named account has no threads", false) : await sendThread(addr.container, addr.root, md, files);
       // 存档频道 room (chat:<topic_id>) 与群同形: 已登记的频道一律发新帖 (今天由 installChannelTransport 的 sendMessage 补丁完成)。
-      if (isTopicChat(`chat:${addr.chat}`)) {
+      if (isTopic(addr.chat)) {
         const r = await sendTopicPostRaw(client, log, addr.chat, md);
         return r.ok ? { ok: true } : fail(`企微拒收: errcode=${r.errcode} ${r.errmsg ?? ""}`.trim());
       }
@@ -160,7 +182,7 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
   };
 
   const createThread = async (container: string, m: OutMsg): Promise<SendResult & { root?: string }> => {
-    if (!connected()) return fail("ws_disconnected", true);
+    if (!connected()) return down();
     try {
       const { media, lost } = await uploadTopicMedia(container, m.files ?? []);
       const r = await sendTopicPostRaw(client, log, container, textOf(m), media);
@@ -184,7 +206,7 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
       if (!frame || !streamId || isChannelFrame(frame)) return undefined;
       try {
         await client.replyStream(frame as Parameters<WSClient["replyStream"]>[0], streamId, md ?? "…", false);
-        return { transport: "wecom", data: { frame: clone(frame), streamId, expires: now() + WECOM_PLACEHOLDER_WINDOW_MS } };
+        return { transport: "wecom", ...acctOf, data: { frame: clone(frame), streamId, expires: now() + WECOM_PLACEHOLDER_WINDOW_MS } };
       } catch (e) {
         log.warn({ streamId, err: errText(e) }, "wecom placeholder open failed");
         return undefined;
@@ -225,14 +247,14 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
   /** 帖子里的卡改投提问者单聊: 频道帖子评论区画不出模板卡片 (客户端显示「[不支持的内容]」), 单聊 / 群才行。
    *  没有提问者就原样返回 (之后 sendCard 会拒: 没送出去的卡绝不静默成功)。 */
   const cardTarget = (addr: Addr, asker?: string): Addr => {
-    const topic = addr.kind === "thread" ? addr.container : isTopicChat(`chat:${addr.chat}`) ? addr.chat : "";
+    const topic = addr.kind === "thread" ? addr.container : isTopic(addr.chat) ? addr.chat : "";
     const who = topic ? (asker?.trim() || lastAskerOf(topic)) : "";
     return who ? { kind: "direct", chat: who } : addr;
   };
 
   const sendCard = async (addr: Addr, c: Card): Promise<SendResult> => {
-    if (!connected()) return fail("ws_disconnected", true);
-    if (addr.kind === "thread" || isTopicChat(`chat:${addr.chat}`)) {
+    if (!connected()) return down();
+    if (addr.kind === "thread" || isTopic(addr.chat)) {
       return fail(`topic_card_no_target:${addr.kind === "thread" ? `${addr.container}/${addr.root}` : addr.chat}`);
     }
     const pre = cardPrelude(c);
@@ -254,6 +276,8 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
     // CardRef 没有点击帧: 企微只能凭点击事件的 req_id 改卡, 离开点击就没有句柄 → false。
     if (!("handle" in on)) return false;
     const d = on.handle.data as Partial<WecomClickHandle> | undefined;
+    // 点击帧只在收到它的那条连接上能改卡: 别的 bot (含默认 bot) 签出的句柄一律不碰 (调用方按 handle.account 找回实例, 这里再闸一道)
+    if ((on.handle.account || DEFAULT_ACCOUNT) !== (account ?? DEFAULT_ACCOUNT)) return false;
     if (on.handle.transport !== "wecom" || !d?.frame || typeof d.recvAt !== "number") return false;
     if (now() - d.recvAt > WECOM_CARD_UPDATE_WINDOW_MS) return false;
     try {
@@ -280,19 +304,19 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
     };
     // 只订 `message` 一个事件: SDK 对每条消息先 emit "message" 再按 msgtype 分发, 订 message.<type> 会重复。
     on("message", guard("message", (frame: Frame) => {
-      const l = humanLineOf(frame, { ...mentionCtx(), now });
+      const l = humanLineOf(frame, { ...mentionCtx(), now, ...acctOf, ...(named ? { humanId: named.humanId } : {}) });
       if (l) sink.message(l);
       else log.debug({ msgid: (frame.body as { msgid?: string } | undefined)?.msgid, msgtype: (frame.body as { msgtype?: string } | undefined)?.msgtype }, "wecom: 帧没有可归一的人话 (缺 msgid / 发话人, 或非人话类 msgtype), 不进 sink");
     }));
-    on("event.template_card_event", guard("action", (frame: Frame) => { const a = cardActionOf(frame, now()); if (a) sink.action(a); }));
-    on("authenticated", guard("up", () => sink.lifecycle({ transport: "wecom", state: "up" })));
-    on("disconnected", guard("down", (reason?: string) => sink.lifecycle({ transport: "wecom", state: "down", ...(reason ? { reason: String(reason) } : {}) })));
-    on("event.disconnected_event", guard("kicked", () => sink.lifecycle({ transport: "wecom", state: "kicked", reason: "Another client connected using this bot" })));
+    on("event.template_card_event", guard("action", (frame: Frame) => { const a = cardActionOf(frame, now(), { ...acctOf, ...(named ? { humanId: named.humanId } : {}) }); if (a) sink.action(a); }));
+    on("authenticated", guard("up", () => sink.lifecycle({ transport: "wecom", ...acctOf, state: "up" })));
+    on("disconnected", guard("down", (reason?: string) => sink.lifecycle({ transport: "wecom", ...acctOf, state: "down", ...(reason ? { reason: String(reason) } : {}) })));
+    on("event.disconnected_event", guard("kicked", () => sink.lifecycle({ transport: "wecom", ...acctOf, state: "kicked", reason: "Another client connected using this bot" })));
     on("error", guard("fatal", (err: Error) => {
-      if (err instanceof WSAuthFailureError || err instanceof WSReconnectExhaustedError) sink.lifecycle({ transport: "wecom", state: "fatal", reason: err.message });
+      if (err instanceof WSAuthFailureError || err instanceof WSReconnectExhaustedError) sink.lifecycle({ transport: "wecom", ...acctOf, state: "fatal", reason: err.message });
     }));
     started = true;
-    if (connected()) sink.lifecycle({ transport: "wecom", state: "up" });
+    if (connected()) sink.lifecycle({ transport: "wecom", ...acctOf, state: "up" });
   };
 
   const stop = async (): Promise<void> => {
@@ -341,8 +365,9 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
 
   /** 原生帧的帖子配对 (opk 群 → 频道 + 根帖): 配过对就落 topic room, 没配过 (企微还没推 topic_at_bot) = undefined → 用 roomOf(addr) 即 chat:<opk>。 */
   const inboundRoom = (l: HumanLine): string | undefined => {
+    if (account) return undefined; // 命名账号没有频道: 一律 roomOf(addr)
     if (l.addr.kind !== "group" || !isChannelFrame(dataOf(l.handle)?.frame)) return undefined;
-    const base = wecomRoomOf(l.addr);
+    const base = wa.roomOf(l.addr);
     const ref = postRefOf(cfg, base);
     if (!ref?.post) return undefined;
     const f = deps.topicFacts;
@@ -355,23 +380,24 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
 
   return {
     id: "wecom",
+    ...acctOf,
     caps,
-    owns: wecomOwns,
+    owns: wa.owns,
     addrOf,
-    roomOf: wecomRoomOf,
+    roomOf: wa.roomOf,
     inboundRoom,
     start,
     stop,
     status,
-    reachable: (room) => wecomOwns(room) && addrOf(room) !== undefined && reachable(client, room),
+    // 命名账号只看自己这条连接 (reach.ts 的 other() 是微信的钩子, 不关它的事)
+    reachable: (room) => wa.owns(room) && addrOf(room) !== undefined && (account ? connected() : reachable(client, room)),
     send,
-    createThread,
+    ...(account ? {} : { createThread, history }),
     placeholder,
     sendCard,
     cardTarget,
     updateCard,
     download,
-    history,
   };
 };
 

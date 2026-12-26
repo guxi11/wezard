@@ -375,7 +375,7 @@ bot 被拉进一个新群，会先由一个**引导会话**在群里问一件事
 
 | 平台 | 怎么接 | 能接几个 |
 |---|---|---|
-| 企业微信 | `corps init`（`botId` + `secret`） | **1 个 bot**——多 bot 没有实现；已配置时 `init` 只允许改这一个 |
+| 企业微信 | `corps init`（`botId` + `secret`） | 默认 bot（顶层 `bot`）1 个 + 任意个**命名账号**（`kind: "wecom"`，每个 bot 一条独立长连接；`init` 里「再加一个企业微信账号」/ `--account`）。命名企微只支持私聊和普通群，没有频道 / 话题帖 |
 | 飞书 / Slack | `corps init` 选端点（或手写 `transports`） | 多个：每个 bot 一个命名账号（`init` 里「再加一个账号」） |
 | 个人微信 | `weixin.enabled` + 聊天里 `/wx bind`（见[绑定个人微信](#绑定个人微信默认关)） | 一份配置，多绑几个微信号（`weixin.maxAccounts`，缺省 8） |
 
@@ -387,7 +387,7 @@ bot 被拉进一个新群，会先由一个**引导会话**在群里问一件事
 
 | 端点 | 参数 | 环境变量 |
 |---|---|---|
-| `--endpoint wecom` | `--bot-id` | `CORPS_WECOM_BOT_ID`（可代替 `--bot-id`）、`CORPS_WECOM_SECRET` |
+| `--endpoint wecom` | `--bot-id`、`[--account <名>]`、`[--allow-from a,b]`、`[--approvers a,b]`（后三项只对命名账号） | `CORPS_WECOM_BOT_ID`（可代替 `--bot-id`）、`CORPS_WECOM_SECRET` |
 | `--endpoint feishu` | `--app-id`、`[--domain feishu\|lark]`、`[--account <名>]`、`[--allow-from a,b]`、`[--approvers a,b]` | `CORPS_FEISHU_APP_ID`（可代替 `--app-id`）、`CORPS_FEISHU_APP_SECRET` |
 | `--endpoint slack` | `[--account <名>]`、`[--allow-from]`、`[--approvers]` | `CORPS_SLACK_BOT_TOKEN`、`CORPS_SLACK_APP_TOKEN` |
 | `--endpoint weixin` | 无 | 无 |
@@ -398,7 +398,7 @@ CORPS_FEISHU_APP_SECRET=… corps init --endpoint feishu --app-id cli_0123456789
 corps reload
 ```
 
-`--allow-from` / `--approvers` 的每一项要带本账号前缀（默认实例 `feishu:ou_…` / `slack:U…`，命名账号 `feishu@sales:ou_…`）；不知道 id 就先不填，之后在该 bot 里发 `/id`。企微与微信只有一份全局配置，不接 `--account`。
+`--allow-from` / `--approvers` 的每一项要带本账号前缀（默认实例 `feishu:ou_…` / `slack:U…`，命名账号 `feishu@sales:ou_…` / `wecom@b2:<企微userid>`）；不知道 id 就先不填，之后在该 bot 里发 `/id`。微信只有一份全局配置，不接 `--account`；企微**默认 bot** 也不带 `--account`（带了就是再接一个命名 bot）。
 
 下面是手写的写法（`init` 写出的就是这个形状）：
 
@@ -454,14 +454,28 @@ corps reload
 }
 ```
 
-- **账号名**：`^[a-z][a-z0-9_-]{0,19}$`（小写字母开头、至多 20 个字符），**不能叫 `default`**；`kind` 只认 `feishu` / `slack`。
+**再接一个企业微信 bot**（命名账号 `kind:"wecom"`；默认 bot 仍是顶层 `bot`，一字不变）：
+
+```jsonc
+// ~/.corps/config.jsonc
+{ "transports": { "accounts": { "b2": { "kind": "wecom", "allowFrom": ["wecom@b2:<企微userid>"] } } } }
+// ~/.corps/secrets.json
+{ "transports": { "accounts": { "b2": { "botId": "<第二个智能机器人的 botId>", "secret": "<secret>" } } } }
+```
+
+命名企微的 id 是 `wecom@b2:chat:<chatid>` / `wecom@b2:user:<userid>`、人 `wecom@b2:<userid>`；默认 bot 的 `chat:wr…` / `user:x` 不带前缀。同一个人私聊两个 bot 是**两个 room**（成员仍共享团队）。企微 chatid 是企业级的：两个 bot 在同一个群里，先到先得（默认 bot 也算一个 bot）。
+
+- **账号名**：`^[a-z][a-z0-9_-]{0,19}$`（小写字母开头、至多 20 个字符），**不能叫 `default`**；`kind` 只认 `feishu` / `slack` / `wecom`。
 - **id 带账号前缀**：默认账号与老版本一字不变（`feishu:chat:oc_x`、人 `feishu:ou_x`），命名账号是 `feishu@sales:chat:oc_x`、`feishu@sales:ou_x`。`chatPolicy` 的键也带前缀原样写：同一个群在默认账号和 `sales` 下是两个不同的键。
 - **准入 / 审批人每个账号各写各的**：飞书 `open_id` 是应用级的，同一个人在两个应用下不同，全局名单里的 `feishu:ou_x` **不会**放行 `feishu@sales:ou_x`。准入 = 全局 `wrc.allowFrom` ∪ 该账号 `allowFrom`；点卡名单 = 该账号 `approvers`，没写就回落全局 `approval.approvers`，写 `[]` = 该账号不限。命名账号的人总被回「未授权」，先查这里；在那个 bot 里发 `/id` 取真实 id。
 - **同一个群被两个 bot 加入：先到先得**。账本里最早建立的那个 bot 是这个群的主人；另一个 bot 丢弃该群的人话，并提示一次「本群已由 bot X 接待」。单聊不冲突。
 
 **已知限制**：
 
-- 企微多 bot **没有实现**；个人微信只有一份全局配置，要多个号靠多次 `/wx bind`。
+- **命名企微 bot（`kind:"wecom"`）**：只支持私聊和普通群；**没有频道 / 话题帖**、没有微信、不装企微的补丁栈（见 [docs/transports.md](docs/transports.md)「企业微信的第二个及更多 bot」）。每个 bot 的 `botId` 必须全局唯一——同一个 bot 在两处连接会互相踢下线（重复的命名账号启动时被拒，日志里有 `wecom account rejected`）。**没有真机验证记录**（只有假 WSClient 的自动化测试）。
+- 命名企微的 `approvers` / `allowFrom` 要写带前缀的 id（`wecom@b2:<userid>`），全局名单里的裸 userid 放行 / 批准不了它；详见 [docs/transports.md](docs/transports.md)。
+- 定时任务的预告（`announce`）仍直连默认企微 client，发往命名企微 / 飞书目标会被拒绝（任务本身照常触发）——补丁栈的已知遗留。
+- 个人微信只有一份全局配置，要多个号靠多次 `/wx bind`。
 - 没有镜像会话的审批请求（卡无处可去）发往**全局** `approval.approvers[0]`，没配则 `defaultChat`，**不按实例的 `approvers` 走**；实例 `approvers` 只管谁点了算数。
 - 换群主人没有命令，要人工处理 room 账本。
 - 命名账号与飞书话题群这几条路径目前只有假 client 的自动化测试，**没有真机验证记录**。

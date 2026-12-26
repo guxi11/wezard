@@ -126,18 +126,20 @@ const clickAddr = (b: CardEventBody): Addr | undefined =>
 export interface WecomClickHandle { frame: Frame; recvAt: number }
 
 /** `event.template_card_event` 帧 → 中立 CardAction; 不是点击 / 缺 key 或 task_id = undefined。 */
-export const cardActionOf = (frame: Frame, now: number = Date.now()): CardAction | undefined => {
+export const cardActionOf = (frame: Frame, now: number = Date.now(), who: { account?: string; humanId?: (userid: string) => string } = {}): CardAction | undefined => {
   const click = clickOf(frame);
   if (!click) return undefined;
   const b = (frame.body ?? {}) as CardEventBody;
   const addr = clickAddr(b);
-  const handle: ReplyHandle = { transport: "wecom", data: { frame: clone(frame), recvAt: now } satisfies WecomClickHandle };
+  // 命名账号: 句柄带 account (registry.byId 靠它把改卡交回推卡的那个 bot), actor 带命名空间 (approvers 名单按实例前缀比)。
+  const handle: ReplyHandle = { transport: "wecom", ...(who.account ? { account: who.account } : {}), data: { frame: clone(frame), recvAt: now } satisfies WecomClickHandle };
   return {
     transport: "wecom",
+    ...(who.account ? { account: who.account } : {}),
     card: click.taskId,
     key: click.key,
     selections: selectionsOf(click.selected),
-    actor: b.from?.userid ?? "",
+    actor: b.from?.userid ? (who.humanId ? who.humanId(b.from.userid) : b.from.userid) : "",
     at: b.create_time ? msOf(b.create_time) : now,
     ...(addr ? { addr } : {}),
     handle,

@@ -92,7 +92,12 @@ export const resolveCardPort = (o: { cards?: CardPort; client?: WSClient; cfg?: 
 export const principalOf = (s: string): string | undefined => {
   const v = (s.trim().split("#")[0] ?? "").replace(/~b\d+$/, "");
   // 命名账号 (`feishu@sales:ou_x`) 带账号段, 原样是规范形 —— 老 `feishu:ou_x` 与它不是同一个人 (open_id 是应用级的)。
-  if (parseNs(v)?.rest) return v;
+  const named = parseNs(v);
+  if (named?.rest) {
+    // 命名企微与默认 bot 对称: `wecom@b2:user:x` = 人 `wecom@b2:x` (点击人就是这个形); `wecom@b2:chat:…` 是发卡去处不是人。
+    if (named.kind === "wecom") return named.rest.startsWith("chat:") ? undefined : named.rest.startsWith("user:") ? `${v.slice(0, v.length - named.rest.length)}${named.rest.slice(5)}` : v;
+    return v;
+  }
   const m = /^([a-z]+):(.+)$/.exec(v);
   const [ns, id] = m ? [m[1]!, m[2]!] : ["", v];
   if (!id) return undefined;

@@ -92,9 +92,9 @@ const ok = (p: ReturnType<typeof planEndpoints>): Extract<ReturnType<typeof plan
   assert.equal(planEndpoints(EMPTY, [slack({ botToken: "xapp-x" })]).ok, false);
   assert.equal(planEndpoints(EMPTY, [feishu({ appSecret: "" })]).ok, false);
   assert.equal(planEndpoints(EMPTY, [{ kind: "wecom", botId: "", secret: "x" }]).ok, false);
-  // 同批重复 / 企微与微信不支持账号
+  // 同批重复 / 微信不支持账号 (企微自 0.3.0 起可有命名账号, 见 tests/wecom-multi-init.test.ts)
   assert.equal(planEndpoints(EMPTY, [feishu(), feishu({ appSecret: "other" })]).ok, false);
-  assert.equal(planEndpoints(EMPTY, [{ kind: "wecom", botId: "B", secret: "S", account: "x" } as unknown as EndpointInput]).ok, false);
+  assert.equal(planEndpoints(EMPTY, [{ kind: "weixin", account: "x" } as unknown as EndpointInput]).ok, false);
   // 账号名被另一个 kind 占用
   const e = apply(EMPTY, ok(planEndpoints(EMPTY, [slack({ account: "sales" })])));
   const clash = planEndpoints(e, [feishu({ account: "sales" })]);
@@ -195,7 +195,7 @@ assert.deepEqual(parseList(undefined), []);
     { ok: true, input: { kind: "slack", botToken: "xoxb-1", appToken: "xapp-1", allowFrom: [], approvers: [] } });
   assert.equal(endpointFromFlags({ endpoint: "slack" }, env({ SLACK_BOT_TOKEN: "xoxb-1" })).ok, false);
   assert.deepEqual(endpointFromFlags({ endpoint: "wecom", "bot-id": "B" }, env({ WECOM_SECRET: "S" })), { ok: true, input: { kind: "wecom", botId: "B", secret: "S" } });
-  assert.equal(endpointFromFlags({ endpoint: "wecom", "bot-id": "B", account: "x" }, env({ WECOM_SECRET: "S" })).ok, false);
+  assert.equal(endpointFromFlags({ endpoint: "weixin", account: "x" }, env({})).ok, false, "微信只有一份全局配置");
   assert.deepEqual(endpointFromFlags({ endpoint: "weixin" }, env({})), { ok: true, input: { kind: "weixin" } });
   assert.equal(endpointFromFlags({ endpoint: "teams" }, env({})).ok, false);
   assert.equal(endpointFromFlags({}, env({})).ok, false);

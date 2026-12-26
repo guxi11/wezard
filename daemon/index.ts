@@ -15,7 +15,9 @@ import { patchJsonc } from "../shared/config-writer.js";
 import { EFFORTS, parseEffort } from "../shared/effort.js";
 import { bindCliBackends, projectDirsFor, type CliBackendName } from "../shared/cli-backends.js";
 import { bindCodexStateDir } from "../shared/codex.js";
-import { startWs } from "./ws.js";
+import { isNamedWecom } from "../shared/account-ns.js";
+import { startWs, type DaemonWs } from "./ws.js";
+import { createNamedWecom, detachOnFatal, planNamedWecom, reconnectLive } from "./wecom-accounts.js";
 import { startWeixin } from "./weixin.js";
 import { installWeixinPort } from "./weixin-port.js";
 import { bindWxCommands, makeOnBound, makeWxCommands, routeSendMedia, wecomBindSink, weixinSendMedia, wxAdmins, wxRoutes } from "./weixin-cmd.js";
@@ -53,7 +55,7 @@ import { EMPTY_FACTS, type WorldFacts, type WorldFactWizard } from "../shared/wo
 import { clearAutoWindow, initAutoWindowPersistence, setAutoWindow } from "./session-cache.js";
 import { chatOutboundMiddleware, routeRegistryMedia, fileRouteOf, makeMessageHandler, mayCoverPlaceholder, planOutbound, registryRoomOf, topicOutboundSource } from "./outbound.js";
 import { chatOwnerIn } from "../shared/chat-owner.js";
-import { createTransportRegistry } from "./transports.js";
+import { createTransportRegistry, isDetached } from "./transports.js";
 import { endpointLines, endpointViews } from "../shared/transport-view.js";
 import { wecomConfigured } from "./ws.js";
 import { createWecomTransport, type TopicRoomFacts } from "./transport/wecom/index.js";
@@ -336,8 +338,12 @@ const main = async (): Promise<void> => {
   // 切网 (换 WiFi / VPN 起停) 后原地重建 WS, 等价于自动做了一次 reload 的
   // 联通性部分 — 但保留全部内存态 (pending 长轮询、镜像绑定),
   // 也不依赖 launchd/systemd 的 respawn 策略 (nohup fallback 没有 supervisor)。
+  // 命名企微 bot 各有一条长连接, 切网后同样要原地重建 (下面起实例时登记进来)。
+  const namedWs: DaemonWs[] = [];
   const netWatch = startNetWatch(log.child({ mod: "net" }), (from, to) => {
     ws.reconnect(`network changed: ${from || "<offline>"} → ${to}`);
+    // 已被摘的命名实例不重连 (reconnectLive); 默认 bot 照旧。
+    reconnectLive(namedWs, `network changed: ${from || "<offline>"} → ${to}`);
     wx.kick(`network changed → ${to}`);
   });
   // 微信 ClawBot: 每个扫码绑定的微信用户 = 一个群聊 `chat:wx_…`。分流层装在 tracker 里面 (先装) ——
@@ -404,8 +410,17 @@ const main = async (): Promise<void> => {
   // 飞书 / Slack: 凭据节在 cfg.transports.* —— 没配就不注册 (of(room) 对它们的 id 前缀自然落空)。
   if (cfg.transports.feishu) registry.register(createFeishuTransport({ cfg: cfg.transports.feishu, log: log.child({ mod: "feishu" }), inboxDir }));
   if (cfg.transports.slack) registry.register(createSlackTransport({ cfg: cfg.transports.slack, log: log.child({ mod: "slack" }), inboxDir }));
+  // 命名企微 bot (kind:"wecom"): 各自一条长连接 + 一个适配器实例; 起不来 (认证失败 / botId 重复) 只摘该实例, 不 fatalExit。
+  const namedWecomPlan = planNamedWecom(cfg);
+  for (const [account, why] of namedWecomPlan.rejected) log.error({ account, reason: why }, "wecom account rejected — 不启动该实例");
+  for (const [account, bot] of namedWecomPlan.accounts) {
+    const n = createNamedWecom(account, bot, { cfg, log: log.child({ mod: "wecom" }), cardLimits: { titleMax: Infinity, subtitleMax: Infinity, buttonMax: Infinity } });
+    namedWs.push(n.ws);
+    registry.register(n.transport);
+  }
   // 命名账号 (cfg.transports.accounts): 同一平台可多个 bot, 按 kind 起适配器实例, 日志 child 带 account。
   for (const [account, acct] of Object.entries(cfg.transports.accounts)) {
+    if (acct.kind === "wecom") continue; // 上面已起
     // 日志的 account 字段由适配器自己 child 上 (单一处), 这里只带 mod
     const o = { log: log.child({ mod: acct.kind }), inboxDir, account };
     registry.register(acct.kind === "feishu" ? createFeishuTransport({ ...o, cfg: acct }) : createSlackTransport({ ...o, cfg: acct }));
@@ -414,7 +429,7 @@ const main = async (): Promise<void> => {
   const cardPort = cardPortOfRegistry(registry);
   /** 入站句柄属于企微 (或没带句柄 = 老调用方, 按企微帧处理)。room 账本的「流式占位气泡」(frame 记表 + 第一条 re 它的 reply 覆盖) 是企微 stream 窗口的玩法,
    *  别的传输没有这套 —— 它们的人话不挂气泡行, 答复照常发; 只在传输有「正在输入」之类的占位能力时亮一下。 */
-  const isWecomHandle = (h?: ReplyHandle): boolean => !h || h.transport === "wecom";
+  const isWecomHandle = (h?: ReplyHandle): boolean => !h || (h.transport === "wecom" && !isNamedWecom(h));
   /** 只对「open 不落消息」的传输 (caps.placeholder.silent: 微信的正在输入) 亮; 会落一条真消息的 (飞书卡 / Slack ⏳) 没人持句柄收口, 一律不开。 */
   const typingOn = (h?: ReplyHandle): void => {
     if (h && !isWecomHandle(h)) void openSilentPlaceholder(registry.byId(h.transport, h.account), h);
@@ -428,8 +443,12 @@ const main = async (): Promise<void> => {
     return t?.placeholder && ph?.hold && !ph.silent ? ph.windowMs : undefined;
   };
   registry.use(chatOutboundMiddleware({
-    policy: (chatid) => responseFormatPolicy(cfg, { chatid }, (target) => chatUrlFor(cfg.daemon, target)),
-    up: () => ws.client.isConnected,
+    // 命名企微: 署名 / 链接以 room 为 principal (裸 chatid 在两个 bot 之间会撞)
+    policy: (chatid, ctx) => ctx?.account && ctx.transport === "wecom"
+      ? { url: chatUrlFor(cfg.daemon, baseOfKey(ctx.room)), principal: baseOfKey(ctx.room) }
+      : responseFormatPolicy(cfg, { chatid }, (target) => chatUrlFor(cfg.daemon, target)),
+    detached: (ctx) => !!ctx.account && ctx.transport === "wecom" && isDetached(registry.byId("wecom", ctx.account)),
+    up: (ctx) => ctx?.account && ctx.transport === "wecom" ? (registry.byId("wecom", ctx.account)?.status().up ?? false) : ws.client.isConnected,
     log: log.child({ mod: "chat-gate" }),
     maxBytes: () => cfg.wrc.mirror.chunkBytes,
   }));
@@ -453,7 +472,7 @@ const main = async (): Promise<void> => {
   /** 注入头 #hash8 → room 全 id (mirror 的 turn-opening 回读用; room 块里回填)。 */
   let roomOfHashHook: (hash: string) => string | undefined = () => undefined;
   /** 同群归属 (多账号契约 §4): 账本就绪后接上, 之前 = 没有主人 (放行)。 */
-  let chatOwnerHook: (nativeKey: string) => string | undefined = () => undefined;
+  let chatOwnerHook: (nativeKey: string, alive?: (account: string) => boolean) => string | undefined = () => undefined;
   /** room 泵注入成功的 touch (看门狗活动时钟; 同上, room 块里回填)。 */
   let roomActivityTouch: (target: string) => void = () => undefined;
   /** 这个源 (人话行的发生源) 的答复是否只能落进频道评论区。那些源上不开占位气泡 ——
@@ -586,7 +605,7 @@ const main = async (): Promise<void> => {
       if (store) void bridge.newSession(a.principal, settleName(store, chatNameOf(cfg, a.principal), a.principal) || a.principal, { silent: true })
         .catch(() => undefined);
     }
-  }   }, sourcePath, (w, c) => guardCharter(w, c), { claims, onboarding, viaSink: true, transports: registry, chatOwnerOf: (k) => chatOwnerHook(k),
+  }   }, sourcePath, (w, c) => guardCharter(w, c), { claims, onboarding, viaSink: true, transports: registry, chatOwnerOf: (k, alive) => chatOwnerHook(k, alive),
     sourceRoute: (base, o) => sourceRouteHook?.(base, o),
     channelRoom: (base) => { const r = postRefOf(cfg, base); return r?.post ? channelRoomFor?.(r.channel, r.post, base) : undefined; },
     guideInbound: (a) => (guideInboundHook ? guideInboundHook(a) : Promise.resolve({ ok: false, reason: "room 接线还没就绪" })),
@@ -621,10 +640,14 @@ const main = async (): Promise<void> => {
       bridge.onCardAction(a).catch((e: unknown) => log.warn({ mod: "mirror", err: errText(e), key: a.key }, "mirror card action failed")),
     ]).then(() => undefined);
   };
+  const onWecomFatal = detachOnFatal(registry, log.child({ mod: "wecom" }));
   const inboundSink: InboundSink = {
     message: (l) => inboundPort.message(l),
     action: onCardAction,
-    lifecycle: (e) => log.info({ mod: "transport", transport: e.transport, ...(e.account ? { account: e.account } : {}), state: e.state, ...(e.reason ? { reason: e.reason } : {}) }, "transport lifecycle"),
+    lifecycle: (e) => {
+      log.info({ mod: "transport", transport: e.transport, ...(e.account ? { account: e.account } : {}), state: e.state, ...(e.reason ? { reason: e.reason } : {}) }, "transport lifecycle");
+      onWecomFatal(e);
+    },
   };
   // 两段起: 企微现在就订阅 (WS 事件没人听就丢, 不能晚); 微信 / 飞书 / Slack 等全部路由 + room 块都就绪后再开收 (见 `await ws.ready` 前那一处),
   // 且都不 await —— 飞书 botInfo + 长连接、Slack authTest + socket 要等网络, 不该挡住后面路由的注册。
@@ -1468,7 +1491,7 @@ const main = async (): Promise<void> => {
       log: (msg, extra) => log.info({ mod: "room", ...(extra ?? {}) }, "room-archive: " + msg),
     });
     roomOfHashHook = (h) => roomStore.roomByHash(h);
-    chatOwnerHook = (k) => chatOwnerIn(roomStore, k);
+    chatOwnerHook = (k, alive) => chatOwnerIn(roomStore, k, alive);
     roomHostsOfChannel = (topic) => [...new Set([...topicRoomsOf(cfg, topic, roomStore.ids()), ...postsOfChannel(cfg, topic).filter((b) => roomStore.ids().includes(b))])]
       .flatMap((r) => {
         const s = roomState(r);

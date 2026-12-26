@@ -3,6 +3,7 @@ import type { WSClient } from "@wecom/aibot-node-sdk";
 import type { Logger } from "pino";
 import type { Handler } from "./http.js";
 import { json, readBody } from "./http.js";
+import { DEFAULT_ACCOUNT, isNamedWecom, parseNs } from "../shared/account-ns.js";
 import { reachable } from "./reach.js";
 import { baseOfKey, withTagHeader } from "../shared/session-label.js";
 import { withMessageFooter, withoutMessageFooter, type MessageFooterPolicy } from "../shared/message-footer.js";
@@ -10,8 +11,8 @@ import { splitMarkdown } from "../shared/md-chunk.js";
 import { headed, rawTagHeader } from "../shared/session-label.js";
 import { parseTopicRoomId, topicRoomId } from "../shared/topic-room.js";
 import type { MsgRow } from "../shared/room.js";
-import type { OutboundMiddleware, TransportRegistry } from "./transports.js";
-import { hasVisibleBody, recordLastResponse, untilUp } from "./last-response.js";
+import type { OutCtx, OutboundMiddleware, TransportRegistry } from "./transports.js";
+import { hasVisibleBody, lastKeyOf, recordLastResponse, untilUp } from "./last-response.js";
 import { basename } from "node:path";
 import { statSync } from "node:fs";
 import { kindOf, planMedia, type MediaSpec, type Planned, type SendMedia } from "./media.js";
@@ -33,6 +34,13 @@ interface MsgReq {
   markdown?: string;
 }
 
+/** 带命名空间的 room (`wecom@old:alice` / `feishu:…`) 走到「退回默认企微 client」这一步 = registry 里没有认领它的实例 (账号被删 / 被拒 / 未配置)。
+ *  默认 client 的 stripPrefix 只剥第一段前缀, 会把 `wecom@old:user:alice` 剥成 `alice` 发给默认 bot 的同名人 —— 发错 bot。所以一律拒绝, 回原因。 */
+export const unclaimedRefusal = (room: string): string | undefined => {
+  const ns = parseNs(room);
+  return ns ? `账号 ${ns.account === DEFAULT_ACCOUNT ? ns.kind : `${ns.kind}@${ns.account}`} 未配置或未连接` : undefined;
+};
+
 /** 「这一句话怎么进群」的唯一出口 (v3 §7 出站接缝): 给定会话 target (可带 #tag) 与
  *  正文, 加上气泡头交给人。现在走企微 markdown 直发; 将来「群聊严格治理」切显式工具
  *  出站 (chat_say / chat_reply) 时, 只改这一处 —— 所有进群路径 (corps send / MCP 推送 /
@@ -43,6 +51,11 @@ export const deliverToChat = async (
   content: string,
   log?: Logger,
 ): Promise<boolean> => {
+  const refused = unclaimedRefusal(baseOfKey(chatKey));
+  if (refused) {
+    log?.error({ chatKey, reason: refused }, "deliverToChat refused: namespaced room has no transport");
+    return false;
+  }
   try {
     await client.sendMessage(stripPrefix(chatKey), {
       msgtype: "markdown",
@@ -83,6 +96,11 @@ export const makeMessageHandler = (client: WSClient, log: Logger, registry?: Tra
       }
       return;
     }
+    const refused = unclaimedRefusal(room);
+    if (refused) {
+      json(res, 404, { ok: false, error: refused });
+      return;
+    }
     if (!reachable(client, chat)) {
       json(res, 503, { ok: false, error: "ws_disconnected" });
       return;
@@ -104,9 +122,11 @@ export const makeMessageHandler = (client: WSClient, log: Logger, registry?: Tra
 // 两套共用 last-response.ts 的 hasVisibleBody / untilUp / 记账表, 不各写一份。
 export interface ChatGateDeps {
   /** 群 / 单聊 chatid (裸 id, 含 ~bot) 的 footer 口径 = responseFormatPolicy 绑好 cfg 与 urlOf; undefined = 不挂 footer (微信)。 */
-  policy: (chatid: string) => MessageFooterPolicy | undefined;
-  /** 企微长连接是否在线 (等连接用)。 */
-  up: () => boolean;
+  policy: (chatid: string, ctx?: OutCtx) => MessageFooterPolicy | undefined;
+  /** 这条出站走的企微长连接是否在线 (等连接用); ctx.account 是命名企微实例时看那条连接, 缺 = 默认 bot。 */
+  up: (ctx?: OutCtx) => boolean;
+  /** 这条出站的实例已被摘 (命名企微 stopped / failed / kicked): 不等连接, 直接让适配器立即失败。缺省 = 都等。 */
+  detached?: (ctx: OutCtx) => boolean;
   log?: Logger;
   waitMs?: number;
   /** 单条文本上限 (字节; = 传输的 caps.maxTextBytes, 热配置所以是函数)。超过就在这里分页, 每页各带头尾。缺省 = 不分页。 */
@@ -141,10 +161,10 @@ export const chatOutboundMiddleware = (d: ChatGateDeps): OutboundMiddleware => {
   return {
     name: "chat-gate",
     before: async (ctx, m) => {
-      if (ctx.transport === "wecom") await untilUp(d.up, d.waitMs);
+      if (ctx.transport === "wecom" && !d.detached?.(ctx)) await untilUp(() => d.up(ctx), d.waitMs);
       // 帖子出站 = send_reply / send_post 直连, 一直没经过 SDK footer: 署名收尾以 room 为 principal 补一遍 (无头的正文原样放过);
       // 群 / 单聊与 tracker 同口径。
-      const footer = (raw: string): string => (ctx.addr.kind === "thread" ? withBubbleFooter(raw, ctx.room) : withMessageFooter(raw, d.policy(ctx.addr.chat)));
+      const footer = (raw: string): string => (ctx.addr.kind === "thread" ? withBubbleFooter(raw, ctx.room) : withMessageFooter(raw, d.policy(ctx.addr.chat, ctx)));
       const md = footer(m.md);
       if (md.trim() && hasVisibleBody(md)) {
         // 文件只随第一页发出 (其余页是纯文本续页)。
@@ -159,7 +179,8 @@ export const chatOutboundMiddleware = (d: ChatGateDeps): OutboundMiddleware => {
     },
     after: (ctx, r) => {
       const md = finals.get(ctx);
-      if (r.ok && md && ctx.addr.kind !== "thread") recordLastResponse(ctx.addr.chat, md);
+      // 带命名空间的 room 整串当键 (lastKeyOf, 入站 getLastResponse 读同一个键): 两个 bot 各自的单聊 / 同名 userid 不串; 默认企微仍是裸 chatid
+      if (r.ok && md && ctx.addr.kind !== "thread") recordLastResponse(lastKeyOf(ctx.room, ctx.addr.chat), md);
     },
   };
 };
@@ -240,8 +261,18 @@ export const routeRegistryMedia = (
   reg: Pick<TransportRegistry, "of" | "send">,
   inner: { send: SendMedia; plan: (target: string, spec: MediaSpec) => Planned },
 ): { send: SendMedia; plan: (target: string, spec: MediaSpec) => Planned } => {
-  const foreign = (target: string): boolean => { const id = reg.of(baseOfKey(target))?.id; return !!id && id !== "wecom" && id !== "weixin"; };
-  const plan = (spec: MediaSpec): Planned => {
+  // 命名企微 (id 仍是 wecom, 但连接不是默认 client): 文件随 registry.send 交给它自己的适配器 (用它的长连接上传), 不能走绑死默认 client 的 inner
+  const namedWecom = (target: string): boolean => {
+    const t = reg.of(baseOfKey(target));
+    return !!t && isNamedWecom({ transport: t.id, ...(t.account ? { account: t.account } : {}) });
+  };
+  const foreign = (target: string): boolean => {
+    const t = reg.of(baseOfKey(target));
+    return !!t && ((t.id !== "wecom" && t.id !== "weixin") || namedWecom(target));
+  };
+  /** 通用预检 (飞书 / Slack: 各平台的大小上限是适配器 / 平台自己的事); 命名企微走企微的 planMedia (类型 / 大小上限与默认 bot 同口径, 超限在这里就拒, 不等到上传才报错)。 */
+  const plan = (spec: MediaSpec, wecom: boolean): Planned => {
+    if (wecom) return planMedia(spec);
     if (!spec.path.startsWith("/")) return { ok: false, reason: `path 要写绝对路径: ${spec.path}` };
     try {
       const st = statSync(spec.path);
@@ -251,10 +282,10 @@ export const routeRegistryMedia = (
     } catch { return { ok: false, reason: `文件不存在: ${spec.path}` }; }
   };
   return {
-    plan: (t, s) => (foreign(t) ? plan(s) : inner.plan(t, s)),
+    plan: (t, s) => (foreign(t) ? plan(s, namedWecom(t)) : inner.plan(t, s)),
     send: async (t, s) => {
       if (!foreign(t)) return inner.send(t, s);
-      const p = plan(s);
+      const p = plan(s, namedWecom(t));
       if (!p.ok) return p;
       const r = await reg.send(baseOfKey(t), { md: "", files: [{ path: s.path, kind: p.kind, name: p.name }] });
       return r.ok ? { ok: true, kind: p.kind, name: p.name, bytes: p.bytes } : { ok: false, reason: r.reason ?? "send failed" };

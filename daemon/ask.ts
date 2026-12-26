@@ -5,12 +5,13 @@
 import type { WSClient, TemplateCard } from "@wecom/aibot-node-sdk";
 import type { Logger } from "pino";
 import type { Config } from "../shared/config.js";
-import { tagBadge } from "../shared/session-label.js";
+import { baseOfKey, tagBadge } from "../shared/session-label.js";
 import type { ButtonTone, Card, CardAction } from "../shared/transport.js";
 import { makeClickGuard, resolveCardPort, type CardPort } from "./card-port.js";
 import type { Handler } from "./http.js";
 import { json, readBody } from "./http.js";
 import { reachable } from "./reach.js";
+import { unclaimedRefusal } from "./outbound.js";
 import { createPending, resolvePending } from "./pending.js";
 import { cardActionOf, type Frame } from "./transport/wecom/index.js";
 
@@ -33,6 +34,12 @@ export const makeCardHandler = (client: WSClient, log: Logger): Handler => {
     const card = body.card;
     if (!chat || !card) {
       json(res, 400, { ok: false, error: "missing chat or card" });
+      return;
+    }
+    // /card 只认默认企微 client: 带命名空间的 room (命名企微 / 飞书 …) 绝不退回它 (stripPrefix 会剥成默认 bot 里同名的人)。
+    const refused = unclaimedRefusal(baseOfKey(chat));
+    if (refused) {
+      json(res, 404, { ok: false, error: refused });
       return;
     }
     if (!reachable(client, chat)) {

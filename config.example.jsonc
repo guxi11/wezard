@@ -35,7 +35,7 @@
   //     "feishu": { "domain": "feishu" },        // 国际版 Lark 写 "lark"; 可选 botName / approvers / allowFrom
   //     "slack": { "botName": "" },              // 留空 = 按 auth.test 取到的 bot user id 判断 @
   //
-  //     // 命名账号: 同一平台第二个及以后的 bot。kind 只认 "feishu" / "slack"。写在本文件里一眼看得出有哪些账号 (写进 secrets.json 也能合并出来, 但 config_get 看不到)。
+  //     // 命名账号: 同一平台第二个及以后的 bot。kind 只认 "feishu" / "slack" / "wecom"。写在本文件里一眼看得出有哪些账号 (写进 secrets.json 也能合并出来, 但 config_get 看不到)。
   //     // 账号名: 小写字母开头, 只含 [a-z0-9_-], 至多 20 个字符, 且不能叫 default。
   //     "accounts": {
   //       "sales": {
@@ -46,7 +46,9 @@
   //         "allowFrom": ["feishu@sales:<open_id>"],
   //         "approvers": ["feishu@sales:<open_id>"]   // 缺省 = 回落全局 approval.approvers; 写 [] = 该账号不限
   //       },
-  //       "ops": { "kind": "slack" }
+  //       "ops": { "kind": "slack" },
+  //       // 再接一个企业微信 bot (默认 bot 仍是顶层 bot): id 带 `wecom@b2:` 前缀, 只支持私聊 + 普通群 (没有频道 / 话题帖); botId 必须与别的 bot 不同。
+  //       "b2": { "kind": "wecom", "allowFrom": ["wecom@b2:<企微userid>"] }
   //     }
   //   },
   //
@@ -58,7 +60,8 @@
   //       "slack": { "botToken": "<xoxb-…>", "appToken": "<xapp-…>" },
   //       "accounts": {
   //         "sales": { "appId": "cli_0123456789abcdef", "appSecret": "<FEISHU_APP_SECRET>" },
-  //         "ops": { "botToken": "<xoxb-…>", "appToken": "<xapp-…>" }
+  //         "ops": { "botToken": "<xoxb-…>", "appToken": "<xapp-…>" },
+  //         "b2": { "botId": "<第二个企微 bot 的 botId>", "secret": "<secret>" }
   //       }
   //     }
   //   }

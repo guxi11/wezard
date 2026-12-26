@@ -8,7 +8,7 @@
 
 | 规则 | 说明 |
 | --- | --- |
-| **每个接入层实例一条** | 实例键 = `wecom` · `weixin` · `feishu` · `slack` · 命名账号 `feishu#sales` / `slack#ops`。A 实例的暗号对 B 实例**无效** (飞书暗号开不了企微, 默认飞书的暗号也开不了 `feishu@sales`)。 |
+| **每个接入层实例一条** | 实例键 = `wecom` · `weixin` · `feishu` · `slack` · 命名账号 `feishu#sales` / `slack#ops` / `wecom#b2`。A 实例的暗号对 B 实例**无效** (飞书暗号开不了企微, 默认飞书的暗号也开不了 `feishu@sales`)。 |
 | **只在单聊里认** | 群里贴暗号不生效 (全群都看得见, principal 还会变成整个群)。微信只有一对一, 算单聊。 |
 | **精确匹配** | 去首尾空白后整句相等; 前缀 / 包含 / 差一个字都不算。 |
 | **一次性** | 用掉的暗号摘要落 `<stateDir>/claim-state.json` (0600), 重启也不复活。想再用: 换一条新暗号 (摘要变了就重新武装)。 |
@@ -24,6 +24,7 @@
 | `weixin` | 全局 `wrc.allowFrom` += `chat:wx_…` (与 `/wx` 绑定同写法) | 全局 `defaultChat` 为空时补 |
 | `feishu` / `slack` (默认实例) | `transports.<kind>.allowFrom` += `feishu:ou_x` / `slack:U1` | `transports.<kind>.defaultChat` = 该单聊; 全局 `defaultChat` 为空时顺手补 |
 | 命名账号 `feishu#sales` | `transports.accounts.sales.allowFrom` += `feishu@sales:ou_x` | `transports.accounts.sales.defaultChat` = `feishu@sales:user:ou_x`; 全局 `defaultChat` 为空时补 |
+| 命名账号 `wecom#b2` | `transports.accounts.b2.allowFrom` += `wecom@b2:<userid>` | `transports.accounts.b2.defaultChat` = `wecom@b2:user:<userid>`; 全局 `defaultChat` 为空时补 (与飞书一致, 不为空不动) |
 
 - 写的是**这个实例**自己的名单 (全局名单只有企微 / 微信用), 所以一次飞书认领不会让这个人在 Slack / 企微上也被放行。
 - 前缀与 [`shared/account-ns.ts`](../shared/account-ns.ts) 的 `NS_RE` 一致: 默认账号 `feishu:`, 命名账号 `feishu@<账号>:`。

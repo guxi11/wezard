@@ -11,6 +11,9 @@ import { wecomAddrOf } from "./addr.js";
 
 export interface InboundCtx extends MentionCtx {
   now?: () => number;
+  /** 命名企微账号: HumanLine / ReplyHandle 盖 account, 发话人 id 带命名空间 (`wecom@b2:<userid>`)。缺 = 默认账号 (一字不变)。 */
+  account?: string;
+  humanId?: (userid: string) => string;
 }
 
 interface Msg {
@@ -28,7 +31,7 @@ interface Msg {
 interface Quote { msgtype?: string; text?: { content?: string }; voice?: { content?: string }; mixed?: Msg["mixed"] }
 
 /** 企微入站帧 → 可序列化回话句柄 (占位气泡 open 时用; 内容形状只有本适配器懂)。inbound.ts 在没有 HumanLine 可取句柄的直连老路径 (client.on, 不经 sink) 也用它。 */
-export const wecomHandleOf = (frame: Frame): ReplyHandle => ({ transport: "wecom", data: { frame: clone(frame) } });
+export const wecomHandleOf = (frame: Frame, account?: string): ReplyHandle => ({ transport: "wecom", ...(account ? { account } : {}), data: { frame: clone(frame) } });
 
 /** 引用 → 一段文本 (≡ inbound.ts quoteToText): 文本 / 语音转写原样, 图 / 文件占位。 */
 export const quoteText = (q: Quote | undefined): string => {
@@ -88,12 +91,13 @@ export const humanLineOf = (frame: Frame, ctx: InboundCtx): HumanLine | undefine
   const quoted = quoteText(m.quote).trim();
   const others = othersMentionedIn(ctx, scene, got.raw);
   const digest = scene.channel || CHANNEL_POST_DIGEST.test(quoted);
-  const handle = wecomHandleOf(frame);
+  const handle = wecomHandleOf(frame, ctx.account);
   return {
     transport: "wecom",
+    ...(ctx.account ? { account: ctx.account } : {}),
     addr,
     isDm: addr.kind === "direct",
-    sender: { id: m.from.userid },
+    sender: { id: ctx.humanId ? ctx.humanId(m.from.userid) : m.from.userid },
     msgId: m.msgid,
     at: m.create_time ? msOf(m.create_time) : (ctx.now ?? Date.now)(),
     text: got.text,

@@ -1,4 +1,8 @@
-# 多账号接入层 阶段 2: WeCom 多 bot —— 分解与估算 (只出方案, 不开工)
+# 多账号接入层 阶段 2: WeCom 多 bot —— 分解与估算
+
+> **状态 (0.3.0): 已按精简口径落地** —— 命名企微账号 `kind:"wecom"` 走 registry (独立 WSClient + 适配器实例), **没有**做下文 W3 的「把 71 处直调全部收口」: 默认 bot 继续走旧补丁栈 (行为 / id / 注册键一字不变), 命名 bot 只走 registry, 不支持频道 / topic / 微信, footer / 空消息 gate / 记账由 registry 出站中间件覆盖。实现入口: `daemon/wecom-accounts.ts` (起 / 摘实例)、`daemon/transport/wecom/*` (account 化的适配器)、`shared/account-ns.ts` (`wecom@<名>:` 前缀)、`daemon/inbound.ts` (`isDefaultWecomLine`)。用户向说明见 `docs/transports.md`「企业微信的第二个及更多 bot」。下面是当时的分解稿 (原文保留)。
+>
+> 与原稿的差异: ① 同群归属把**默认 bot 也算一个 bot** (只在配了命名企微时才检查); ② 命名实例的占位气泡用句柄项 (`bubble-table` 的 HandleBubble, 句柄带 `account` 落盘), 默认 bot 仍是 frame 表; ③ 命名实例 fatal 只摘该实例 (`detachOnFatal`), 默认 bot 沿旧语义 fatalExit。
 
 > 前置: 阶段 1 (docs/evolve/multi-account-transport.md) 合并。admin 979 拍板「多个 bot 共享同一个 corps 团队」, 与 2026-11-25 删除的旧多 bot 栈 (`bots[]` + `~<bot>` 会话键后缀 + `sameBot` 隔离闸, CHANGELOG 3.0.x「多机器人整体删除」) 的取向相反: 旧栈把 bot 当**隔离维度**, 新栈把 bot 只当**接入口**, 团队 (名册 / 计划 / 日程 / 类表) 共享, 所以不复活 `sameBot` 闸, 也不复活 `~bot` 后缀。
 

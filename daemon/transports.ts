@@ -1,17 +1,18 @@
 // Transport registry (corps 阶段 2 · P2-contract): daemon 里所有传输的唯一出口 / 入口。
 // 本节点只落接口 + 最小可测的实现, **没有任何调用方接线**: 今天的出站 (outbound.ts / index.ts notifyChat / last-response 补丁) 仍走企微 client。
 //
-//  - `of(room)`: 先问非企微的传输 (owns 依序), 都不认才落到企微 —— 企微适配器的 owns 可以宽松, 兜底语义由这里保证;
+//  - `of(room)`: 先问非默认企微的传输 (owns 依序; 含命名企微), 都不认才落到默认企微 (带 `@账号` 前缀却无人认领 = undefined, 不兜底) —— 企微适配器的 owns 可以宽松, 兜底语义由这里保证;
 //    不绑传输的 room (dm: / adhoc:) 没有传输, 返回 undefined。
 //  - 出站中间件: `use({name, before?, after?})`。before 依序改写 / 丢弃一条出站 (今天 installResponseTracker 的 footer / 空消息 gate),
 //    after 看结果 (记账); 对所有传输一视同仁。本节点不挂任何中间件, 只留挂点。
 //  - 入站: `start(sink)` 把每个传输的 sink 汇成同一个: 下游只订阅一处, 不必知道有几个传输。
-import { instanceKey } from "../shared/account-ns.js";
+import { isTerminalWsPhase } from "../shared/transport-view.js";
+import { DEFAULT_ACCOUNT, instanceKey, parseNs } from "../shared/account-ns.js";
 import { isBoundId } from "../shared/room-kind.js";
 import type { Addr, Card, CardAction, HumanLine, InboundSink, OutMsg, ReplyHandle, SendResult, Transport, TransportId, TransportStatus } from "../shared/transport.js";
 
 /** 一次出站的上下文: 中间件据此决定要不要动手。 */
-export interface OutCtx { room: string; addr: Addr; transport: TransportId; what: "text" | "card" }
+export interface OutCtx { room: string; addr: Addr; transport: TransportId; /** 命名账号实例 (缺 = 默认): 中间件按它判「哪条连接在线」「署名 / 记账键」。 */ account?: string; what: "text" | "card" }
 
 /** before 的裁决: 原样 / 改写后的消息 / 拆成依次发出的几条 (每条自带头尾, 如超长正文按传输上限分页) / 丢弃 (带原因, 出站方收到 ok:true + reason, 不当失败)。 */
 export type BeforeVerdict = OutMsg | readonly OutMsg[] | { drop: string };
@@ -58,10 +59,19 @@ export interface TransportRegistry {
   status(): Record<string, TransportStatus>;
 }
 
+/** 默认企微实例 (兜底的那个): 命名企微与它同 id, 只靠账号区分。 */
+const isDefaultWecom = (t: Transport): boolean => t.id === "wecom" && (!t.account || t.account === DEFAULT_ACCOUNT);
+const acctOf = (t: Transport): { account?: string } => (t.account && t.account !== DEFAULT_ACCOUNT ? { account: t.account } : {});
 /** 一个实例的注册键。 */
 const keyOf = (t: Transport): string => instanceKey(t.id, t.account);
 /** start 的 only / except 项是否点中这个实例: 整类 (kind) 或单实例 (instanceKey)。 */
 const selects = (t: Transport, items: readonly string[]): boolean => items.includes(t.id) || items.includes(keyOf(t));
+
+/** 命名企微实例已被摘 (ws 阶段 stopped / failed / kicked): 连接不会再回来 —— 出站立即失败 (不等 30s)、切网不再重连、同群主人位让出。
+ *  只有带 ws 状态的传输 (企微) 会是 true; 默认 bot 不看这个 (它的 fatal = 整个 daemon 退出, 老语义不动)。 */
+export const isDetached = (t: Transport | undefined): boolean => {
+  return isTerminalWsPhase((t?.status().detail?.ws as { phase?: string } | undefined)?.phase);
+};
 
 const noTransport = (room: string): SendResult => ({ ok: false, reason: `no transport for room ${room}`, retryable: false });
 
@@ -73,8 +83,13 @@ export const createTransportRegistry = (): TransportRegistry => {
 
   const of = (room: string): Transport | undefined => {
     if (!isBoundId(room)) return undefined;
-    // owns 由适配器按「前缀 + 账号段」判, 同 kind 不同账号互斥, 所以先到先得不会串号
-    return transports.filter((t) => t.id !== "wecom").find((t) => t.owns(room)) ?? byId("wecom");
+    // owns 由适配器按「前缀 + 账号段」判, 同 kind 不同账号互斥, 所以先到先得不会串号 (命名企微也在其中: 它只认 `wecom@<名>:` 前缀)。
+    const named = transports.filter((t) => !isDefaultWecom(t)).find((t) => t.owns(room));
+    if (named) return named;
+    // 带账号段 (`feishu@sales:` / `wecom@b2:`) 却没有任何实例认领: 那个账号没配 / 没起来, 绝不兜底到默认企微 (会静默发进另一个 bot)。
+    const ns = parseNs(room);
+    if (ns && ns.account !== DEFAULT_ACCOUNT) return undefined;
+    return byId("wecom");
   };
 
   const runAfter = async (ctx: OutCtx, r: SendResult): Promise<void> => {
@@ -109,7 +124,7 @@ export const createTransportRegistry = (): TransportRegistry => {
     if (!t || !base) return noTransport(room);
     if (!t.createThread || base.kind !== "group") return { ok: false, reason: `${t.id} cannot open a thread in ${room}`, retryable: false };
     // 新话题还没有根: 按话题口径过中间件 (署名尾部以 room 为 principal), 不记「群里最后一条」
-    const ctx: OutCtx = { room, addr: { kind: "thread", container: base.chat, root: "" }, transport: t.id, what: "text" };
+    const ctx: OutCtx = { room, addr: { kind: "thread", container: base.chat, root: "" }, transport: t.id, ...acctOf(t), what: "text" };
     const pre = await runBefore(ctx, m);
     if ("dropped" in pre) return pre.dropped;
     const [head, ...rest] = pre.msgs;
@@ -129,7 +144,7 @@ export const createTransportRegistry = (): TransportRegistry => {
     const t = of(room);
     const addr = t?.addrOf(room);
     if (!t || !addr) return noTransport(room);
-    const ctx: OutCtx = { room, addr, transport: t.id, what: "text" };
+    const ctx: OutCtx = { room, addr, transport: t.id, ...acctOf(t), what: "text" };
     const pre = await runBefore(ctx, m);
     if ("dropped" in pre) return pre.dropped;
     const cur = pre.msgs;
@@ -151,7 +166,7 @@ export const createTransportRegistry = (): TransportRegistry => {
     const base = t?.addrOf(room);
     if (!t || !base) return noTransport(room);
     const addr = t.cardTarget?.(base, asker) ?? base;
-    const ctx: OutCtx = { room, addr, transport: t.id, what: "card" };
+    const ctx: OutCtx = { room, addr, transport: t.id, ...acctOf(t), what: "card" };
     const r = await t.sendCard(addr, c);
     await runAfter(ctx, r);
     return r;
@@ -161,7 +176,7 @@ export const createTransportRegistry = (): TransportRegistry => {
     const t = byId(h.transport, h.account);
     const addr = of(room)?.addrOf(room);
     if (!t?.placeholder || !addr) return false;
-    const ctx: OutCtx = { room, addr, transport: t.id, what: "text" };
+    const ctx: OutCtx = { room, addr, transport: t.id, ...acctOf(t), what: "text" };
     const pre = await runBefore(ctx, m);
     if ("dropped" in pre) return false;
     const [head, ...rest] = pre.msgs;

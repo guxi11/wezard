@@ -41,7 +41,8 @@ assert.notEqual(newPhrase(), newPhrase());
 // ── 配置校验: 暗号 ≥ 8 字符, 实例键合法, 默认关 ──
 assert.throws(() => mkCfg({ claim: { phrases: { feishu: "short" } } }), /至少 8/);
 assert.throws(() => mkCfg({ claim: { phrases: { "feishu#Bad Name": "long-enough-phrase" } } }), /实例键/);
-assert.throws(() => mkCfg({ claim: { phrases: { "wecom#x": "long-enough-phrase" } } }), /实例键/, "企微没有命名账号");
+assert.throws(() => mkCfg({ claim: { phrases: { "wecom#Bad Name": "long-enough-phrase" } } }), /实例键/, "命名企微账号名同样要合法 (wecom#x 本身自 0.3.0 起合法)");
+assert.doesNotThrow(() => mkCfg({ claim: { phrases: { "wecom#x": "long-enough-phrase" } } }), "0.3.0: 企微可有命名账号, 暗号键 wecom#<名>");
 assert.throws(() => mkCfg({ claim: { phrases: { telegram: "long-enough-phrase" } } }), /实例键/);
 { const c = mkCfg(); assert.equal(c.claim.allowWhenNonEmpty, false); assert.equal(c.claim.autoFirstDm, false, "自动认领默认关: 不再「谁先来谁拿准入」"); assert.deepEqual(c.claim.phrases, {}); }
 
