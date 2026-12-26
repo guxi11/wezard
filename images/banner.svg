@@ -1,37 +1,114 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="corps — 在企业微信里指挥一群 AI 编程 agent">
-  <title>corps — 在企业微信里指挥一群 AI 编程 agent</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 490" width="1280" height="490" role="img" aria-label="corps — 在聊天里指挥一群 AI 编程 agent: 飞书 / 企业微信 / Slack / 微信接入, 用户经飞书 / 企业微信 / Slack / 微信与领主和成员对话, 成员之间可以 dm, 也可以拉 room 协作">
+  <title>corps — 在聊天里指挥一群 AI 编程 agent</title>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0F2A1E"/><stop offset="1" stop-color="#0A1812"/>
-    </linearGradient>
+    <symbol id="hat-lord" viewBox="0 0 64 64"><path d="M10 46 L7 20 L21 31 L32 12 L43 31 L57 20 L54 46 Z" fill="#f5b301" stroke="#6b4a00" stroke-width="2.4" stroke-linejoin="round"/><rect x="9" y="46" width="46" height="9" rx="2.5" fill="#f5b301" stroke="#6b4a00" stroke-width="2.4" stroke-linejoin="round"/><circle cx="7" cy="18" r="3.4" fill="#f5b301" stroke="#6b4a00" stroke-width="2"/><circle cx="32" cy="10" r="3.8" fill="#f5b301" stroke="#6b4a00" stroke-width="2"/><circle cx="57" cy="18" r="3.4" fill="#f5b301" stroke="#6b4a00" stroke-width="2"/><circle cx="32" cy="50.5" r="2.4" fill="#c9372c"/></symbol><symbol id="hat-captain" viewBox="0 0 64 64"><path d="M9 38 C9 19 20 12 32 12 C44 12 55 19 55 38 Z" fill="#1f8f4f" stroke="#0A3D26" stroke-width="2.4" stroke-linejoin="round"/><path d="M16 30 C17 22 23 18 30 17" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="2.4" stroke-linecap="round"/><rect x="8" y="36" width="48" height="9" rx="2" fill="#0F5A38" stroke="#0A3D26" stroke-width="2.4" stroke-linejoin="round"/><path d="M14 45 H50 C53 45 54 47 54 49.5 C54 55 44 57 32 57 C20 57 10 55 10 49.5 C10 47 11 45 14 45 Z" fill="#0A3D26" stroke="#0A3D26" stroke-width="2" stroke-linejoin="round"/><circle cx="32" cy="29" r="6.4" fill="#f5b301" stroke="#6b4a00" stroke-width="1.8"/><polygon points="32.00,24.40 33.12,27.46 36.37,27.58 33.81,29.59 34.70,32.72 32.00,30.90 29.30,32.72 30.19,29.59 27.63,27.58 30.88,27.46" fill="#fff6d6"/></symbol>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F6FCF8"/><stop offset="1" stop-color="#E4F5EB"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#07C160" stop-opacity=".20"/><stop offset="1" stop-color="#07C160" stop-opacity="0"/></radialGradient>
+    <radialGradient id="face" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#F5B82E"/></radialGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.4" fill="#BFE3CF" opacity=".8"/></pattern>
+    <clipPath id="card"><rect x="2" y="2" width="1276" height="486" rx="36"/></clipPath>
+    <clipPath id="tile"><rect width="192" height="192" rx="46"/></clipPath>
+    <marker id="ac" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#07C160"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#6b7a90"/></marker>
+    <marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#4a5568"/></marker>
   </defs>
-  <rect x="2" y="2" width="1276" height="316" rx="36" fill="url(#bg)" stroke="#1F6B46" stroke-width="3"/>
-  <g transform="translate(64 64)">
-    <rect width="192" height="192" rx="42" fill="#07C160"/>
-    <g transform="scale(.375)">
-      <path d="M104 468 C104 388 168 346 256 346 C344 346 408 388 408 468 Z" fill="#fff"/>
-      <circle cx="256" cy="282" r="82" fill="#fff"/>
-      <g stroke="#07C160" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
-        <path d="M142 228 L166 128 C206 100 306 100 346 128 L370 228 Z" fill="#fff"/>
-        <path d="M142 228 C142 262 194 276 256 276 C318 276 370 262 370 228 Z" fill="#fff"/>
-      </g>
-      <path d="M158 196 H354" stroke="#07C160" stroke-width="12" stroke-linecap="round"/>
-      <circle cx="256" cy="156" r="17" fill="#07C160"/>
-    </g>
+  <rect x="2" y="2" width="1276" height="486" rx="36" fill="url(#bg)"/>
+  <g clip-path="url(#card)">
+    <rect width="1280" height="490" fill="url(#dots)"/>
+    <circle cx="470" cy="252" r="270" fill="url(#glow)"/>
   </g>
-  <text x="304" y="160" font-family="Inter, 'SF Pro Display', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="108" font-weight="800" letter-spacing="-2" fill="#fff"><tspan fill="#07C160">c</tspan>orps</text>
-  <text x="308" y="212" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="30" fill="#BFE6D2">在聊天里指挥一群 AI 编程 agent</text>
-  <text x="308" y="258" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="22" letter-spacing="1" fill="#7BE0AB">企业微信 · 飞书 · Slack · 微信</text>
-  <g opacity=".95">
-    <g transform="translate(1020 70)">
-      <path d="M20 0 H190 A20 20 0 0 1 210 20 V50 A20 20 0 0 1 190 70 H40 L16 90 V70 H20 A20 20 0 0 1 0 50 V20 A20 20 0 0 1 20 0 Z" fill="#07C160"/>
-      <circle cx="62" cy="35" r="7" fill="#fff"/><circle cx="105" cy="35" r="7" fill="#fff"/><circle cx="148" cy="35" r="7" fill="#fff"/>
-    </g>
-    <g transform="translate(1062 160)">
-      <path d="M20 0 H148 A20 20 0 0 1 168 20 V50 A20 20 0 0 1 148 70 H20 A20 20 0 0 1 0 50 V20 A20 20 0 0 1 20 0 Z" fill="#1F6B46"/>
-      <path d="M36 22 L52 35 L36 48" fill="none" stroke="#7BE0AB" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M64 50 H90" stroke="#7BE0AB" stroke-width="7" stroke-linecap="round"/>
-    </g>
-    <g transform="translate(1020 248)"><circle cx="8" cy="8" r="6" fill="#7BE0AB"/><circle cx="32" cy="8" r="6" fill="#0A9B4E"/><circle cx="56" cy="8" r="6" fill="#1F6B46"/></g>
+  <rect x="2" y="2" width="1276" height="486" rx="36" fill="none" stroke="#9AD3B3" stroke-width="3"/>
+
+  <rect x="288" y="18" width="968" height="414" rx="30" fill="#fff" stroke="#07C160" stroke-width="3"/>
+  <g transform="translate(314 28) scale(.417)">
+    <rect width="192" height="192" rx="46" fill="#07C160"/>
+    <g clip-path="url(#tile)"><g transform="translate(108 108)">
+      <circle r="62" fill="url(#face)" stroke="#C98A12" stroke-width="3"/>
+      <ellipse cx="-22" cy="-2" rx="7" ry="9.5" fill="#3A2A08"/><ellipse cx="22" cy="-2" rx="7" ry="9.5" fill="#3A2A08"/>
+      <path d="M36 -20 Q22 -28 10 -22" fill="none" stroke="#3A2A08" stroke-width="5" stroke-linecap="round"/>
+      <path d="M-20 26 Q0 37 20 26" fill="none" stroke="#3A2A08" stroke-width="5" stroke-linecap="round"/>
+      <g transform="translate(-18 -38) rotate(142)">
+        <rect x="0" y="-5.5" width="52" height="11" rx="5.5" fill="#FFD25A" stroke="#C98A12" stroke-width="3"/>
+        <path d="M8 2.5 H44" stroke="#C98A12" stroke-width="2" stroke-linecap="round" opacity=".6"/>
+        <rect x="48" y="-15" width="130" height="30" rx="5" fill="#0F5A38" stroke="#0A3D26" stroke-width="2"/>
+        <rect x="48" y="-15" width="10" height="30" rx="3" fill="#D5F2E3"/>
+      </g>
+    </g></g>
+  </g>
+  <text x="410" y="80" font-family="Inter, 'SF Pro Display', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="58" font-weight="800" letter-spacing="-2" fill="#0F2A1E">corps<tspan fill="#07C160">.</tspan></text>
+  <text x="412" y="106" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="20" fill="#0F2A1E">在聊天里指挥一群 AI 编程 agent</text>
+  <rect x="1060" y="44" width="152" height="38" rx="19" fill="#078F46"/><text x="1136" y="70" text-anchor="middle" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="21" font-weight="700" fill="#fff">领主 · 调度</text>
+  <path d="M316 120 H1228" stroke="#D8EDE1" stroke-width="2"/>
+  <g fill="none" stroke-linecap="round">
+    <path d="M465.1 243.3 L610.0 205.0" stroke="#6b7a90" stroke-width="3"/>
+    <path d="M610.0 205.0 L750.6 169.9" stroke="#9aa6b6" stroke-width="1.8"/>
+    <path d="M610.0 205.0 L752.8 289.8" stroke="#9aa6b6" stroke-width="1.8"/>
+    <path d="M940.0 300.0 L790.0 300.0" stroke="#6b7a90" stroke-width="3"/>
+    <path d="M940.0 300.0 L1054.1 212.2" stroke="#9aa6b6" stroke-width="1.8"/>
+    <path d="M940.0 300.0 L1180.2 332.3" stroke="#9aa6b6" stroke-width="1.8"/>
+    <path d="M609.5 335.7 L750.5 304.3" stroke="#4DB67F" stroke-width="2.8"/>
+    <path d="M1083.9 214.4 L1186.1 320.6" stroke="#8a93a0" stroke-width="2" stroke-dasharray="5 4"/>
+    <path d="M104 162 L750 165" stroke="#4DB67F" stroke-width="2.8"/>
+    <path d="M104 254 L417 242" stroke="#4DB67F" stroke-width="2.8"/>
+    <path d="M104 354 C260.5 354 260.5 258 417 258" stroke="#4DB67F" stroke-width="2.8"/>
+    <path d="M104 354 L570 340" stroke="#4DB67F" stroke-width="2.8"/>
+  </g>
+  <g font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="17" font-weight="600" text-anchor="middle" fill="#2E7D55">
+    <rect x="182.0" y="150.5" width="56" height="24" rx="12" fill="#fff" stroke="#4DB67F" stroke-width="1.6"/><text x="210.0" y="168.5">微信</text>
+    <rect x="182.0" y="237.9" width="56" height="24" rx="12" fill="#fff" stroke="#4DB67F" stroke-width="1.6"/><text x="210.0" y="255.9">飞书</text>
+    <rect x="215.5" y="294.0" width="90" height="24" rx="12" fill="#fff" stroke="#4DB67F" stroke-width="1.6"/><text x="260.5" y="312.0">企业微信</text>
+    <rect x="321.0" y="334.6" width="58" height="24" rx="12" fill="#fff" stroke="#4DB67F" stroke-width="1.6"/><text x="350.0" y="352.6">Slack</text>
+    <rect x="663.0" y="309.0" width="34" height="22" rx="11" fill="#fff" stroke="#4DB67F" stroke-width="1.6"/><text x="680.0" y="325.0" font-size="15">dm</text>
+    <rect x="1112.0" y="256.5" width="46" height="22" rx="11" fill="#fff" stroke="#8a93a0" stroke-width="1.6"/><text x="1135.0" y="272.5" font-size="15" fill="#5b6573">克隆</text>
+  </g>
+  <g fill="#3E6B55"><circle cx="70" cy="152" r="11"/><path d="M49 180 q0 -19 21 -19 q21 0 21 19 z"/></g>
+  <text x="70" y="206" text-anchor="middle" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="22" font-weight="700" fill="#0F2A1E">王五</text>
+  <g fill="#3E6B55"><circle cx="70" cy="244" r="11"/><path d="M49 272 q0 -19 21 -19 q21 0 21 19 z"/></g>
+  <text x="70" y="298" text-anchor="middle" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="22" font-weight="700" fill="#0F2A1E">张三</text>
+  <g fill="#3E6B55"><circle cx="70" cy="344" r="11"/><path d="M49 372 q0 -19 21 -19 q21 0 21 19 z"/></g>
+  <text x="70" y="398" text-anchor="middle" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="22" font-weight="700" fill="#0F2A1E">李四</text>
+  <rect x="549.0" y="189.0" width="122" height="32" rx="9" fill="#f3effb" stroke="#b9a6e0" stroke-width="2"/>
+  <text x="610" y="211" text-anchor="middle" font-family="'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" fill="#5b3f8f">#api-fix</text>
+  <rect x="879.0" y="284.0" width="122" height="32" rx="9" fill="#fdf3e3" stroke="#f0c27a" stroke-width="2"/>
+  <text x="940" y="306" text-anchor="middle" font-family="'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="18" font-weight="600" fill="#9a5b10">#crew</text>
+  <polygon points="440.0,224.0 462.5,237.0 462.5,263.0 440.0,276.0 417.5,263.0 417.5,237.0" fill="#2da44e" stroke="#1a7f37" stroke-width="2.8" stroke-linejoin="round"/>
+  <use href="#hat-lord" x="416" y="184" width="48" height="48"/>
+  <circle cx="770" cy="165" r="20" fill="#2da44e" stroke="#1a7f37" stroke-width="2.8"/>
+  <circle cx="770" cy="300" r="20" fill="#e4e7ec" stroke="#7d8795" stroke-width="2.8"/>
+  <circle cx="590" cy="340" r="20" fill="#e4e7ec" stroke="#7d8795" stroke-width="2.8"/>
+  <circle cx="1070" cy="200" r="20" fill="#2da44e" stroke="#1a7f37" stroke-width="2.8"/>
+  <circle cx="1200" cy="335" r="20" fill="#f6f7f9" stroke="#8a93a0" stroke-width="2.8" stroke-dasharray="4 3"/>
+  <use href="#hat-captain" x="753" y="248" width="34" height="34"/>
+  <g text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">
+    <text x="440" y="304" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="22" font-weight="700" fill="#0F2A1E">领主</text>
+    <text x="440" y="324" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="18" fill="#1F6B46">Claude Code</text>
+    <text x="770" y="211" font-family="'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="22" font-weight="700" fill="#0F2A1E">.api</text>
+    <text x="770" y="231" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="18" fill="#1F6B46">tclaude</text>
+    <text x="770" y="346" font-family="'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="22" font-weight="700" fill="#0F2A1E">.qa</text>
+    <text x="770" y="366" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="18" fill="#1F6B46">claude-internal</text>
+    <text x="590" y="386" font-family="'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="22" font-weight="700" fill="#0F2A1E">.ui</text>
+    <text x="590" y="406" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="18" fill="#1F6B46">CodeBuddy</text>
+    <text x="1070" y="246" font-family="'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="22" font-weight="700" fill="#0F2A1E">.sec</text>
+    <text x="1070" y="266" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="18" fill="#1F6B46">Codex</text>
+    <text x="1200" y="381" font-family="'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="22" font-weight="700" fill="#0F2A1E">.sec-2</text>
+    <text x="1200" y="401" font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="18" fill="#1F6B46">Codex</text>
+  </g>
+  <g font-family="'PingFang SC', 'Noto Sans CJK SC', 'Source Han Sans SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'WenQuanYi Micro Hei', sans-serif" font-size="17" fill="#3E6B55">
+    <circle cx="130" cy="461" r="5" fill="#3E6B55"/><path d="M121 473 q0 -9 9 -9 q9 0 9 9 z" fill="#3E6B55"/>
+    <text x="149" y="470">用户</text>
+    <polygon points="222.0,458.0 229.8,462.5 229.8,471.5 222.0,476.0 214.2,471.5 214.2,462.5" fill="#2da44e" stroke="#1a7f37" stroke-width="1.6"/><use href="#hat-lord" x="211" y="448" width="22" height="22"/>
+    <text x="241" y="470">领主 (金冠)</text>
+    <use href="#hat-captain" x="351" y="451" width="26" height="26"/>
+    <text x="385" y="470">队长 (制帽)</text>
+    <circle cx="501" cy="465" r="7" fill="#2da44e" stroke="#1a7f37" stroke-width="1.6"/><circle cx="517" cy="465" r="7" fill="#e4e7ec" stroke="#7d8795" stroke-width="1.6"/>
+    <text x="541" y="470">成员</text>
+    <path d="M603 465 H631" stroke="#8a93a0" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round"/>
+    <text x="641" y="470">克隆关系</text>
+    <rect x="735" y="456" width="30" height="18" rx="6" fill="#f3effb" stroke="#b9a6e0" stroke-width="1.6"/>
+    <text x="775" y="470">room</text>
+    <path d="M843 465 H871" stroke="#9aa6b6" stroke-width="1.8" stroke-linecap="round"/>
+    <text x="881" y="470">入 room</text>
+    <path d="M971 465 H999" stroke="#4DB67F" stroke-width="2.8" stroke-linecap="round"/>
+    <text x="1009" y="470">dm · 线上写接入端</text>
   </g>
 </svg>
