@@ -73,7 +73,7 @@ try {
   }
   for (const bad of [{ version: 5, next: 0 }, { version: 4 }, { version: 4, next: -1 }, { version: 4, next: 0, extra: 1 }]) {
     writeFileSync(seq, JSON.stringify(bad));
-    assert.throws(() => loadAutoNames(seq), /invalid wizard name sequence/);
+    assert.throws(() => loadAutoNames(seq), /invalid member name sequence/);
   }
 
   // 注册表: 大小写不敏感地避开已占; drop 之后名字不回来

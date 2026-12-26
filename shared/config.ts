@@ -85,17 +85,17 @@ const Mirror = z.object({
   attachmentsFile: z.string().default(() => homeRef("mirror-attachments.json")).describe("镜像绑定 (聊天 → 会话/jsonl/tmux) 的持久化文件"),
   // 运行时状态 (会话生生死死), 所以落在 state 目录而不是 config.jsonc —— 与 chats 的
   // 名字表相反: 那是人手写的长期配置。
-  wizardsFile: z.string().default(() => homeRef("wizards.json")).describe("wizard 名册 (名字/职责/记忆/家谱) 文件"),
+  wizardsFile: z.string().default(() => homeRef("wizards.json")).describe("成员名册 (名字/职责/记忆/家谱) 文件"),
   // 与 wizard 身份、receiver 消息账分开存储。
-  plansFile: z.string().default(() => homeRef("plans.jsonl")).describe("wizard DAG 计划账本文件"),
+  plansFile: z.string().default(() => homeRef("plans.jsonl")).describe("成员 DAG 计划账本文件"),
   // 同理扛 reload: 落在「杀了旧 pane、还没贴回简报」之间, 纯内存的话新会话就空着
   // 醒来, 简报跟着旧进程没了。
   handoffsFile: z.string().default(() => homeRef("handoffs.json")).describe("在飞交接 (handoff) 的登记文件"),
   // 同理扛 reload: 纯内存的话 reload 之后每个 pane 头一条注入又把整段说明挂一遍。
-  noticeSeenFile: z.string().default(() => homeRef("notice-seen.json")).describe("每个 wizard 近几次注入尾巴上挂过哪些提示 (去重用)"),
+  noticeSeenFile: z.string().default(() => homeRef("notice-seen.json")).describe("每个成员近几次注入尾巴上挂过哪些提示 (去重用)"),
   // 不是能力上限, 是"忘了收"的刹车: 分身能递归生分身, 而每个都是一个 tmux pane +
   // 一份上下文, 一次跑飞的编排足以把 fd 吃光 (见 launchd plist 的 NumberOfFiles)。
-  cloneMax: hot(z.number().int().positive().default(8).describe("一个 wizard 名下同时活着的分身上限")),
+  cloneMax: hot(z.number().int().positive().default(8).describe("一个成员名下同时活着的分身上限")),
   // liveStream 仍活时不受影响——直接走 typewriter。
   standaloneDebounceMs: hot(z.number().int().nonnegative().default(30000).describe("非流式推送的防抖聚合窗口 (ms), 窗口内多条合并; 0 = 关闭")),
   // 窗口内 item 累积:
@@ -125,7 +125,7 @@ const Mirror = z.object({
   // 复活, 对话不丢。与 /kill 的分界线就是那行 store.drop: reap 是"睡着", kill 是"死了"。
   // 名下有定时任务 / 挂着审批 / 正忙 / 人正盯着的不收, 所以实际数量可能暂时高于上限。
   maxPanes: z.number().int().nonnegative().default(20).describe("活着的会话 pane 上限, 超出从最久没动的收起; 0 = 关闭"),
-  paneSweepSec: z.number().int().nonnegative().default(600).describe("pane 上限定时清扫间隔 (秒), 含孤儿 pane; 0 = 只在新建 wizard 时扫"),
+  paneSweepSec: z.number().int().nonnegative().default(600).describe("pane 上限定时清扫间隔 (秒), 含孤儿 pane; 0 = 只在新建成员时扫"),
   // 按空闲时间收 (与 maxPanes 互补: 数量没超, 但几个 pane 一直闲着照样每个吃 250~340MB)。
   // 同样只收 pane 不收绑定/身份, 豁免与 maxPanes 一致。daemon 每 5 分钟现读一次, 所以热生效;
   // 「空闲」= 本进程见到的最后一次注入 / 转录条目 / 轮结束与 transcript mtime 取晚者。
@@ -144,11 +144,11 @@ const Channel = z.object({
   // (daemon/channel-context.ts)。官方接口仍是事实来源: 本地只做最近上下文与回填,
   // 搜索走官方索引; 关掉 history 就退回「每条消息现打接口」。
   history: z.object({
-    enabled: z.boolean().default(true).describe("把频道消息存一份本地缓存 (stateDir/channels/*.jsonl), perceptron 与主 wizard 的上下文优先读它"),
+    enabled: z.boolean().default(true).describe("把频道消息存一份本地缓存 (stateDir/channels/*.jsonl), perceptron 与主成员的上下文优先读它"),
     keepDays: z.number().int().min(1).max(3650).default(30).describe("本地缓存保留多少天"),
     maxMessages: z.number().int().min(100).max(200000).default(5000).describe("单个频道本地最多留多少条"),
-    mainPosts: z.number().int().min(2).max(50).default(12).describe("主 wizard 上下文里带最近多少条帖子"),
-    mainReplies: z.number().int().min(0).max(50).default(6).describe("主 wizard 上下文里带当前线程最近多少条评论"),
+    mainPosts: z.number().int().min(2).max(50).default(12).describe("主成员上下文里带最近多少条帖子"),
+    mainReplies: z.number().int().min(0).max(50).default(6).describe("主成员上下文里带当前线程最近多少条评论"),
     contextChars: z.number().int().min(500).max(50000).default(6000).describe("一次注入的频道上下文预算 (字符), 超出时先丢搜索命中再丢最旧的帖子"),
     searchLimit: z.number().int().min(0).max(10).default(3).describe("消息里有指代 / 错误码 / 路径时搜历史, 带前几条命中; 0 = 不搜"),
     backfillOnBoot: z.boolean().default(true).describe("第一次见到一个频道时用 aibot_topic_get_post_list 回填最近 mainPosts 条 (补 reload / 断线空窗)"),
@@ -156,7 +156,7 @@ const Channel = z.object({
   // v3 §6 频道管家 (与群聊的 chatPolicy.<chat>.steward 是两张互不覆盖的表):
   // 频道也是「组团里的一个群」, 接待解析 = 本表 > 频道现存的默认会话 > 全局管家,
   // perceptron 放行后的消息走同一条解析。键是裸 topic_id (频道缓存/事件都用它, 不带 chat: 前缀)。
-  steward: hot(z.record(z.string(), z.string()).default({}).describe("频道管家表: 裸 topic_id → wizard 身份名 (参数写裸名)。频道专用的绑定键, 不写 chatPolicy (那是群聊/单聊的); 绑定后该频道裸消息路由到这个身份在频道的化身 (没有就自动开一个, 目录 = 身份的工作区), 管家手闸跟随绑定。缺省 = 频道现存默认会话; 新频道由全局管家接待。热生效")),
+  steward: hot(z.record(z.string(), z.string()).default({}).describe("频道管家表: 裸 topic_id → 成员身份名 (参数写裸名)。频道专用的绑定键, 不写 chatPolicy (那是群聊/单聊的); 绑定后该频道裸消息路由到这个身份在频道的化身 (没有就自动开一个, 目录 = 身份的工作区), 管家手闸跟随绑定。缺省 = 频道现存默认会话; 新频道由全局管家接待。热生效")),
   // 频道名 (与 steward 表同形): rolepage 的频道框标题 / 帖子 room 兜底名里的「频道名」。
   // 缺省回落到存量冻结标签 chats["…"]=chat:<topic_id> (channelNameOf), 都没有 = topic_id 前 8 位。
   name: hot(z.record(z.string(), z.string()).default({}).describe("频道名表: 裸 topic_id → 频道显示名 (rolepage 频道框标题; 帖子 room 没有自己的名字时的兜底前缀)。不写 = 回落到 chats 里旧的 chat:<topic_id> 标签, 再没有 = topic_id 前 8 位。不进宪章, 改名不需要 handoff。热生效")),
@@ -217,7 +217,7 @@ const Wrc = z.object({
   // 每轮一块新 pane (一个 pty) —— macOS 默认只有 511 个 pty, 被占满后 iTerm 新窗口一开就退。
   spawnGuard: knob(z
     .object({
-      maxRespawns: z.number().int().nonnegative().default(4).describe("同一个 wizard 在 windowMin 分钟内最多 respawn (--resume 重生 pane) 几次; 超出暂停重生、群里提示一次, 窗口滑出后自动恢复; 0 = 不设防"),
+      maxRespawns: z.number().int().nonnegative().default(4).describe("同一个成员在 windowMin 分钟内最多 respawn (--resume 重生 pane) 几次; 超出暂停重生、群里提示一次, 窗口滑出后自动恢复; 0 = 不设防"),
       windowMin: z.number().int().positive().default(10).describe("respawn 熔断的滑动窗口 (分钟)"),
       hardMaxPanes: z.number().int().nonnegative().default(120).describe("tmux 全机 pane 总数 (list-panes -a) 达到此值就不再新建 pane (领暖 shell / 备用不受限); 0 = 不设防"),
     })
@@ -486,7 +486,7 @@ const Models = z.object({
 // 口令不在这里 (在 <corps home>/external/<名字>.token, 0600), 配置只决定谁能进、进多少; 登记免审批 (首连凭 daemon 口令自动登记, 见 external-gateway.md 第 4 步)。
 const ExternalPrincipal = z.object({
   name: z.string().regex(/^[\w.-]+$/, "只许字母数字 _ - .").describe("调用方名字 (账本里的作者 = ext:<名字>, 也是口令文件名)"),
-  reception: z.string().min(1).describe("接待 wizard 的实例名: 外部请求只在这一个 wizard 名下开 duty, 它再自己 delegate"),
+  reception: z.string().min(1).describe("接待成员的实例名: 外部请求只在这一个成员名下开 duty, 它再自己 delegate"),
   owner: z.string().default("").describe("调用方的归属 room id (绑定 room, 如主群 chat:…): 逾期与额度告警发到这里; 空 = 不通知"),
   enabled: z.boolean().default(true).describe("关掉 = 这个调用方一律 403, 不影响别的"),
   perMinute: z.number().int().min(1).default(10).describe("每分钟最多新请求数 (超出 429)"),
@@ -510,7 +510,7 @@ const Chats = z.record(z.string(), z.string().describe("base principal (`chat:wr
 // 才换上新规矩 —— config_set 落盘时按宪章前后对比点名受影响的那些。
 export const ChatPolicy = z.object({
   stewardBudget: z.number().int().min(-1).default(4).describe("群管家的手闸: 每轮自己跑命令 / 外部工具的次数上限 (读文件类命令不计), 用完拒并叫它 delegate; 改文件、开子代理一律拒, 读代码放行。-1 = 不设闸"),
-  steward: z.string().optional().describe("这个聊天的管家: wizard 身份名 (参数写裸名)。绑定后该群裸消息路由到这个身份在本群的化身 (没有化身就自动开一个, 目录 = 身份的工作区), 管家手闸跟随绑定。缺省 = 该聊天现存的默认会话; 还没有任何会话的新聊天由全局管家接待。换管家 = config_set 这一项, 热生效。群聊/单聊专用 —— 频道 (topic) 的管家写 wrc.channel.steward"),
+  steward: z.string().optional().describe("这个聊天的管家: 成员身份名 (参数写裸名)。绑定后该群裸消息路由到这个身份在本群的化身 (没有化身就自动开一个, 目录 = 身份的工作区), 管家手闸跟随绑定。缺省 = 该聊天现存的默认会话; 还没有任何会话的新聊天由全局管家接待。换管家 = config_set 这一项, 热生效。群聊/单聊专用 —— 频道 (topic) 的管家写 wrc.channel.steward"),
 }).passthrough(); // room 模型 (契约 §7): 旧出站门键已废 —— 忽略 (boot 时 warn), 不拒启动
 export type ChatPolicy = z.infer<typeof ChatPolicy>;
 
@@ -526,25 +526,25 @@ export const ConfigSchema = z.object({
   rooms: hot(z.object({
     watchdog: z.object({
       intervalSec: z.number().int().min(10).default(60).describe("room 看门狗的扫描间隔 (秒); 正常轮终走 turn_end 事件, 看门狗只兜漏事件与 pane 消失"),
-      staleMin: z.number().int().min(1).default(5).describe("wizard 距最后一次事件 (turn_end / 注入) 超过这么多分钟且仍有未结 duty, 才进看门狗的视野"),
+      staleMin: z.number().int().min(1).default(5).describe("成员距最后一次事件 (turn_end / 注入) 超过这么多分钟且仍有未结 duty, 才进看门狗的视野"),
     }).default({}).describe("room 看门狗 (boot 读一次)"),
     overdue: z.object({
       remindMin: z.number().int().min(0).default(60).describe("duty 距最后一次活动超过这么多分钟仍未关: daemon 提醒处理人一次 (它必须交代); 0 = 关这一级"),
       groupMin: z.number().int().min(0).default(120).describe("超过这么多分钟仍无动静: 在 duty 所在 room 记一行, 非绑定 room 再通知处理人 (退到提问者) 的 home 群让人看见; 0 = 关这一级"),
       backoff: z.number().min(1).default(2).describe("提醒退避倍数: 同一条 duty 自上一条非 progress 实质行以来, 每催一次只换来 progress, 下一次提醒的间隔 = remindMin × backoff^已催次数 (60→120→240); 人名下 duty 的重复提醒同用这个倍数 (120→240→480); 1 = 不退避"),
       maxReminds: z.number().int().min(0).default(2).describe("连续催了这么多次仍只换来 progress 后, 不再唤醒处理人, 改在 room 记一次「球可能不在 .X 手里」(非绑定 room 同样转 home 群); 0 = 不设上限"),
-      humanMaxReminds: z.number().int().min(0).default(3).describe("人名下的 duty (wizard 的 need / 点名人的 ask) 最多提醒几次: 首次过 groupMin 落一行, 之后按 backoff 翻倍间隔再落, 每行标「第 k 次」, 人 / 提问者说一句新话即重新计数; 只落 system 行、不唤醒谁; 0 = 不设上限"),
-      humanCloseMin: z.number().int().min(0).default(1440).describe("人名下的 duty 到 humanMaxReminds 之后, 再过这么多分钟仍无任何新活动就自动收账 (daemon 写 canceled, 唤醒提问的 wizard 让它改派 / 重问 / 自己做完), 并在原 room 记一行; 这是「问了一个不理的人」那条永远开着的账的出口; 0 = 不自动收"),
-      zombieMin: z.number().int().min(0).default(1440).describe("wizard 名下 duty 空闲超过这么多分钟仍没有任何活动: 除普通 group 外再落一行「疑似僵尸账」(sys overdue-zombie@<uid>, 不唤醒, 按同间隔重复, 不再永久静默), 提示用 room_duty_cancel / corps rooms gc 收掉; 0 = 关"),
+      humanMaxReminds: z.number().int().min(0).default(3).describe("人名下的 duty (成员的 need / 点名人的 ask) 最多提醒几次: 首次过 groupMin 落一行, 之后按 backoff 翻倍间隔再落, 每行标「第 k 次」, 人 / 提问者说一句新话即重新计数; 只落 system 行、不唤醒谁; 0 = 不设上限"),
+      humanCloseMin: z.number().int().min(0).default(1440).describe("人名下的 duty 到 humanMaxReminds 之后, 再过这么多分钟仍无任何新活动就自动收账 (daemon 写 canceled, 唤醒提问的成员让它改派 / 重问 / 自己做完), 并在原 room 记一行; 这是「问了一个不理的人」那条永远开着的账的出口; 0 = 不自动收"),
+      zombieMin: z.number().int().min(0).default(1440).describe("成员名下 duty 空闲超过这么多分钟仍没有任何活动: 除普通 group 外再落一行「疑似僵尸账」(sys overdue-zombie@<uid>, 不唤醒, 按同间隔重复, 不再永久静默), 提示用 room_duty_cancel / corps rooms gc 收掉; 0 = 关"),
     }).default({}).describe("duty 逾期两级提醒 + 僵尸账升级 + 人名下到顶自动收账 (每次看门狗间隔现读)"),
     staleGc: z.object({
       minIdleMin: z.number().int().min(0).default(1440).describe("陈旧 duty 批量清理 (corps rooms gc / POST /rooms/stale-gc) 的空闲阈值: 距最后一次活动超过这么多分钟的账才算候选; 0 = 关整条通路"),
       humanWaitMin: z.number().int().min(0).default(1440).describe("陈旧清理对「人问的账」的下限: 提问者是人时至少要空闲这么多分钟 (与 minIdleMin 取大)"),
       autoRunMin: z.number().int().min(0).default(60).describe("定时兜底清理间隔 (分钟): 每隔这么久自动跑一轮 stale-gc (dryRun:false, 跳过正忙的 holder, 与显式 CLI 同一套判据), 长期无人动的账自动收掉; 0 = 关 (只由显式 CLI / HTTP 触发)"),
     }).default({}).describe("陈旧 duty 批量清理的判据 (显式 CLI / HTTP 触发; autoRunMin > 0 时按看门狗节拍自动兜底; 血缘有未关子件 / 活跃 plan / 人在等 (need) 的一律不收)"),
-    longTurn: z.number().int().min(0).default(60).describe("长回合中途升级 (P1-1): 同一 wizard 连续忙且仍持有未结 duty 超过这么多分钟 → 给它排一条「回一条 progress, 不用停手」的提醒, 并在安全时 (没有在飞工具调用 / 挂起审批卡) 按一次 Esc; 0 = 关。只看这一场连续忙, 轮终清零"),
+    longTurn: z.number().int().min(0).default(60).describe("长回合中途升级 (P1-1): 同一成员连续忙且仍持有未结 duty 超过这么多分钟 → 给它排一条「回一条 progress, 不用停手」的提醒, 并在安全时 (没有在飞工具调用 / 挂起审批卡) 按一次 Esc; 0 = 关。只看这一场连续忙, 轮终清零"),
     replyHint: z.object({
-      window: z.number().int().min(0).default(10).describe("唤醒文本里「你要交代: <id> (…)」后面那半句用法提示 (「—— 用 chat_reply({re, text, status}) 交代。」) 的节流窗口, 单位 = 该 wizard 最近成功投递的唤醒批次数 (跨 room 同批算一次): 窗口内它写过任何 chat_reply 就不再附; 批次不足该数 (新 wizard) 或窗口内没写过就附; 0 = 每次都附。id 短形始终保留; 不影响轮终 / Stop hook 的欠账提醒"),
+      window: z.number().int().min(0).default(10).describe("唤醒文本里「你要交代: <id> (…)」后面那半句用法提示 (「—— 用 chat_reply({re, text, status}) 交代。」) 的节流窗口, 单位 = 该成员最近成功投递的唤醒批次数 (跨 room 同批算一次): 窗口内它写过任何 chat_reply 就不再附; 批次不足该数 (新成员) 或窗口内没写过就附; 0 = 每次都附。id 短形始终保留; 不影响轮终 / Stop hook 的欠账提醒"),
     }).default({}).describe("「你要交代」用法提示节流 (每次唤醒现读)"),
     binding: z.object({
       simMin: z.number().min(0).max(1).default(0.3).describe("room_bind dry-run 的证据阈值: 入站正文与候选 room 近期行正文的 trigram 重叠率 (0-1) 达到它才算「正文相关」"),
@@ -556,7 +556,7 @@ export const ConfigSchema = z.object({
       scanMin: z.number().int().min(1).default(10).describe("归档扫描的最小间隔 (分钟); 搭看门狗的节拍跑, boot 后第一轮也要等满这么久"),
     }).default({}).describe("冷 room 归档 (每次扫描现读)"),
     tidy: z.object({
-      settleMin: z.number().int().min(0).default(360).describe("room 成员自动清退 (daemon/room-tidy.ts): 非绑定 room (dm / adhoc) 里的 wizard 成员不是 host / dm 两端、名下没有未结 duty、没有自己开出去未关的 duty、没订阅、游标之后没有叫它的行, 且这么多分钟没动静 (说话 / 刚入群), 由 daemon 写 leave (「交差退群」); 退了的人被 room_invite / spawn|delegate 带 room 点名照常回来。名册里已无此身份的 uid 不看这个值, 任何 room 都退。0 = 只清名册已无的, 不清闲置"),
+      settleMin: z.number().int().min(0).default(360).describe("room 成员自动清退 (daemon/room-tidy.ts): 非绑定 room (dm / adhoc) 里的 agent 成员不是 host / dm 两端、名下没有未结 duty、没有自己开出去未关的 duty、没订阅、游标之后没有叫它的行, 且这么多分钟没动静 (说话 / 刚入群), 由 daemon 写 leave (「交差退群」); 退了的人被 room_invite / spawn|delegate 带 room 点名照常回来。名册里已无此身份的 uid 不看这个值, 任何 room 都退。0 = 只清名册已无的, 不清闲置"),
       perScan: z.number().int().min(1).max(200).default(20).describe("每拍 (看门狗节拍) 最多处理几个 room"),
     }).default({}).describe("room 成员自动清退 (每拍现读)"),
     zombiePanes: z.object({
@@ -571,7 +571,7 @@ export const ConfigSchema = z.object({
   sync: knob(Sync.default({ targets: [] }).describe("把 MCP / hook 注册写进各 CLI 的 settings.json; 改完跑 `corps sync` 才生效"), { gate: "card" }),
   weixin: Weixin.default({}).describe("微信 ClawBot 通道: 扫码绑定、收发节流"),
   transports: knob(Transports.default({}).describe("新增 IM 传输 (飞书 / Slack) 的凭据与开关; 企微 / 微信仍用 bot / weixin"), { gate: "hidden" }),
-  external: knob(External.default({}).describe("外部 agent 接入 (CoC): 总开关 + 调用方与接待 wizard; 口令在 <corps home>/external/"), { gate: "card", apply: "hot" }),
+  external: knob(External.default({}).describe("外部 agent 接入 (CoC): 总开关 + 调用方与接待成员; 口令在 <corps home>/external/"), { gate: "card", apply: "hot" }),
   svr: Svr.default({}).describe("独立详情中转服务 (corps svr); svr 自己启动时读, 改完重启 svr 才生效"),
 });
 

@@ -322,7 +322,7 @@ export const checkQuota = (
   }
   const waiting = asks.filter((r) => isWaiting(outcomeOf(r)));
   if (waiting.length >= q.maxOpen) {
-    return { ok: false, kind: "open", retryAt: 0, reason: "同时最多 " + q.maxOpen + " 件未结 (现在 " + waiting.length + " 件 open/need), 等接待 wizard 交代或撤回后恢复" };
+    return { ok: false, kind: "open", retryAt: 0, reason: "同时最多 " + q.maxOpen + " 件未结 (现在 " + waiting.length + " 件 open/need), 等接待成员交代或撤回后恢复" };
   }
   return { ok: true };
 };
@@ -383,9 +383,9 @@ export const RECEPTION_DENY: Readonly<Record<string, string>> = {
   "POST /room/invite": "邀请别人进 room",
   "POST /tasks/schedule": "排定时任务",
   "POST /tasks/cancel": "取消定时任务",
-  "POST /wizard/stop": "停别的 wizard",
+  "POST /wizard/stop": "停别的成员",
   "POST /wizard/identity": "改别人的身份",
-  "POST /wizard/clone": "克隆 wizard (会把上下文复制出去)",
+  "POST /wizard/clone": "克隆成员 (会把上下文复制出去)",
   "POST /room/leave": "把别人移出 room",
 };
 /** 可以动自己、不能动别人的几条 (targetName 缺省 / 等于自己 → 放行)。 */
@@ -412,7 +412,7 @@ export interface ReceptionAction {
 /** undefined = 放行; 否则是 403 的原因 (直接回给调用方)。 */
 export const receptionDenial = (a: ReceptionAction, isBound: (room: string) => boolean): string | undefined => {
   const deny = (what: string): string =>
-    "外部接待 wizard " + a.selfName + " 不能" + what + ", 需要就请 owner 做";
+    "外部接待成员 " + a.selfName + " 不能" + what + ", 需要就请 owner 做";
   const selfOnly = SELF_ONLY.has(a.route) && (!a.targetName || a.targetName === a.selfName);
   // spawn_wizard 与 clone_wizard 共用 /wizard/clone: 只有 inherit 的才拒 (子 wizard 不继承限制, 有意)。
   const spawn = a.route === "POST /wizard/clone" && a.inherit === false;

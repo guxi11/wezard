@@ -13,7 +13,7 @@ assert.deepEqual(pick("chat:opk1", "topic-post"), ["thread", "wecom", "帖子", 
 assert.deepEqual(pick("chat:T", "channel"), ["container", "wecom", "频道", "群"]);
 assert.deepEqual(pick("chat:wrG"), ["group", "wecom", "企微群", "群"], "没有旧 kind 就按 id");
 // 无传输
-assert.deepEqual(pick("dm:a|b", "dm"), ["dm", undefined, "wizard 两人会话", "room"]);
+assert.deepEqual(pick("dm:a|b", "dm"), ["dm", undefined, "成员两人会话", "room"]);
 assert.deepEqual(pick("adhoc:ff", "adhoc"), ["adhoc", undefined, "临时多人 room", "room"]);
 // 微信: 一对一, 记 direct (保持 💬 / 「微信」)
 assert.deepEqual(pick("chat:wx_u1", "wx"), ["direct", "weixin", "微信", "微信"]);

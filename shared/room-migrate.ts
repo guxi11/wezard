@@ -528,7 +528,7 @@ export const renderReport = (r: MigrateReport): string => {
   const lines = [
     "room " + r.rooms + " 个 (新建 " + r.newRooms + ") · 本次写入 " + r.writes + " 行" + (r.duplicate ? " · 已迁过跳过 " + r.duplicate : ""),
     "join " + r.joins + " · 历史 " + r.history + " · 游标 " + r.seen,
-    "未结路由: 群 " + r.routes.chat + " · wizard " + r.routes.wizard,
+    "未结路由: 群 " + r.routes.chat + " · 成员 " + r.routes.wizard,
     "message-events: uncertain " + r.events.uncertain + " (归档) · queued 人话 " + r.events.queuedHuman + " · queued 派活 " + r.events.queuedPeer + " · 其余跳过 " + r.events.skipped,
   ];
   if (r.ambiguousKind.length) lines.push("传输分不出、按 wecom-group 处理: " + r.ambiguousKind.join(", "));

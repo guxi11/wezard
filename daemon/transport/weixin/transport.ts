@@ -169,7 +169,7 @@ export const createWeixinTransport = (opts: WeixinTransportOpts): Transport => {
     if (!r || cards.length === 0) return false;
     const target: OpenCard | undefined = r.code ? cards.find((x) => x.code === r.code) : cards.length === 1 ? cards[0] : undefined;
     if (!target) {
-      if (!r.code) wx.send(m.chatId, `有 ${cards.length} 张待答卡 (${cards.map((x) => x.code).join(" / ")}), 要作答请带短码, 如 "${cards[0]!.code} 1" —— 刚才那句已照常转给 wizard`);
+      if (!r.code) wx.send(m.chatId, `有 ${cards.length} 张待答卡 (${cards.map((x) => x.code).join(" / ")}), 要作答请带短码, 如 "${cards[0]!.code} 1" —— 刚才那句已照常转给成员`);
       return false;
     }
     const menu = cardMenuOf(target.card);

@@ -66,7 +66,7 @@ export const registerPlanRoutes = (http: HttpServer, options: {
       if (Object.keys(input).some((key) => key !== "name") || (input.name !== undefined && typeof input.name !== "string"))
         throw new Error("only the optional name field is allowed");
       const owner = input.name ? options.resolveOwner(input.name) : self;
-      if (!owner) { json(res, 404, { ok: false, reason: `unknown wizard '${String(input.name)}'` }); return; }
+      if (!owner) { json(res, 404, { ok: false, reason: `unknown member '${String(input.name)}'` }); return; }
       json(res, 200, { ok: true, plans: options.store.list(owner) });
     } catch (error) { errorResponse(res, error); }
   });

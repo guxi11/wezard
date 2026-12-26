@@ -65,7 +65,7 @@ const fromSecrets = (path: readonly string[], secrets: Obj): boolean =>
 const visible = (r: Resolved, secrets: Obj): boolean => r.gate !== "hidden" && !fromSecrets(r.path, secrets);
 
 const APPLY_WORD: Record<Apply, string> = { hot: "热生效", reload: "需 reload" };
-const GATE_WORD: Record<Gate, string> = { free: "wizard 可直接改", card: "改动要人在卡片上确认", hidden: "不可读写" };
+const GATE_WORD: Record<Gate, string> = { free: "成员可直接改", card: "改动要人在卡片上确认", hidden: "不可读写" };
 const flags = (r: Resolved): string => `${writeGate(r) === "card" ? "✋" : ""}${r.apply === "reload" ? "↻" : ""}`;
 
 const LEGEND = "✋ = 改动要人在卡片上点确认 · ↻ = 改完要 reload (`./cli/corps.sh reload`) 才生效 · * = 当前值不同于默认";

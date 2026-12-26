@@ -70,7 +70,7 @@ const bind = async (name: string): Promise<void> => {
 const unbind = async (arg: string): Promise<void> => {
   if (!arg) return void console.error("用法: corps wx unbind <序号|群名>");
   const r = await call("POST", "/wx/unbind", { chat: arg });
-  console.log(r.ok ? "🗑️ 已解绑 (群聊、wizard 与记录保留)" : `❌ ${String(r.reason)}`);
+  console.log(r.ok ? "🗑️ 已解绑 (群聊、成员与记录保留)" : `❌ ${String(r.reason)}`);
 };
 
 const [verb = "list", ...rest] = process.argv.slice(2);

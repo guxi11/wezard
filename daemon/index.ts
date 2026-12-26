@@ -195,7 +195,7 @@ const retiredOrchestrationField = (body: unknown): string | undefined => {
 };
 
 const retiredFieldReason = (field: string): string => field === "detached"
-  ? "unsupported field 'detached': collaborative wizards always belong to the caller's management tree"
+  ? "unsupported field 'detached': collaborative members always belong to the caller's management tree"
   : `unsupported field '${field}': jobs/workflow/graph execution was removed`;
 
 const unsupportedPeerAddressField = (body: unknown): string | undefined => {
@@ -690,7 +690,7 @@ const main = async (): Promise<void> => {
   registerMcpHttp(http, { tokenOk, log: log.child({ mod: "mcp-http" }), onToolsListMissing: (ident) => mcpToolGap?.(ident) });
   const guarded = (h: Handler): Handler => async (req, res, url, ctx) => {
     if (tokenOk(req)) return h(req, res, url, ctx);
-    json(res, 403, { ok: false, reason: `这条路由要出示 ${DAEMON_TOKEN_FILE} 里的口令 (header ${DAEMON_TOKEN_HEADER}); 正在跑的 wizard 若是旧版 MCP 进程, 重开会话即可` });
+    json(res, 403, { ok: false, reason: `这条路由要出示 ${DAEMON_TOKEN_FILE} 里的口令 (header ${DAEMON_TOKEN_HEADER}); 正在跑的成员若是旧版 MCP 进程, 重开会话即可` });
   };
   http.register("POST /claim/start", guarded(makeClaimStartHandler({ log: log.child({ mod: "claim" }) })));
   http.register("GET /claim/status", makeClaimStatusHandler());
@@ -704,7 +704,7 @@ const main = async (): Promise<void> => {
     const { decided } = await requestConfirm({
       cards: cardPort, cfg, principal: to, who: SYSTEM_AUTHOR,
       title: "微信绑定待确认",
-      body: `本机有进程 (终端或持 daemon 口令的 wizard) 要绑定一个新微信${name ? ` (群名「${name}」)` : ""}: 同意才会出二维码, 扫码的那个微信将能驱动本机。`,
+      body: `本机有进程 (终端或持 daemon 口令的成员) 要绑定一个新微信${name ? ` (群名「${name}」)` : ""}: 同意才会出二维码, 扫码的那个微信将能驱动本机。`,
       timeoutMs: 180_000,
     });
     return decided;
@@ -987,7 +987,7 @@ const main = async (): Promise<void> => {
     // 就能直接跟那个 wizard 说话; 把它换成名字会把这条通路弄断。
     const displayName = (t: string): string => {
       const name = settleName(wizards, chatNameOf(cfg, t), t);
-      return name ? `.${name}` : "默认 wizard";
+      return name ? `.${name}` : "默认成员";
     };
 
     /** 以 `self` 的名义往 `dest` 群发一条: 头独占一行; 头怎么写 (群默认 wizard 报不报名) 归 ownHead。 */
@@ -1028,8 +1028,8 @@ const main = async (): Promise<void> => {
     })();
     if (!plans.healthy()) log.error({ file: cfg.wrc.mirror.plansFile }, "plans store is unhealthy; plan operations and retirement checks fail closed while receiver messaging remains active");
     const planRetirementBlock = (owner: string): { status: number; reason: string } | undefined => {
-      if (!plans.healthy()) return { status: 503, reason: "plans store unavailable; cannot verify wizard ownership" };
-      try { return plans.hasUnfinished(owner) ? { status: 409, reason: "wizard still owns an unfinished plan" } : undefined; }
+      if (!plans.healthy()) return { status: 503, reason: "plans store unavailable; cannot verify member ownership" };
+      try { return plans.hasUnfinished(owner) ? { status: 409, reason: "member still owns an unfinished plan" } : undefined; }
       catch (error) { return { status: error instanceof PlanError ? error.status : 503, reason: errText(error) }; }
     };
     handoffAllowed = () => true;
@@ -1115,7 +1115,7 @@ const main = async (): Promise<void> => {
     ): Promise<({ ok: true } & BirthSlot) | { ok: false; status: number; body: Record<string, unknown> }> => {
       const asked = normalizeTag(want);
       const claimKey = asked.toLowerCase();
-      if (asked && namingClaims.has(claimKey)) return { ok: false, status: 409, body: { ok: false, reason: "wizard name is being claimed" } };
+      if (asked && namingClaims.has(claimKey)) return { ok: false, status: 409, body: { ok: false, reason: "member name is being claimed" } };
       if (asked) namingClaims.add(claimKey);
       try {
         const candidate = asked || (internalName ? pickName(internalName, wizards.all().map((w) => w.name)) : wizards.nextName(slotInUse(base, targetsInUse(base))));
@@ -1129,8 +1129,8 @@ const main = async (): Promise<void> => {
           return { ok: true, target, name: candidate, token };
         };
         const clash = asked ? wizards.byName(asked) : undefined;
-        if (clash?.spawning) return { ok: false, status: 409, body: { ok: false, reason: "wizard is being spawned", name: clash.name } };
-        if (clash && !allowed(clash.target, clash.name)) return { ok: false, status: 409, body: { ok: false, reason: "wizard identity changed during slot claim" } };
+        if (clash?.spawning) return { ok: false, status: 409, body: { ok: false, reason: "member is being spawned", name: clash.name } };
+        if (clash && !allowed(clash.target, clash.name)) return { ok: false, status: 409, body: { ok: false, reason: "member identity changed during slot claim" } };
         const bound = !!clash && m.chatTargets(baseOfKey(clash.target)).includes(clash.target);
         if (clash) {
           const info = bound ? (await m.peers(clash.target)).find((p) => p.target === clash.target) : undefined;
@@ -1138,16 +1138,16 @@ const main = async (): Promise<void> => {
           const idleForMs = info?.lastActivity ? Date.now() - info.lastActivity : undefined;
           const idleDesc = idleForMs !== undefined ? `静默 ${Math.round(idleForMs / 60000)} 分钟` : "从没动过";
           const advice = alive
-            ? "它的 pane 还活着 —— 除非这就是同一件事的延续, 否则换个名字重新生, 别把不相关的活塞给一个已经有职责的 wizard"
+            ? "它的 pane 还活着 —— 除非这就是同一件事的延续, 否则换个名字重新生, 别把不相关的活塞给一个已经有职责的成员"
             : bound
-              ? `pane 已经不在了 (${idleDesc}), 要结束这个 wizard 请由它自己或直属 lead 显式退役身份; 身份不会因静默自动回收`
-              : "这个名字属于现存 wizard; 只有它自己或直属 lead 显式退役后才能复用";
+              ? `pane 已经不在了 (${idleDesc}), 要结束这个成员请由它自己或直属 lead 显式退役身份; 身份不会因静默自动回收`
+              : "这个名字属于现存成员; 只有它自己或直属 lead 显式退役后才能复用";
           return {
             ok: false,
             status: 409,
             body: {
               ok: false,
-              reason: `名字 '.${clash.name}' 已经属于一个${alive ? "活着的" : "不再活跃的"} wizard (名字全局唯一) —— ${advice}`,
+              reason: `名字 '.${clash.name}' 已经属于一个${alive ? "活着的" : "不再活跃的"}成员 (名字全局唯一) —— ${advice}`,
               name: clash.name,
               address: clash.name,
               alive,
@@ -1156,7 +1156,7 @@ const main = async (): Promise<void> => {
             },
           };
         }
-        if (!allowed(keyOf(base, candidate), candidate)) return { ok: false, status: 409, body: { ok: false, reason: "wizard identity changed during slot claim" } };
+        if (!allowed(keyOf(base, candidate), candidate)) return { ok: false, status: 409, body: { ok: false, reason: "member identity changed during slot claim" } };
         const taken = new Set([
           ...m.chatTargets(base).map(tagOfKey),
           ...wizards.all().filter((w) => baseOfKey(w.target) === base).map((w) => tagOfKey(w.target)),
@@ -1164,8 +1164,8 @@ const main = async (): Promise<void> => {
         const slot = uniqueTag(candidate, taken);
         const target = keyOf(base, slot);
         // An identity rename may have claimed the address while stale eviction awaited IO.
-        if (wizards.byName(candidate)) return { ok: false, status: 409, body: { ok: false, reason: "wizard name was claimed during spawn preparation" } };
-        return allowed(target, candidate) ? reserve(target) : { ok: false, status: 409, body: { ok: false, reason: "wizard identity changed during slot claim" } };
+        if (wizards.byName(candidate)) return { ok: false, status: 409, body: { ok: false, reason: "member name was claimed during spawn preparation" } };
+        return allowed(target, candidate) ? reserve(target) : { ok: false, status: 409, body: { ok: false, reason: "member identity changed during slot claim" } };
       } finally {
         if (asked) namingClaims.delete(claimKey);
       }
@@ -1809,7 +1809,7 @@ const main = async (): Promise<void> => {
         if (!prev) wizards.upsert(target, {
           identity: target,
           bornAt: Date.now(),
-          description: "外部接待: 处理外部调用方 " + name + " 的请求 (来自本机控制面 socket, 按不可信输入对待); 需要时 delegate 内部 wizard。它的非 corps 工具调用逐次发卡给 owner, 不能改配置 / 往绑定 room 发话。",
+          description: "外部接待: 处理外部调用方 " + name + " 的请求 (来自本机控制面 socket, 按不可信输入对待); 需要时 delegate 内部成员。它的非 corps 工具调用逐次发卡给 owner, 不能改配置 / 往绑定 room 发话。",
           ...(meWorkspaceOf(sourcePath) ? { workspace: meWorkspaceOf(sourcePath) } : {}),
         });
         return { reception: wizards.claim(target, extReceptionTagOf(name)), target };
@@ -2135,7 +2135,7 @@ const main = async (): Promise<void> => {
       if (!text.trim()) { json(res, 400, { ok: false, reason: "text required" }); return; }
       const to = whosOf(b.to ?? []);
       if (to.error) { json(res, 400, { ok: false, reason: to.error }); return; }
-      if (!to.who?.length) { json(res, 400, { ok: false, reason: "to required: 至少点名一个 wizard (或本 room 的人 human:<userid>)" }); return; }
+      if (!to.who?.length) { json(res, 400, { ok: false, reason: "to required: 至少点名一个成员 (或本 room 的人 human:<userid>)" }); return; }
       const target = roomTargetOf(me, to.who, b.room, { autoAdhoc: { interrupt: !!b.interrupt } });
       if (target.error || !target.room) { json(res, target.status ?? 400, { ok: false, reason: target.error ?? target.reason }); return; }
       if (refuseReception(res, "POST /room/ask", self, { rooms: [target.room] })) return;
@@ -3716,8 +3716,8 @@ const main = async (): Promise<void> => {
       get: (id) => plans.get(id),
       list: (owner) => plans.list(owner),
       create: (owner, input, at, origin) => {
-        if (retiringWizardTargets.has(owner)) throw new PlanError(409, "wizard is being retired");
-        if (!wizards.get(owner)) throw new PlanError(404, "plan owner is not a registered wizard");
+        if (retiringWizardTargets.has(owner)) throw new PlanError(409, "member is being retired");
+        if (!wizards.get(owner)) throw new PlanError(404, "plan owner is not a registered member");
         return plans.create(owner, input, at, origin);
       },
       update: (owner, id, input, at) => {
@@ -4667,7 +4667,7 @@ const main = async (): Promise<void> => {
         const orphan = born.body.target;
         const killed = await m.killPane(orphan).catch(() => ({ ok: false }));
         const forgotten = forgetWizard(orphan);
-        log.warn({ orphan, killed: killed.ok, forgotten, reason: t.body.reason }, "delegate: 派活失败, 回收刚生的 wizard");
+        log.warn({ orphan, killed: killed.ok, forgotten, reason: t.body.reason }, "delegate: 派活失败, 回收刚生的成员");
       }
       json(res, t.status, {
         ...t.body,
@@ -4704,7 +4704,7 @@ const main = async (): Promise<void> => {
       }
       if (scope === "chat" || scope === "workspace") {
         const key = scope === "chat" ? baseOfKey(self) : memoryCwdOf(self);
-        if (!key) { json(res, 400, { ok: false, reason: "这个 wizard 没有工作区, 记不了 workspace 记忆" }); return; }
+        if (!key) { json(res, 400, { ok: false, reason: "这个成员没有工作区, 记不了 workspace 记忆" }); return; }
         if (!note && !forget) { json(res, 400, { ok: false, reason: "note 和 forget 至少给一个" }); return; }
         const path = memoryPath(cfg.daemon.stateDir, scope as MemoryScope, key);
         const queued = proposeMemory(inboxPath(cfg.daemon.stateDir, scope as MemoryScope, key), {
@@ -4721,7 +4721,7 @@ const main = async (): Promise<void> => {
         json(res, 200, {
           ok: true, scope, queued, file: path, lines: lines.length,
           ...(forget ? { forgetHits: lines.filter((l) => l.includes(forget)).length } : {}),
-          hint: "已提交给记忆整理者, 下一轮整理 (半小时内) 合并进 file; 此后出生的 wizard 才读得到",
+          hint: "已提交给记忆整理者, 下一轮整理 (半小时内) 合并进 file; 此后出生的成员才读得到",
         });
         return;
       }
@@ -4785,7 +4785,7 @@ const main = async (): Promise<void> => {
       // 空串不能交给 resolvePeer —— 那是「本聊天的默认 wizard」, 不是「我自己」。
       const fromAddr = (b.from ?? "").toString().trim();
       if (fromAddr && !inherit) {
-        return { status: 400, body: { ok: false, reason: "from 只对克隆有意义 —— 白板生出来的 wizard 不带任何人的上下文" } };
+        return { status: 400, body: { ok: false, reason: "from 只对克隆有意义 —— 白板生出来的成员不带任何人的上下文" } };
       }
       const fromR = fromAddr ? resolvePeer(self, fromAddr) : { ok: true as const, target: self };
       if (!fromR.ok) { return { status: fromR.status, body: { ok: false, reason: fromR.reason, ...(fromR.candidates ? { candidates: fromR.candidates } : {}) } }; }
@@ -4822,7 +4822,7 @@ const main = async (): Promise<void> => {
       const short = memShortfall(cfg.wrc.memoryGuard.spawnMinMb, memAvailableMb());
       if (short) {
         log.warn({ self, ...short }, "spawn refused: low host memory");
-        return { status: 503, body: { ok: false, reason: `主机可用内存只剩 ${short.availMb} MB (< ${short.floorMb} MB, wrc.memoryGuard.spawnMinMb), 再起一个 CLI 会把机器推进抖动 —— 先 stop_wizard 收掉用不着的分身, 或把活派给已有的 wizard` } };
+        return { status: 503, body: { ok: false, reason: `主机可用内存只剩 ${short.availMb} MB (< ${short.floorMb} MB, wrc.memoryGuard.spawnMinMb), 再起一个 CLI 会把机器推进抖动 —— 先 stop_wizard 收掉用不着的分身, 或把活派给已有的成员` } };
       }
       const askedName = String(b.name ?? "");
       const slotR = await claimSlot(base, askedName, (target) => {
@@ -4857,7 +4857,7 @@ const main = async (): Promise<void> => {
       // 先盖章再生: 分叉出来的 transcript 里躺着被克隆者的旧回复, 时刻早于这一枚章,
       // room 的交代才不会把它们当成分身对这件活的答复。
       const birthGuard = (): boolean => ownsSlot(slotR);
-      if (!birthGuard()) { releaseBirth(); return { status: 409, body: { ok: false, reason: "wizard identity or caller turn changed before spawn" } }; }
+      if (!birthGuard()) { releaseBirth(); return { status: 409, body: { ok: false, reason: "member identity or caller turn changed before spawn" } }; }
       const r = await m.cloneSession({
         guard: birthGuard,
         parent: source,
@@ -4963,15 +4963,15 @@ const main = async (): Promise<void> => {
         return;
       }
       if (cold && (b.mode ?? "end") === "end") {
-        if (retiringWizardTargets.has(cold.target)) { json(res, 409, { ok: false, reason: "wizard retirement is already in progress" }); return; }
+        if (retiringWizardTargets.has(cold.target)) { json(res, 409, { ok: false, reason: "member retirement is already in progress" }); return; }
         retiringWizardTargets.add(cold.target);
         try {
         const blocked = planRetirementBlock(cold.target);
         if (blocked) { json(res, blocked.status, { ok: false, reason: blocked.reason }); return; }
-        if (cold.target !== self && wizards.get(cold.target)?.parent !== self) { json(res, 403, { ok: false, reason: "only the wizard itself or its direct parent may end it" }); return; }
-        if (b.forget && childrenOf(wizards.all(), cold.target).length) { json(res, 409, { ok: false, reason: "end child wizards before forgetting their parent" }); return; }
+        if (cold.target !== self && wizards.get(cold.target)?.parent !== self) { json(res, 403, { ok: false, reason: "only the member itself or its direct parent may end it" }); return; }
+        if (b.forget && childrenOf(wizards.all(), cold.target).length) { json(res, 409, { ok: false, reason: "end child members before forgetting their parent" }); return; }
         const forgotten = b.forget ? forgetWizard(cold.target) : false;
-        if (b.forget && !forgotten) { const again = planRetirementBlock(cold.target); json(res, again?.status ?? 409, { ok: false, reason: again?.reason ?? "wizard retirement is blocked" }); return; }
+        if (b.forget && !forgotten) { const again = planRetirementBlock(cold.target); json(res, again?.status ?? 409, { ok: false, reason: again?.reason ?? "member retirement is blocked" }); return; }
         // 记录留着 = 「有过身份、被人明确结束」: 泵不许再替它冷启动 (room-hub 的 coldStart 判据)。
         if (!forgotten) {
           wizards.upsert(cold.target, { endedAt: Date.now() });
@@ -4991,7 +4991,7 @@ const main = async (): Promise<void> => {
         json(res, 409, { ok: false, target, reason: "学徒是连续身份 (代表人, 每 bot 实例唯一), 不可结束或退役; 要停它这一轮用 mode:'interrupt'" });
         return;
       }
-      if (end && retiringWizardTargets.has(target)) { json(res, 409, { ok: false, reason: "wizard retirement is already in progress" }); return; }
+      if (end && retiringWizardTargets.has(target)) { json(res, 409, { ok: false, reason: "member retirement is already in progress" }); return; }
       if (end) retiringWizardTargets.add(target);
       try {
       const victim = briefOf(self, target);
@@ -5001,8 +5001,8 @@ const main = async (): Promise<void> => {
         const blocked = planRetirementBlock(target);
         if (blocked) { json(res, blocked.status, { ok: false, reason: blocked.reason }); return; }
       }
-      if (end && target !== self && victimRec?.parent !== self) { json(res, 403, { ok: false, reason: "only the wizard itself or its direct parent may end it" }); return; }
-      if (end && b.forget && childrenOf(wizards.all(), target).length) { json(res, 409, { ok: false, reason: "end child wizards before forgetting their parent" }); return; }
+      if (end && target !== self && victimRec?.parent !== self) { json(res, 403, { ok: false, reason: "only the member itself or its direct parent may end it" }); return; }
+      if (end && b.forget && childrenOf(wizards.all(), target).length) { json(res, 409, { ok: false, reason: "end child members before forgetting their parent" }); return; }
       if (!end && target === self) { json(res, 400, { ok: false, reason: "打断自己没有意义 —— 你就是正在生成的那一个" }); return; }
       // 按件号撤回自己派的那一件 (room 模型): daemon 代写一条 canceled reply 关掉 duty,
       // 它此刻正在做的就是这件才按 Esc —— 被打断那一轮的其余 duty 不关 (§3b), 下次唤醒重投。
@@ -5033,9 +5033,9 @@ const main = async (): Promise<void> => {
       const canceled = 0;
       const done = end ? await m.killPane(target) : await m.interruptPane(target, { teardown: true });
       if (!done.ok) { json(res, 502, { ok: false, target, reason: done.reason }); return; }
-      if (wizards.get(target)?.birthToken !== victimRec?.birthToken) { json(res, 409, { ok: false, target, reason: "wizard identity changed during stop; identity cleanup withheld" }); return; }
+      if (wizards.get(target)?.birthToken !== victimRec?.birthToken) { json(res, 409, { ok: false, target, reason: "member identity changed during stop; identity cleanup withheld" }); return; }
       const forgotten = end && b.forget ? forgetWizard(target) : false;
-      if (end && b.forget && !forgotten) { const blocked = planRetirementBlock(target); json(res, blocked?.status ?? 409, { ok: false, target, reason: blocked?.reason ?? "wizard retirement is blocked" }); return; }
+      if (end && b.forget && !forgotten) { const blocked = planRetirementBlock(target); json(res, blocked?.status ?? 409, { ok: false, target, reason: blocked?.reason ?? "member retirement is blocked" }); return; }
       // 记录留着 = 「被人明确结束」: endedAt 让泵的冷启动判据认出它 (不许自动重生)。
       if (end && !forgotten && wizards.get(target)) wizards.upsert(target, { endedAt: Date.now() });
       // 同时退出各 room (P0-2): 名下每条 open duty 由 daemon 收掉 (leaveOps —— 人问的转下一位
@@ -5287,7 +5287,7 @@ const main = async (): Promise<void> => {
     // (settleName / 自动补名写注册表) 会让前后两次渲染无辜地不同 —— 只它变不触发交接
     // (档位行同此待遇, 见 charterText 的 forDiff)。它一参与比对, 一次无关的 config_set
     // 就会把同群还活着的 wizard 全量交接一遍。
-    const VOLATILE_SECTIONS = new Set(["出生时同群的 wizard"]);
+    const VOLATILE_SECTIONS = new Set(["出生时同群的 wizard", "出生时同群的成员"]);
     const changedSections = (a: string, b: string): string[] => {
       const x = charterSections(a), y = charterSections(b);
       return [...new Set([...x.keys(), ...y.keys()])].filter((k) => !VOLATILE_SECTIONS.has(k) && x.get(k) !== y.get(k));
@@ -5339,7 +5339,7 @@ const main = async (): Promise<void> => {
       if (!c) return { r, note: Promise.resolve("") };
       const fail = (e: unknown): string => {
         log.warn({ err: errText(e), what: c.what }, "宪章影响比对失败");
-        return `\n(宪章影响没比对出来: ${errText(e)} —— 改的若是进宪章的内容, 受影响的 wizard 需要显式 /new 才载入；handoff /clear 不刷新系统提示)`;
+        return `\n(宪章影响没比对出来: ${errText(e)} —— 改的若是进宪章的内容, 受影响的成员需要显式 /new 才载入；handoff /clear 不刷新系统提示)`;
       };
       try {
         const hits = charterImpact(before, (c.after ?? charterSnapshot)(targets));
@@ -5496,7 +5496,7 @@ const main = async (): Promise<void> => {
         if (slotR.ok) releaseSlot(slotR);
         return { ok: false, reason: "scheduled runner withdrawn during slot selection" };
       }
-      if (!slotR.ok) return { ok: false, reason: "起白板 wizard 失败: 挑不出槽位" };
+      if (!slotR.ok) return { ok: false, reason: "起白板成员失败: 挑不出槽位" };
       const runner = slotR.target;
       const allowed = () => ownsSlot(slotR) && guard();
       const reclaimRunner = async (sessionId: string): Promise<void> => {
@@ -5539,7 +5539,7 @@ const main = async (): Promise<void> => {
         .catch((e: unknown) => ({ ok: false as const, reason: `spawn threw: ${String(e)}` }));
       if (!spawned.ok) {
         releaseSlot(slotR);
-        return { ok: false, reason: `起白板 wizard 失败: ${spawned.reason ?? "unknown"}` };
+        return { ok: false, reason: `起白板成员失败: ${spawned.reason ?? "unknown"}` };
       }
       if (!ownsSlot(slotR)) return { ok: false, reason: "task runner identity replaced during spawn" };
       finishSlot(slotR);
@@ -5548,7 +5548,7 @@ const main = async (): Promise<void> => {
         return { ok: false, reason: "scheduled runner withdrawn after spawn" };
       }
       if (!quiet) {
-        notifyChat(base, withTagHeader(target, `⏰ 定时任务已起白板 wizard .${runnerName} 单独执行, 完成后自动收掉`));
+        notifyChat(base, withTagHeader(target, `⏰ 定时任务已起白板成员 .${runnerName} 单独执行, 完成后自动收掉`));
       }
       // 这一枪 = runner 名下的一条 trigger 行 (cutmap G-1): pump 把它贴进刚起的白板会话。
       fireTaskTrigger(runner, text, taskId);

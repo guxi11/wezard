@@ -134,14 +134,14 @@ const main = async (): Promise<void> => {
   if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
     process.stdout.write([
       "corps ext <子命令>",
-      "  enroll [--as <名字>]                                           登记 (幂等): 首次落接待 wizard ext-<名字> + 口令, 不需要人点",
+      "  enroll [--as <名字>]                                           登记 (幂等): 首次落接待成员 ext-<名字> + 口令, 不需要人点",
       "  ask [--re <id>] [--wait <秒<=60>] [--thread <t>] <正文 | ->   发一条请求, 有 re = 接着那条续问 (还没登记会自动登记)",
       "  wait <req> [--timeout <秒<=60>]                               等它离开 open",
       "  inbox [--all]                                                 取未送达的结果 (--all 含 open / 已送达)",
       "  ack <req...>                                                  确认收到",
       "  cancel <req>                                                  撤回还没交代的请求",
       "  rotate <名字>                                                 重写口令 (旧口令立即失效)",
-      "  status                                                        每个调用方的启用态 / 今日用量 / 未结 / 接待 wizard (要 daemon 口令)",
+      "  status                                                        每个调用方的启用态 / 今日用量 / 未结 / 接待成员 (要 daemon 口令)",
       "  --as <名字> / $CORPS_EXT_NAME                              指定调用方 (缺省 = 唯一启用的那个)",
       "",
     ].join("\n"));

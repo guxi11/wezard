@@ -486,8 +486,8 @@ export const renderCandidates = (task: string, cands: readonly Evidence[], now: 
   const c: Ctx = { now, home, ttlMs, small: smallFor(task, options.tier), force: options.force === true };
   return [
     cands.length
-      ? `和这件活有交集的已有 wizard ${cands.length} 个, 证据强的在前 (文件命中 = 它真读过; 词面重叠只是线索):`
-      : "没有哪个已有 wizard 的职责、最近的话或读过的文件和这件活有交集。",
+      ? `和这件活有交集的已有成员 ${cands.length} 个, 证据强的在前 (文件命中 = 它真读过; 词面重叠只是线索):`
+      : "没有哪个已有成员的职责、最近的话或读过的文件和这件活有交集。",
     ...(c.small ? ["体量: 看着是小活 (明确简单动作) —— 默认白板 spawn 或交给 ctx 小的, 除非它真依赖某段上下文。"] : []),
     ...cands.flatMap((e) => renderOne(e, c)),
     "",
@@ -557,7 +557,7 @@ export const decide = (task: string, cands: readonly Evidence[], now: number, tt
     kind: "spawn",
     why: vetoes.length
       ? `白板 spawn —— ${vetoes.map((v) => `${addr(v.e.row)} ${v.veto}`).join("; ")}`
-      : "白板 spawn —— 没有哪个已有 wizard 和这件活有交集",
+      : "白板 spawn —— 没有哪个已有成员和这件活有交集",
   };
 };
 

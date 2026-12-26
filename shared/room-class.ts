@@ -29,7 +29,7 @@ const WORDS: Readonly<Record<TransportId, { group: string; direct: string; threa
   slack: { group: "Slack 频道", direct: "Slack 私信", thread: "Slack 频道 thread", container: "Slack 频道" },
 };
 
-const LABEL_NO_TRANSPORT: Readonly<Partial<Record<RoomKindV2, string>>> = { dm: "wizard 两人会话", adhoc: "临时多人 room" };
+const LABEL_NO_TRANSPORT: Readonly<Partial<Record<RoomKindV2, string>>> = { dm: "成员两人会话", adhoc: "临时多人 room" };
 
 /** 传输的显示名, 命名账号带上账号: 「飞书·sales」; 默认账号 / 没账号 = 「飞书」(与老版本一字不变)。 */
 export const transportNameOf = (transport: TransportId, account?: string): string =>

@@ -1250,7 +1250,7 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
       const total = all?.ok ? all.stdout.split("\n").filter((l) => l.trim()).length : 0;
       if (cap > 0 && total >= cap) {
         log.warn({ total, cap }, "spawn-tmux: pane 总数已达 wrc.spawnGuard.hardMaxPanes, 拒绝新建 pane");
-        return { reason: `tmux 里已有 ${total} 块 pane (≥ wrc.spawnGuard.hardMaxPanes=${cap}), 不再新建 —— 先收掉用不着的 wizard / 僵尸 pane` };
+        return { reason: `tmux 里已有 ${total} 块 pane (≥ wrc.spawnGuard.hardMaxPanes=${cap}), 不再新建 —— 先收掉用不着的成员 / 僵尸 pane` };
       }
       let created = await create();
       // has-session → create is not atomic: several respawns at once (boot, the

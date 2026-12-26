@@ -289,7 +289,7 @@ export const withData = (facts: WorldFacts, records: readonly DetailRecord[], _n
 };
 
 // 老宪章 (加 lineage 字段之前) 的出身只在正文那一行里 —— wizard.ts renderCharter 的三种写法。
-const BORN_LINE = /^- 出身: \*\*`\.([^`]+)`\*\* (克隆出的 \*\*`\.([^`]+)`\*\* 的分身|的分身|生的子 wizard)/m;
+const BORN_LINE = /^- 出身: \*\*`\.([^`]+)`\*\* (克隆出的 \*\*`\.([^`]+)`\*\* 的分身|的分身|生的子 wizard|生的子成员)/m;
 
 /** 宪章记下的出身; 老记录从正文读回, 名字按此刻的名录换回 target (改过名的就认不出了)。 */
 const lineageOf = (c: CharterRecord, targetOf: (name: string) => string | undefined): CharterLineage | undefined => {
@@ -298,7 +298,7 @@ const lineageOf = (c: CharterRecord, targetOf: (name: string) => string | undefi
   const parent = m && targetOf(m[1]!);
   if (!m || !parent) return undefined;
   const forkOf = m[3] ? targetOf(m[3]) : undefined;
-  return { parent, kind: m[2] === "生的子 wizard" ? "spawn" : "clone", ...(forkOf ? { forkOf } : {}) };
+  return { parent, kind: /^生的子/.test(m[2]!) ? "spawn" : "clone", ...(forkOf ? { forkOf } : {}) };
 };
 
 const CLONE_TOOL = /(?:^|__)clone_wizard$/;

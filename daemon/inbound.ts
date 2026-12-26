@@ -206,7 +206,7 @@ type ModelInfo = { cli: string; model: string; effort: string; jsonlPath: string
 const renderModelReply = (text: string, who: string, info: ModelInfo, defaultCli = ""): string => {
   const name = displayName(who) || tagOf(who) || who;
   const hasArg = text.trim().split(/\s+/).length > 1;
-  const tip = hasArg ? " · /model 不切换, 换模型请让 wizard 用 set_model 或改 config" : "";
+  const tip = hasArg ? " · /model 不切换, 换模型请让成员用 set_model 或改 config" : "";
   if (!info) return `[corps] .${name} 当前无活会话${defaultCli ? `, 新会话用 ${defaultCli} 默认模型 (config 的 tiers 可按档固定)` : ""}${tip}`;
   const model = (info.jsonlPath ? lastModel(info.jsonlPath) : "") || info.model || "CLI 默认 (本会话还没发过言)";
   return `[corps] .${name} 当前模型: ${model} · effort ${info.effort || "默认"} · cli ${info.cli}${tip}`;
@@ -221,14 +221,14 @@ const renderHelp = (): string =>
     "*corps 命令*",
     "",
     "▎会话",
-    "`/new` 用配置的默认 CLI 新建 wizard 并绑定本聊天 (不继承上下文)",
+    "`/new` 用配置的默认 CLI 新建成员并绑定本聊天 (不继承上下文)",
     "`/new <模型>` 指定模型新开 (opus / sonnet / haiku / 完整 slug)",
     "`/new <问题>` 新开并把这句话作为第一句发过去",
     "`/clear` 清空当前会话上下文 (有待切项目时自动升级为 /new)",
     "`/sessions` 列出本机所有 live 会话 · `/sessions <emoji|id>` 把本聊天改接到某一个",
     "`/stop` 打断当前生成 (Esc)",
-    "`/kill` 结束本会话并移除 tmux pane (下条消息自动让新的 wizard 就位)",
-    "`/model` 查看本会话当前模型 / effort (只读; 换模型让 wizard 用 set_model)",
+    "`/kill` 结束本会话并移除 tmux pane (下条消息自动让新的成员就位)",
+    "`/model` 查看本会话当前模型 / effort (只读; 换模型让成员用 set_model)",
     "`/n` 向 CLI 输入回车 (Enter)",
     "`/reveal` 把终端的 tmux 窗口切到本会话",
     "`/wx` 微信 ClawBot: 列出 / `bind` 扫码绑定 (每个微信号 = 一个群聊) / `unbind` (仅审批人)",
@@ -237,14 +237,14 @@ const renderHelp = (): string =>
     "`/new [模型] [首句]` 使用全局配置的默认 CLI 新开，可选 opus / sonnet / haiku 等模型。",
     "位置参数可叠:`.docs /new opus 先读一遍 README` = 名字 + 模型 + 首句；新 pane 后端由配置决定。",
     "",
-    "▎wizard",
-    "每个 wizard 有一个**全局唯一**的名字;你点名写作 `.name`。类名是一个人的设定 (`X`), 实例地址是 `X-1`、`X-2`… (新群由引导落定)。",
+    "▎成员",
+    "每个成员有一个**全局唯一**的名字;你点名写作 `.name`。类名是一个人的设定 (`X`), 实例地址是 `X-1`、`X-2`… (新群由引导落定)。",
     "消息里带 `.name`(如 `.docs 帮我改 README`)就是找那一个 —— 它可以住在任何一个聊天里,",
     "回复会回到你说话的这个群;不带 = 本聊天默认那个。开头写一个还不存在的 `.x` = 在这里叫出一个新的 x。",
-    `它们的回复以 \`${tierEmoji()} name\` 打头 (emoji 随 wizard 的档位而变)。\`/clear .x\`、\`/pwd .x\`、\`/stop .x\` 同理按名字走 (带 emoji 的写法同样认)。`, 
-    "`.me …` 是**你的个人分身**: 在任何聊天里说都只进你和它的私有对话 (带〔.me〕标注, 不进本群记录), 回复发回你说话的地方。它替你协调派活、直接找别的 wizard, 审批卡发你私聊。", 
-    "wizard 知道自己是谁、在哪个目录、还有谁在,也能给自己改名、写职责、记长期记忆、上下文满了自己交接重开。",
-    "wizard 之间在 room 里说话: 两人私聊 / 三人以上的临时 room 只在 rolepage 看得到,说进本群的才进企微。",
+    `它们的回复以 \`${tierEmoji()} name\` 打头 (emoji 随成员的档位而变)。\`/clear .x\`、\`/pwd .x\`、\`/stop .x\` 同理按名字走 (带 emoji 的写法同样认)。`, 
+    "`.me …` 是**你的个人分身**: 在任何聊天里说都只进你和它的私有对话 (带〔.me〕标注, 不进本群记录), 回复发回你说话的地方。它替你协调派活、直接找别的成员, 审批卡发你私聊。", 
+    "成员知道自己是谁、在哪个目录、还有谁在,也能给自己改名、写职责、记长期记忆、上下文满了自己交接重开。",
+    "成员之间在 room 里说话: 两人私聊 / 三人以上的临时 room 只在 rolepage 看得到,说进本群的才进企微。",
     "",
     "▎分身(clone)",
     "对 AI 说「分个身去干 X」「开三个分身分头处理」即可。分身默认**继承它此刻的上下文** ——",
@@ -252,24 +252,24 @@ const renderHelp = (): string =>
     "分身有自己的名字、自己的终端,也能再生分身。活干完对 AI 说「收掉它们」。", 
     "",
     "▎命名",
-    "名字由 wizard 自己起 (`wizard_identity`); 改别人用 `wizard_identity({to})` —— 直属 parent 或管家实例可改",
+    "名字由成员自己起 (`wizard_identity`); 改别人用 `wizard_identity({to})` —— 直属 parent 或管家实例可改",
     "类改名会同步它的全部实例 (`X-1..X-N`) 与指向它的管家绑定; 实例名 (形如 `X-3`) 不能当类名",
     "名字 1-32 位字母/数字/`_`/`-`,全机唯一,跟着管家身份走 (同一管家进多个群共用一个名字)。",
     "对 AI 说「让 .fix 看一眼」「在 daily 里开个 .ingest 跑这个目录」即可。",
     "",
     "▎协作",
-    "`/peers`(或 `/wizards`) 列出本聊天的 wizard:名字、职责、忙闲、谁是谁的分身",
-    "同一聊天里的 wizard 互相看得见也驱动得动,直接说人话:",
+    "`/peers`(或 `/wizards`) 列出本聊天的成员:名字、职责、忙闲、谁是谁的分身",
+    "同一聊天里的成员互相看得见也驱动得动,直接说人话:",
     "「看下 `.fix` 的进展,推动它直到结束」— AI 会看它卡在哪、追问它,等它交代做完为止。",
     "「让 `.fix` 和 `.review` 互相迭代到 review 说 LGTM」— AI 会开一个跟进 room 让两边来回返修,直到通过。",
-    "派活、追问与交代走它们之间的 room,只在 rolepage 看得到;结论由你叫的那个 wizard 在群里交代。",
+    "派活、追问与交代走它们之间的 room,只在 rolepage 看得到;结论由你叫的那个成员在群里交代。",
     "",
     "▎信息 (免授权)",
     "`/id` 查看会话/权限 id",
     "`/pwd` 当前项目路径",
     "`/usage` 真实订阅额度 %",
     "`/cost` token/成本估算",
-    "`/audit` 本会话 token/成本明细 (含 subagent) · `/audit <名字>` 指定 wizard",
+    "`/audit` 本会话 token/成本明细 (含 subagent) · `/audit <名字>` 指定成员",
     "`/cfgsync` 预演跨 CLI 项目配置同步 · `/cfgsync apply` 执行 (需授权)",
     "`/help` 本帮助",
     "",
@@ -277,14 +277,14 @@ const renderHelp = (): string =>
     "`/use cli` 审批交给你本地 CLI 的权限框 (企微卡停用) · `/use wecom` 交回企微 · `/use` 看当前",
     "",
     "▎群公告",
-    "`/notice <文字>` 设本群公告 (最多 500 字, 群里的 wizard 都会知道) · `/notice` 看当前 · `/notice clear` 清除",
+    "`/notice <文字>` 设本群公告 (最多 500 字, 群里的成员都会知道) · `/notice` 看当前 · `/notice clear` 清除",
     "",
     "▎引用 (quote)",
     "引用消息 + 新文字：被引用内容作为上下文前缀附在你的话前。",
     "纯引用不加字：把被引用内容当正文重发 —— 微信会去重相同文本，",
     "这是重新触发同一条命令 (如 `/usage`) 的唯一方式。",
     "",
-    "其余文本直接转发给这个聊天绑定的 wizard。",
+    "其余文本直接转发给这个聊天绑定的成员。",
   ].join("\n");
 
 // /session(s) [arg] — list live Claude sessions, or switch the mirror to one.
@@ -329,7 +329,7 @@ const dirOf = (p: PeerInfo): string => p.cwd.replace(/^.*\//, "") || p.cwd;
 // they actually differ. Rows are blank-line separated so a wrapped summary can't
 // visually merge into the next peer.
 const renderPeers = (peers: PeerInfo[], chatName: string): string => {
-  if (peers.length === 0) return "[corps] 本聊天还没有 wizard。";
+  if (peers.length === 0) return "[corps] 本聊天还没有成员。";
   const reg = wizardStore();
   const dirs = uniq(peers.map(dirOf));
   const clis = uniq(peers.map((p) => p.cli));
@@ -356,12 +356,12 @@ const renderPeers = (peers: PeerInfo[], chatName: string): string => {
       `**${p.label} ${title}** ${state}${varies.length ? ` · ${varies.join(" · ")}` : ""}${me}`,
       ...(rec?.description ? [`　_${truncate(rec.description, 48)}_`] : []),
       `　${truncate(p.summary, 64)}`,
-      "", // 行间空行: 没有它, 折行的摘要会和下一个 wizard 糊在一起
+      "", // 行间空行: 没有它, 折行的摘要会和下一个成员糊在一起
     ];
   });
   const named = chatName || peers.find((p) => p.chat)?.chat || "";
   return [
-    `[corps] 本聊天${named ? ` \`${named}\`` : ""}的 wizard · ${peers.length} 个${shared.length ? ` · ${shared.join(" · ")}` : ""}`,
+    `[corps] 本聊天${named ? ` \`${named}\`` : ""}的成员 · ${peers.length} 个${shared.length ? ` · ${shared.join(" · ")}` : ""}`,
     "",
     ...rows,
   ].join("\n");
@@ -1393,7 +1393,7 @@ export const installInboundRouter = (
     if (source === "channel") noteNativeChannelFrame(msg.from?.userid ?? "", chatPrincipal(msg), { msgid: msg.msgid });
     if (ROUTED_MSGTYPES.has(msg.msgtype) || NO_REPLY_MSGTYPES.has(msg.msgtype)) return;
     log.warn({ body: msg }, "rx frame — unhandled msgtype, not routed to any wizard");
-    void replySystem(frame, msg, "[corps] 收到一条暂不支持的消息 (类型 " + msg.msgtype + "), 没有转给任何 wizard — 请改发文字。");
+    void replySystem(frame, msg, "[corps] 收到一条暂不支持的消息 (类型 " + msg.msgtype + "), 没有转给任何成员 — 请改发文字。");
   });
 
   const onText = async (frame: WsFrame<TextMessage>): Promise<void> => {

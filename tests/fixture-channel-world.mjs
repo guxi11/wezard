@@ -15,7 +15,7 @@ const SEM = {
   "wecom-dm": { kind: "direct", transport: "wecom", kindLabel: "企微单聊", kindShort: "单聊" },
   "topic-post": { kind: "thread", transport: "wecom", kindLabel: "帖子", kindShort: "帖子" },
   channel: { kind: "container", transport: "wecom", kindLabel: "频道", kindShort: "群" },
-  dm: { kind: "dm", kindLabel: "wizard 两人会话", kindShort: "room" },
+  dm: { kind: "dm", kindLabel: "成员两人会话", kindShort: "room" },
   adhoc: { kind: "adhoc", kindLabel: "临时多人 room", kindShort: "room" },
 };
 
