@@ -111,10 +111,10 @@ assert.ok(!lead.includes("RESULT:"), "lead 不再用行首 RESULT: 收口");
 const renamed = renderCharter({ ...base, self: { ...base.self, address: "renamed" } });
 assert.ok(renamed.includes("**`renamed`**"));
 assert.ok(!renamed.includes("**`.renamed`**"));
-assert.ok(!/(?:\u{1F9D9}|\u{1F46E}) renamed/u.test(renamed), "名字不带记号前缀");
-assert.ok(renamed.includes("你给人的回复头自动带 `名字：`"), "回复头说明: 无 emoji 前缀");
-assert.ok(!/[\u{1F934}\u{1F46E}\u{1F920}\u{1F477}\u{1F9D1}]/u.test(renamed), "宪章里没有档位 emoji (回复头不再带)");
+assert.ok(!/(?:\u{1F9D9}|\u{1F46E}) renamed/u.test(renamed), "名字不带记号前缀 (回复头的记号只在「回复头自动带」那句里出现)");
 assert.ok(renamed.includes("人点你写作 `.name`"));
+assert.ok(renamed.includes("你给人的回复头自动带 `\u{1FAE1} 名字：`"), "回复头说明: 统一 🫡, 不随档位变");
+for (const tier of ["ultra", "hard", "standard", "light", "mini"]) assert.ok(renderCharter({ ...base, tier }).includes("回复头自动带 `\u{1FAE1} 名字：`"), `${tier} 档宪章的回复头同样是 🫡`);
 
 // ── 默认注册的 MCP 工具必须都在 charter 名册里 (charter 是唯一保证进上下文的发现层) ──
 const toolNames = async (): Promise<string[]> => {

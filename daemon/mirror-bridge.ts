@@ -6,7 +6,7 @@ import { charterInContext, charterPreamble, charterToRearm } from "../shared/cha
 import { codexSessions, codexSessionForPane, recordCodexPaneSession } from "../shared/codex.js";
 import { codexHookLaunchArgs, codexHookCommand, inspectCodexHooks, trustCodexHookSet, type CodexHook } from "../shared/codex-hooks.js";
 import { fileURLToPath } from "node:url";
-import { PANE_MARK_FORMAT, systemHeadRe } from "../shared/brand-ids.js";
+import { BRAND_EMOJI, PANE_MARK_FORMAT, systemHeadRe } from "../shared/brand-ids.js";
 import { envFor, envOf } from "../shared/home.js";
 // Mirror-mode bridge.
 //
@@ -7069,7 +7069,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
       tag,
       chat: chatNameOf(cfg, t),
       address: peerAddress(cfg, t),
-      label: name ? labelFor(name) : "",
+      label: name ? labelFor(name) : BRAND_EMOJI,
       sessionId: a?.sessionId || rec?.sessionId || "",
       jsonlPath,
       cwd: a?.runningCwd || rec?.cwd || expandedDefaultCwd,

@@ -488,7 +488,6 @@ const main = async (): Promise<void> => {
     nameOf: (t) => settleName(wizardStore(), chatNameOf(cfg, t), t),
     voiceOf: (t) => wizardStore()?.get(t)?.voiceOf,
     tierOf: (t) => wizardStore()?.get(t)?.tier,
-    known: (name) => !!wizardStore()?.byName(name),
   });
   // 人话也过交接的闸 (见 handoff.ts): 交接期间说的话进新会话, 不被旧会话带走、也不在
   // 重开的空档里 resume 回旧 sid。

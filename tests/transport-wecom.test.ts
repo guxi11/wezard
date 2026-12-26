@@ -450,7 +450,7 @@ await runTransportContract("wecom", makeRig);
   };
   const cardOf = (c: FakeWecomClient, i = -1): any => c.sent.at(i)!.body.template_card;
   const A = await mkApproval(0);
-  const from = { label: ".probe", tone: "normal" as const };
+  const from = { label: "🫡 .probe", tone: "normal" as const };
   const bt = (key: string, label: string, inert = false) => ({ key, label, ...(inert ? { inert: true } : {}) });
 
   // ① 待决审批卡 (4 键, 带「展开完整命令」菜单 + 详情页跳转) —— 终态: 已通过 / 总是 / 已拒绝 / 时间窗 (非 inert) / 已取消窗口 / 已处理再点
@@ -475,7 +475,7 @@ await runTransportContract("wecom", makeRig);
   p = A.approve({ tool_name: "Bash", tool_input: { command: "find /home/other -name 'wip.log' -delete", description: "批量删除" } });
   await wait(() => A.client.sent.length > 0);
   tpl = cardOf(A.client); id = tpl.task_id; url = tpl.jump_list[0].url;
-  const danger = { id, from: { label: ".probe", tone: "alert" as const }, title: "批量删除", quote: { text: "find /home/other -name 'wip.log' -delete", url },
+  const danger = { id, from: { label: "🫡 .probe", tone: "alert" as const }, title: "批量删除", quote: { text: "find /home/other -name 'wip.log' -delete", url },
     facts: [{ label: "危险", value: "命中「批量删除 find -delete」" }], menu: { label: "更多", items: [{ key: `FULLCMD|${id}`, label: "📄 展开完整命令" }] }, links: [{ label: "🔍 完整命令 · 详情", url }] };
   same({ ...danger, buttons: [bt(`${id}|deny`, "❌"), bt(`${id}|allow`, "✅ 确认执行")] }, tpl, "危险卡 (red source, 2 键)");
   A.click(`${id}|allow`, id); await p; await wait(() => A.client.updates.length > 0);
@@ -498,7 +498,7 @@ await runTransportContract("wecom", makeRig);
   await wait(() => A.client.sent.length > 1);
   const pre = A.client.sent[0]!.body.markdown.content as string; tpl = cardOf(A.client); id = tpl.task_id;
   const askqCard: Card = {
-    id, from, title: "🤔 probe · 方案",
+    id, from, title: "🤔 🫡 probe 方案",
     body: "**🤔 选哪个方案?**",
     choice: { name: "q", multi: false, submit: { key: `ASKQ|${id}|submit`, label: "提交" }, options: [
       { id: "0", short: "A", label: "甲", hint: "快" }, { id: "1", short: "B", label: "乙" },
@@ -514,7 +514,7 @@ await runTransportContract("wecom", makeRig);
   assert.equal(J((renderTemplateCard({ ...askqCard, id: "m1", body: `**🤔 (1/2) ${q.question}**`, choice: { ...askqCard.choice!, multi: true, submit: { key: "ASKQ|m1|submit", label: "提交" } } }) as any).checkbox).mode, 1);
   assert.equal(cardPrelude({ ...askqCard, body: `**🤔 (1/2) ${q.question}**` }), buildAskqMarkdown(qm as never, "(1/2) "), "分页前缀的前置 markdown");
   A.click(`ASKQ|${id}|submit`, id, { selected_item: [{ question_key: "q", option_ids: { option_id: ["1"] } }] }); await p; await wait(() => A.client.updates.length > 0);
-  const askqDone = { id, from, title: "🤔 probe · 方案", subtitle: "选哪个方案?", buttons: [bt(`askq_noop:${id}`, "✅ 乙", true)] };
+  const askqDone = { id, from, title: "🤔 🫡 probe 方案", subtitle: "选哪个方案?", buttons: [bt(`askq_noop:${id}`, "✅ 乙", true)] };
   same(askqDone, A.client.updates.at(-1)!.card, "askq 终态 (vote → button, subtitle = 题目)");
   // 死卡点击 (超时 / 本地先答已作废 / daemon 重启丢 pending): 没有题目可重画, 只有一张最小终态卡 (没有 source)
   A.click("ASKQ|deadreq|submit", "deadreq", { selected_item: [{ question_key: "q", option_ids: { option_id: ["0"] } }] }); await wait(() => A.client.updates.length > 1);
@@ -525,18 +525,18 @@ await runTransportContract("wecom", makeRig);
   p = A.approve({ tool_name: "ExitPlanMode", tool_input: { plan: "# 计划\n1. 改 a\n2. 测试" } });
   await wait(() => A.client.sent.length > 1);
   tpl = cardOf(A.client); id = tpl.task_id;
-  const plan: Card = { id, from, title: "📋 计划审批 · probe · proj/", subtitle: "审阅上方计划后选择:同意开始执行,或让 Agent 继续完善。", body: "**📋 计划待审批**\n\n# 计划\n1. 改 a\n2. 测试",
+  const plan: Card = { id, from, title: "📋 计划审批 · 🫡 probe proj/", subtitle: "审阅上方计划后选择:同意开始执行,或让 Agent 继续完善。", body: "**📋 计划待审批**\n\n# 计划\n1. 改 a\n2. 测试",
     buttons: [bt(`PLAN|${id}|revise`, "✏️ 继续改"), { key: `PLAN|${id}|approve`, label: "✅ 同意", tone: "danger" }] };
   same(plan, tpl, "计划审批卡");
-  assert.equal(cardPrelude(plan), (A.client.sent[0]!.body.markdown.content as string).replace(/^probe： /, ""), "计划正文前置 markdown ≡ buildPlanMarkdown");
+  assert.equal(cardPrelude(plan), (A.client.sent[0]!.body.markdown.content as string).replace(/^🫡 probe： /, ""), "计划正文前置 markdown ≡ buildPlanMarkdown");
   A.click(`PLAN|${id}|approve`, id); await p; await wait(() => A.client.updates.length > 0);
-  same({ id, from, title: "📋 计划 · probe · proj/", buttons: [bt(`plan_noop:${id}`, "✅ 已同意 · 开始执行", true)] }, A.client.updates.at(-1)!.card, "计划终态");
+  same({ id, from, title: "📋 计划 · 🫡 probe proj/", buttons: [bt(`plan_noop:${id}`, "✅ 已同意 · 开始执行", true)] }, A.client.updates.at(-1)!.card, "计划终态");
   A.reset();
   // 标题放宽: 计划卡 / 确认卡今天的标题上限是 38 (审批卡 26) —— 长目录名下两个口径真会分叉, RenderLimits.titleMax 就是为它留的
   p = A.approve({ tool_name: "ExitPlanMode", cwd: "/home/u/averyveryverylongprojectdirname", tool_input: { plan: "x" } });
   await wait(() => A.client.sent.length > 1);
   tpl = cardOf(A.client); id = tpl.task_id;
-  const longPlan: Card = { ...plan, id, title: "📋 计划审批 · probe · averyveryverylongprojectdirname/", buttons: [bt(`PLAN|${id}|revise`, "✏️ 继续改"), { key: `PLAN|${id}|approve`, label: "✅ 同意", tone: "danger" }] };
+  const longPlan: Card = { ...plan, id, title: "📋 计划审批 · 🫡 probe averyveryverylongprojectdirname/", buttons: [bt(`PLAN|${id}|revise`, "✏️ 继续改"), { key: `PLAN|${id}|approve`, label: "✅ 同意", tone: "danger" }] };
   same(longPlan, tpl, "计划卡长标题 (titleMax 38)", { titleMax: 38 });
   assert.notDeepEqual(J(renderTemplateCard(longPlan)), J(tpl), "默认 26 与计划卡的 38 不同: 今天两个口径并存 (见交付说明)");
   A.click(`PLAN|${id}|approve`, id); await p;
@@ -550,7 +550,7 @@ await runTransportContract("wecom", makeRig);
   A.click(`CONFIRM|${id}|yes`, id); await cf.decided; await wait(() => A.client.updates.length > 0);
   same({ ...cfBase, buttons: [bt(`confirm_noop:${id}`, "✅ 已确认写入", true)] }, A.client.updates.at(-1)!.card, "确认卡终态");
   A.click(`CONFIRM|${id}|yes`, id); await wait(() => A.client.updates.length > 1);
-  same({ id, from: { label: ".corps", tone: "normal" }, title: "⚙️ 确认卡", quote: { text: "" }, buttons: [bt(`confirm_noop:${id}`, "⌛ 已失效", true)] }, A.client.updates.at(-1)!.card, "确认卡已失效 (空 quote 区照发)");
+  same({ id, from: { label: "🫡 .corps", tone: "normal" }, title: "⚙️ 确认卡", quote: { text: "" }, buttons: [bt(`confirm_noop:${id}`, "⌛ 已失效", true)] }, A.client.updates.at(-1)!.card, "确认卡已失效 (空 quote 区照发)");
   A.reset();
   await A.close();
 

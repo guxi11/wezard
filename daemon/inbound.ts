@@ -7,7 +7,7 @@ import { parseForeignThreadId } from "../shared/topic-room.js";
 import type { WSClient, WsFrame, TextMessage, ImageMessage, MixedMessage, FileMessage, VideoMessage, VoiceMessage, BaseMessage, QuoteContent } from "@wecom/aibot-node-sdk";
 import { attachmentLine, inboxName, saveToInbox, sniffExt } from "./media.js";
 import type { Logger } from "pino";
-import { BUILTIN_BOT_NAMES } from "../shared/brand-ids.js";
+import { BRAND_EMOJI, BUILTIN_BOT_NAMES } from "../shared/brand-ids.js";
 import { type Config } from "../shared/config.js";
 import type { MirrorBridge } from "./mirror-bridge.js";
 import { resolveCliBackend } from "../shared/cli-backends.js";
@@ -242,7 +242,7 @@ const renderHelp = (): string =>
     "每个成员有一个**全局唯一**的名字;你点名写作 `.name`。管家名是一个人的设定 (`X`), 分身地址是 `X-1`、`X-2`… (新群由引导落定)。",
     "消息里带 `.name`(如 `.docs 帮我改 README`)就是找那一个 —— 它可以住在任何一个聊天里,",
     "回复会回到你说话的这个群;不带 = 本聊天默认那个。开头写一个还不存在的 `.x` = 在这里叫出一个新的 x。",
-    `它们的回复以 \`name：\` 打头 (不带 emoji; 档位只在 rolepage 里看得到)。\`/clear .x\`、\`/pwd .x\`、\`/stop .x\` 同理按名字走 (点名仍写 \`.x\`, 旧回复头带 emoji 的写法也认)。`, 
+    `它们的回复以 \`${BRAND_EMOJI} name：\` 打头 (所有成员同一个 emoji, 不随档位变; 档位只在 rolepage 里看得到)。\`/clear .x\`、\`/pwd .x\`、\`/stop .x\` 同理按名字走 (带 emoji 的写法同样认)。`, 
     "`.me …` 是**你的个人克隆**: 在任何聊天里说都只进你和它的私有对话 (带〔.me〕标注, 不进本群记录), 回复发回你说话的地方。它替你协调派活、直接找别的成员, 审批卡发你私聊。", 
     "成员知道自己是谁、在哪个目录、还有谁在,也能给自己改名、写职责、记长期记忆、上下文满了自己交接重开。",
     "成员之间在 room 里说话: 两人私聊 / 三人以上的临时 room 只在 rolepage 看得到,说进本群的才进企微。",
@@ -308,7 +308,7 @@ const renderSessionsList = (sessions: SessionInfo[], currentSid: string): string
     const here = s.sessionId === currentSid ? " ⬅️ 当前" : "";
     const dir = s.cwd.replace(/^.*\//, "") || s.cwd || "?";
     const cli = mixed ? ` _(${s.cli})_` : "";
-    return `${s.label ? `${s.label} ` : ""}\`${s.sessionId.slice(0, 8)}\` ${dir}${cli}${here}`;
+    return `${s.label || BRAND_EMOJI} \`${s.sessionId.slice(0, 8)}\` ${dir}${cli}${here}`;
   });
   return [
     "[corps] 正在运行的会话：",
@@ -1108,7 +1108,7 @@ export const installInboundRouter = (
       }
       const hit = matchSession(sessions, sc.arg);
       if (!hit) {
-        const avail = sessions.map((s) => `${s.label ? `${s.label} ` : ""}${s.sessionId.slice(0, 8)}`).join("、") || "无";
+        const avail = sessions.map((s) => `${s.label || BRAND_EMOJI} ${s.sessionId.slice(0, 8)}`).join("、") || "无";
         await replyText(frame, msg, who, `[corps] 未找到会话 \`${sc.arg}\`。可用：${avail}`);
         return { stop: true };
       }
