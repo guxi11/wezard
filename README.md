@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="images/banner.svg" alt="corps — 在企业微信里指挥一群 AI 编程 agent" width="880" />
+<img src="images/banner.svg" alt="corps — 在聊天里指挥一群 AI 编程 agent" width="880" />
 
 <p>
   <a href="https://www.npmjs.com/package/corps-cli"><img src="https://img.shields.io/npm/v/corps-cli?style=flat-square&color=07C160&label=npm" alt="npm version" /></a>
