@@ -10,6 +10,7 @@
 //   5. 拉起 tmux+claude pane,提示用户在 WeCom 发首条消息。
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { input, password, confirm, checkbox } from "@inquirer/prompts";
@@ -33,7 +34,8 @@ const REPO = pathResolve(here, "..", "..");
 
 const CONFIG = homeRef("config.jsonc");
 const SECRETS = homeRef("secrets.json");
-const CLAIM_PHRASE = "将本对话设置为默认会话";
+// 每次 init 现生成: 固定的公开暗号 = 谁知道仓库谁就能在 10 分钟窗口里抢先拿到准入。
+const newClaimPhrase = (): string => `将本对话设置为默认会话 ${randomBytes(6).toString("hex")}`;
 const SVR_HOST = "0.0.0.0";
 const SVR_PORT = 17891;
 const SVR_STATE = homeRef("svr");
@@ -419,9 +421,10 @@ const installBundledSkills = (): void => {
 
   // ── Step 2: claim default chat ─────────────────────────────────
   step(2, "绑定默认会话");
-  await post("/claim/start", { phrase: CLAIM_PHRASE, ttlSec: 600 });
-  log(`\n  ${c.bold("→ 现在打开企业微信，给该机器人发送：")}`);
-  log(`     ${c.cyan(CLAIM_PHRASE)}\n`);
+  const claimPhrase = newClaimPhrase();
+  await post("/claim/start", { phrase: claimPhrase, ttlSec: 600, transport: "wecom" });
+  log(`\n  ${c.bold("→ 现在打开企业微信，在与该机器人的单聊里发送 (群里无效)：")}`);
+  log(`     ${c.cyan(claimPhrase)}\n`);
   log(c.dim("  等待中... (10 分钟超时)"));
 
   const claimed = await pollClaim(10 * 60_000);

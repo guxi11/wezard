@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Changed
+- **BREAKING — 首次授权按接入层各用一条一次性暗号, 不再「谁先来谁拿准入」(admin 1009「按推荐」, 对应 948)** — 复用 `daemon/claim.ts`, 但按 transport 实例分: 实例键 `wecom` / `weixin` / `feishu` / `slack` / 命名账号 `feishu#sales`; 配置键 `claim.phrases.<实例键>` (≥ 8 字符, 整节 gate hidden), 没配且该实例名单为空时首次启动随机生成 (128 bit) 并**只写进 `secrets.json` (0600)** + 启动日志提示一次, 不进主配置。精确匹配; 该实例单聊里第一个发出暗号的人写进**该实例**自己的 allowFrom (企微 / 微信 = 全局 `wrc.allowFrom`; 飞书 / Slack = `transports.<kind>.allowFrom`; 命名账号 = `transports.accounts.<名>.allowFrom`, 值带 `feishu@sales:` 前缀, 不破坏 `NS_RE`) 并成为该实例 `defaultChat` (新增 `transports.*.defaultChat`, `approverDestOf` 在 approvers 之后、全局 defaultChat 之前用它); 暗号一次性, 用后摘要落 `<stateDir>/claim-state.json`, 重启不复活, 换新暗号即重新武装。
+  - **行为变化 (BREAKING)**: ① 全空名单时「第一个单聊的人自动成管理员」默认**关** (`claim.autoFirstDm`, 想要旧行为显式开; 命名账号无论如何不自动认领); ② 暗号只在**单聊**里认 (原先群里发也认, principal 是整个群); ③ 暗号按实例隔离 (原先任何接入层的人都能用掉 `corps init` 的那条); ④ `corps init` 的暗号每次现生成 (原先是写死在代码里的公开字符串); ⑤ `GET /claim/status` 不再回 `phrase`, 新增 `armedInstances`; `POST /claim/start` / `POST /claim/reset` 可带 `transport` / `account` (缺省 = 企微, 老调用形状不变)。
+  - 名单非空时: 配置里的暗号默认失效 (`claim.allowWhenNonEmpty` 显式开才可用, 仍一次性); 运行时暗号 (`corps init`, 限时, 要口令) 不受此限。
+  - 认领先落盘后改内存, 写盘失败 = 不放人且暗号可再试; 并发两人发同一暗号只有一个拿到。
+  - 文档: 新 `docs/claim.md` (规则 / 写入表 / 暗号来源 / 非空名单 / 「谁能绕过暗号」审查表); README 快速开始、技术说明、CLAUDE.md、`config.example.jsonc` 同步。
+  - 测试: `tests/claim-per-transport.test.ts` (新: 各实例独立暗号 · 一次性含重启 · 错暗号 / 跨实例 / 群里不放行 · 命名账号前缀 · 非空名单默认失效 / 显式开启 · 运行时暗号限时 · 写盘失败回滚 · 启动生成只进 secrets · 真 inbound 路由 + fake 飞书 / Slack 端到端: 未授权者不被自动认领); `claim-autoclaim` · `account-ns` · `multi-account-*` · `transport-registry-accounts` 回归全绿。
+  - 遗留: 自配的短暗号没有错误次数限制 (用长随机串); 微信与企微共用全局老名单, 企微有人后微信暗号按「非空」处理, 微信不自动生成暗号; 非企微实例的「未授权」提示仍写「加入 wrc.allowFrom」(没指到实例名单); 实例 `defaultChat` 目前只被审批卡去向读, 其它出站默认去向仍读全局 `defaultChat`。
+
 ## [0.1.2] - 2026-12-26
 
 ### Fixed
