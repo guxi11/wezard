@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-26
+
+### Added
+- **`corps init` 先选端点: 企业微信 / 飞书 / 微信 / Slack 多选, 一个 corps 接多个端点 (admin 原话「在 init 的时候要支持选择端点」)** — 已配置的端点标「已配置」、默认不动 (显式选「修改」才改); 飞书 / Slack 可循环「再加一个账号」= 命名账号 `transports.accounts.<名>` + `kind` (名字规则同 `ACCOUNT_RE`, 不能叫 `default`); 每个实例问带前缀的 `allowFrom` / `approvers` (缺前缀提示用 `/id` 取); 飞书 App ID 校验 `^cli_[0-9a-fA-F]{16}$`, Slack 校验 `xoxb-` / `xapp-` 前缀; 凭据进 `secrets.json`, 其余进 `config.jsonc`, 只经 `config-writer` (保留注释)。纯核心 `shared/init-plan.ts` + `tests/init-plan.test.ts` (多选 / 已配置跳过 / 命名账号 / 非法名与 App ID / 幂等重跑 / 按实例准入)。
+  - **首次准入按实例暗号** (与 0.2.0 的 claim 机制一致): 名单里没人的实例各生成一条限时暗号、`POST /claim/start` 带 `transport` / `account` 武装, 打印「在 <端点 · 账号> 的单聊里发送: <暗号>」, 并发轮询各实例 `/claim/status`; 超时时只要有一个认领成功就继续, 没认领的单独告警并给补救 (daemon 生成在 `secrets.json` 的 `claim.phrases.<实例键>` / 手写 `allowFrom`)。名单有人但没审批卡去处的实例多提示一行。
+  - **非交互** `corps init --endpoint wecom|feishu|slack|weixin [--app-id …] [--domain feishu|lark] [--account <名>] [--allow-from a,b] [--approvers a,b] [--overwrite]`: 每次一个端点, 只写配置 (不装 daemon / 不认领 / 不拉 pane), 写完提示 `corps reload`; 幂等, 不覆盖已有凭据除非 `--overwrite`。secret 只认环境变量 (`CORPS_WECOM_SECRET` / `CORPS_FEISHU_APP_SECRET` / `CORPS_SLACK_BOT_TOKEN` / `CORPS_SLACK_APP_TOKEN`, 旧前缀也读), 命令行传 `--secret` / `--app-secret` 等直接拒绝 (exit 2)。
+- **`/status.transports` 与 `corps status` 按端点报连接** — 键 = 注册键 (含命名账号 `feishu#sales`), 每项 `{kind, account, configured, up}`; 没配的企微 / 微信标 `configured:false` (不算故障); `wsConnected` 保留。`corps status` 把各端点「已连接 / 未连接 / 未配置」写 stderr, stdout 仍是纯 JSON。daemon 启动 10s 后记一行 `transports summary`。
+
+### Changed
+- **企业微信凭据可省: 只接飞书 / Slack 也能起 daemon** — `bot.botId` / `bot.secret` 缺省空; 为空时 `daemon/ws.ts` 进 dormant (不建长连接、`ready` 立即成立、phase `unconfigured`, 出站失败由原有 try/catch 吞), 原先会校验失败 / 认证失败 `process.exit`。填了凭据的行为不变。测试 `tests/ws-dormant.test.ts`。
+- **重跑 `corps init` 不再清掉已认领的人** — 原先每次写 `defaultChat: ""` 与 `wrc.allowFrom: []`; 现在只在缺省时初始化, 所有端点都已有人时跳过认领与拉 pane。就绪判据从「企微 `wsConnected`」改成「任一已配置端点 up」(老 daemon 无 `transports` 时退回 `wsConnected`)。
+- 文档: README 快速开始改「先选端点」、非交互参数 / 环境变量表、放行人两条路; `docs/transports.md`、`config.example.jsonc` (`bot` 块可整段省略)、CLAUDE.md 同步。
+- 遗留: 交互流程 (inquirer) 无自动化测试, 只测了纯核心与非交互; 企微仍只支持一个 bot (多企微 bot 见后续版本); 微信不能单独使用 (`/wx bind` 要在已能说话的端点里发); 真飞书 / Slack 连接未联网验证。
+
 ## [0.2.0] - 2026-12-26
 
 ### Changed
@@ -97,7 +111,8 @@
 - **`wezard update` / `uninstall` 跟上 npm 包名 `corps-cli`, 并迁走旧全局包** — `cli/wezard.sh update` 的 `npm view` / `npm root -g` 下的目录 / `npm i -g` / 各条提示全部改为 `corps-cli` (命令名 `agentteam` / `wezard*`、状态目录、插件与 marketplace 名 `wezard@wezard-local` 不变); `uninstall` 末尾提示、重装提示、帮助行同步。机器上全局装的还是旧包 `wezard` (或占位包 `agentcorps` / `squadchat`) 时, 它们与 corps-cli 提供同名 bin, 直接 `npm i -g corps-cli` 会 `EEXIST`: 现在「已是最新」只按 corps-cli 的全局目录判, 有旧包 (哪怕 corps-cli 已最新) 一律算需要更新, 并**先 `npm uninstall -g` 旧包 (有 corps-cli 则一并卸, 让重装重建 bin 链), 再 `npm i -g corps-cli@<ver>`**, 不用 `--force` —— 实测先 `--force` 装新包、再卸旧包会把新包的 `agentteam` / `wezard` bin 链一并删掉。update 本身可能就跑在旧包目录里的脚本上: bash 已把整段 `case` 解析进内存、被 unlink 的文件靠已打开的 fd 照读, 之后只 `exec` 新副本的 `__update-finish`; 装新包失败则尽力把原先那个包装回去并退出非 0。`__update-finish` 认得 daemon 的 unit / plist 仍指向 `…/node_modules/{wezard,agentcorps,squadchat}`, 打印专门提示并 repoint 到新目录 (这类路径不再可能被误判成 dev 检出); 若 Claude 的 `wezard-local` marketplace (目录源, 绝对路径) 仍指向旧包目录, 打印重新注册的命令 (只提示不自动改)。`scripts/postinstall.sh` / `install.sh` / `uninstall.sh` 不含包名或全局目录名依赖, 未改。
   - 测试: `tests/update-pkg-migrate.test.ts` (新: 假 `npm` 放进 PATH 驱动真的 `wezard.sh update`, 断言 npm 调用及顺序 —— 只装旧 `wezard` / 已是最新 corps-cli / 旧版 corps-cli, 另含脚本跑在被卸的旧包目录里、装新包失败回装、corps-cli 旁残留旧包、`__update-finish` 认旧目录)。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/guxi11/wezard/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/guxi11/wezard/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/guxi11/wezard/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/guxi11/wezard/compare/v0.1.0...v0.1.1
