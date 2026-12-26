@@ -164,6 +164,8 @@ export interface WorldNode {
   effort?: string;
   /** 同 WorldFactWizard.lead。 */
   lead?: boolean;
+  /** 同 WorldFactWizard.steward: 它是所在聊天此刻的领主分身 (rolepage 戴领主冠)。老快照没有 = 按非领主画。 */
+  steward?: boolean;
   /** 聪明程度 1~5 (shared/smarts.ts): 只由档位 tier 决定 (没有档位 = 不带); note 是实际模型的附注。 */
   smarts?: Smarts;
   /** 此刻的上下文占用量, 口径同用量条的 ctx。0 = 没有带 usage 的轮次记录。 */
@@ -374,6 +376,7 @@ export const buildWorld = (
       model,
       ...(f?.effort ? { effort: f.effort } : {}),
       ...(f?.lead ? { lead: true } : {}),
+      ...(f?.steward ? { steward: true } : {}),
       ...(smarts ? { smarts } : {}),
       ctx: ctxNow(rs),
       cli: f?.cli || last?.cli || "",
