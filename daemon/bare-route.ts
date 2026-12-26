@@ -24,3 +24,14 @@ export const bareDefersToHost = (a: {
   hostLive: boolean;
 }): boolean =>
   a.named === false && !!a.state && !a.state.members.has(whoKey(a.routed)) && a.hostLive;
+
+/** 这句人话真正会回话的成员的 target: 点名者 (`to[0]`) > room 的 host > fallback (入站路由出的接待人)。
+ *  占位卡头 / 冷启动都该落在它身上: 接待人可能已退群 (话题 room 的 sourceRoute 不认, 回落 stewardReception),
+ *  真回话的是账本 wake 出来的 host。不看 row.wake —— 没点名的人话 wake 的是 monitor。取不到 target 就逐级回落。 */
+export const replierTargetOf = (a: {
+  to: Who[] | undefined;
+  host: Who | undefined;
+  targetOf: (uid: string) => string | undefined;
+  fallback: string;
+}): string =>
+  [a.to?.[0], a.host].flatMap((w) => (w?.kind === "wizard" ? (a.targetOf(w.id) ?? []) : []))[0] ?? a.fallback;
