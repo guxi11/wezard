@@ -64,6 +64,7 @@ import { resolveInboundRoom } from "./inbound-room.js";
 import { makeCardHandler, makeAskHandler, makeAskActionHandler } from "./ask.js";
 import { drainForReload, getPending, listPending } from "./pending.js";
 import {
+  createClaimGuard,
   makeClaimStartHandler,
   makeClaimStatusHandler,
   makeClaimResetHandler,
@@ -490,6 +491,12 @@ const main = async (): Promise<void> => {
   // 重开的空档里 resume 回旧 sid。
   // 宪章守卫 (见「改配置会不会动到宪章」): 要等下面宪章渲染那一块立起来才有; 之前 (启动时那次自动补名) 只写不比对。
   let guardCharter: CharterGuard = (write) => ({ r: write(), note: Promise.resolve("") });
+  // 首次授权暗号 (docs/claim.md): 每个接入层实例各一条; 名单为空又没配暗号的实例 (企微 / 飞书 / Slack / 命名账号) 此刻各生成一条, 只在 secrets.json 与这行启动日志里出现一次。
+  const claims = createClaimGuard(cfg);
+  const claimLog = log.child({ mod: "claim" });
+  const madeClaims = claims.ensurePhrases(registry.all().filter((t) => t.id !== "weixin").map((t) => ({ transport: t.id, ...(t.account ? { account: t.account } : {}) })));
+  for (const [key, phrase] of Object.entries(madeClaims)) claimLog.warn({ instance: key }, `首次授权暗号 (一次性, 已写入 secrets.json 的 claim.phrases.${key}): 在该接入层上 **单聊** 发给机器人: ${phrase}`);
+  if (claims.armedKeys().length) claimLog.info({ instances: claims.armedKeys() }, "claim armed (暗号见 secrets.json / 配置的 claim.phrases)");
   const inboundPort = installInboundRouter(ws.client, cfg, log, { ...bridge, dispatch: async (a) => {
     // slash 是会话控制 (/new /clear ...), 不落账本, 照旧直接进 pane。
     if (a.text.trimStart().startsWith("/")) { await handedOff(a.principal); await bridge.dispatch(a); return; }
@@ -577,7 +584,7 @@ const main = async (): Promise<void> => {
       if (store) void bridge.newSession(a.principal, settleName(store, chatNameOf(cfg, a.principal), a.principal) || a.principal, { silent: true })
         .catch(() => undefined);
     }
-  }   }, sourcePath, (w, c) => guardCharter(w, c), { onboarding, viaSink: true, transports: registry, chatOwnerOf: (k) => chatOwnerHook(k),
+  }   }, sourcePath, (w, c) => guardCharter(w, c), { claims, onboarding, viaSink: true, transports: registry, chatOwnerOf: (k) => chatOwnerHook(k),
     sourceRoute: (base, o) => sourceRouteHook?.(base, o),
     channelRoom: (base) => { const r = postRefOf(cfg, base); return r?.post ? channelRoomFor?.(r.channel, r.post, base) : undefined; },
     guideInbound: (a) => (guideInboundHook ? guideInboundHook(a) : Promise.resolve({ ok: false, reason: "room 接线还没就绪" })),
@@ -692,9 +699,9 @@ const main = async (): Promise<void> => {
     if (tokenOk(req)) return h(req, res, url, ctx);
     json(res, 403, { ok: false, reason: `这条路由要出示 ${DAEMON_TOKEN_FILE} 里的口令 (header ${DAEMON_TOKEN_HEADER}); 正在跑的 wizard 若是旧版 MCP 进程, 重开会话即可` });
   };
-  http.register("POST /claim/start", guarded(makeClaimStartHandler({ log: log.child({ mod: "claim" }) })));
-  http.register("GET /claim/status", makeClaimStatusHandler());
-  http.register("POST /claim/reset", guarded(makeClaimResetHandler()));
+  http.register("POST /claim/start", guarded(makeClaimStartHandler({ guard: claims, log: claimLog })));
+  http.register("GET /claim/status", makeClaimStatusHandler({ guard: claims }));
+  http.register("POST /claim/reset", guarded(makeClaimResetHandler({ guard: claims })));
   http.register("GET /detail", makeDetailHandler(log.child({ mod: "detail" })));
   for (const [key, handler] of Object.entries(chatHandlers())) http.register(key, handler);
   // 终端 / 持口令的进程发起绑定: 先推确认卡给审批人 (口令每个 wizard 都读得到), 点了才出二维码。
