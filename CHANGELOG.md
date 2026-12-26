@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Changed
+- **README 摘掉 rolepage 私聊 room 截图 (人 a519e283.310)** — `images/rolepage-room.png` 脱离上下文不好懂, 等 rolepage 改版后再换新图; 图片文件保留, `docs/rolepage.md` 的四张截图不动。
+
 ## [0.3.6] - 2026-12-26
 
 ### Changed

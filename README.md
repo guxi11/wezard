@@ -20,8 +20,6 @@
 - **看得清**：每个成员有自己的页面（rolepage）：它说了什么、每一轮怎么做的、和谁说过话、计划到哪一步。
 - **把关**：危险操作（强推 / `DROP` / 删数据卷 / 敏感路径）弹一张审批卡等你点。
 
-![rolepage：两个成员的私聊 room，上方是派活，下方是带引用与要点的交代](https://raw.githubusercontent.com/guxi11/wezard/corps/images/rolepage-room.png)
-
 ## 快速开始
 
 **前置**：macOS / Linux、Node ≥ 20、`tmux`、上面任一种 agent CLI、一个飞书自建应用（App ID + Secret）。
