@@ -7,7 +7,7 @@ import type { Config } from "./config.js";
 /** 局部配置 (测试 / 老调用方只带部分节) 也行: transports 缺省 = 没有实例配置。 */
 type WithTransports = { transports?: Config["transports"] };
 type PolicyCfg = Pick<Config, "approval" | "defaultChat" | "wrc"> & WithTransports;
-type InstancePolicy = { approvers?: string[]; allowFrom?: string[] };
+type InstancePolicy = { approvers?: string[]; allowFrom?: string[]; defaultChat?: string };
 
 /** 该实例自己的策略节; 没配 (或企微 / 微信) = undefined。 */
 export const instanceCfgOf = (cfg: WithTransports, kind: string, account: string = DEFAULT_ACCOUNT): InstancePolicy | undefined => {
@@ -27,6 +27,6 @@ export const allowFromOf = (cfg: Pick<Config, "wrc"> & WithTransports, kind: str
 export const approversOf = (cfg: Pick<Config, "approval"> & WithTransports, kind: string, account?: string): readonly string[] =>
   instanceCfgOf(cfg, kind, account)?.approvers ?? cfg.approval.approvers;
 
-/** 没有镜像会话时卡片的去处: 名单第一项, 再不行 defaultChat。 */
+/** 没有镜像会话时卡片的去处: 名单第一项, 再是该实例自己的 defaultChat (暗号认领写的), 再不行全局 defaultChat。 */
 export const approverDestOf = (cfg: PolicyCfg, kind?: string, account?: string): string | undefined =>
-  approversOf(cfg, kind ?? "", account)[0] || cfg.defaultChat || undefined;
+  approversOf(cfg, kind ?? "", account)[0] || instanceCfgOf(cfg, kind ?? "", account)?.defaultChat || cfg.defaultChat || undefined;

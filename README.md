@@ -70,13 +70,13 @@ corps init
 
 **2. 绑定默认会话**
 
-`init` 提示后，在企业微信里给机器人发：
+`init` 提示后，在企业微信里**单聊**机器人，发 `init` 打印出来的那句暗号（形如 `将本对话设置为默认会话 xxxxxxxxxxxx`，每次现生成）：
 
 ```
-将本对话设置为默认会话
+将本对话设置为默认会话 <init 打印的随机后缀>
 ```
 
-口令 10 分钟内有效。全新安装时，直接单聊机器人发任意消息即可，无需口令。
+暗号 10 分钟内有效、只能用一次、群里发无效。每个接入层（企微 / 微信 / 飞书 / Slack / 命名账号）各有自己的一次性暗号：名单为空的实例首次启动会随机生成一条写进 `secrets.json`（启动日志提示一次），谁在该接入层的单聊里先发出它，谁就成为那个接入层的第一位授权者。**不会**因为「第一个来」就自动放行；已有名单的实例暗号默认不再生效。完整规则、配置键与安全审查见 [docs/claim.md](docs/claim.md)。
 
 **3. 开始使用**
 
@@ -582,7 +582,7 @@ corps version
 连接认证成功不代表收件人有效。检查 `defaultChat` 或本轮镜像频道的用户 / 群 ID，并在对应机器人会话里发条消息确认可用；不要用放行配置绕过发送失败。
 
 **Q: 多机部署？**
-`config.jsonc` 可以纳入 dotfiles；`secrets.json` 每台机器独立填。第二台机器跑 `corps init` 会跳过覆盖提示，但仍要重新走 claim 步骤拿本机 IM principal。
+`config.jsonc` 可以纳入 dotfiles；`secrets.json` 每台机器独立填。第二台机器跑 `corps init` 会跳过覆盖提示，但仍要重新走暗号认领步骤拿本机 IM principal（见 [docs/claim.md](docs/claim.md)）。
 
 ---
 
@@ -592,6 +592,7 @@ corps version
 - [审批配置](审批配置.md) — 审批粒度、危险名单、完整判定链、特殊调用、`approval.*` 速查
 - [docs/transports.md](docs/transports.md) — 接入飞书 / Slack / 多账号：应用侧配置清单、字段表、前缀与准入、已知限制
 - [config.example.jsonc](config.example.jsonc) — 带注释的配置样例
+- [docs/claim.md](docs/claim.md) — 首次授权暗号：每个接入层一条一次性暗号、配置键、名单非空时的行为、安全审查
 - [docs/room/contract.md](docs/room/contract.md) — room 账本契约；[docs/dev-guide.md](docs/dev-guide.md) — 开发者改动清单
 - [CLAUDE.md](CLAUDE.md) — 模块级职责与代码约定
 - [CHANGELOG.md](CHANGELOG.md) — 各版本变更

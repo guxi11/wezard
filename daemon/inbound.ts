@@ -14,7 +14,8 @@ import { resolveCliBackend } from "../shared/cli-backends.js";
 import { lastModel, tailTurnsWithTools, type PeerInfo } from "./peers.js";
 import { expandHome, sanitizeId } from "../shared/paths.js";
 import { parseWxCommand, wxCommandHandler } from "./weixin-cmd.js";
-import { tryConsumeClaim, persistClaim, ackClaim, shouldAutoClaim, ackAutoClaim } from "./claim.js";
+import { persistClaim, ackClaim, shouldAutoClaim, ackAutoClaim, type ClaimGuard } from "./claim.js";
+import type { ClaimWho } from "../shared/claim-policy.js";
 import { getLastResponse } from "./last-response.js";
 import { scanClaudeSessions, type SessionInfo } from "./session-scan.js";
 import { computeUsage, renderUsageReport } from "./usage.js";
@@ -620,6 +621,8 @@ const downloadToInbox = async (
 /** 新群引导在 room 模型里的两个接线点 (实现都在 index.ts 的 room 块: 只有它持有 hub)。
  *  缺省 (启动竞态 / 测试) = room 还没装上, 引导路径回一句「稍后再发」。 */
 export interface InboundOpts {
+  /** 首次授权暗号 (daemon/claim.ts): 每个接入层实例各一条。缺省 = 没有暗号路径 (老接线 / 测试); daemon 传一份共享实例。 */
+  claims?: ClaimGuard;
   /** 传输 registry: 非企微的人话 (微信 / 飞书 / Slack) 的回话、附件下载经它找回那条传输。缺省 = 只有企微 (旧测试 / 接线前)。 */
   transports?: Pick<TransportRegistry, "byId" | "send">;
   /** 同群归属 (契约 §4): 原生群键 (`feishu:chat:C`, 账号段去掉) → 账本里最早建立该群 room 的账号 (默认账号 = "default"); 没有 = undefined。
@@ -870,23 +873,37 @@ export const installInboundRouter = (
       await replyText(frame, msg, who, body);
       return { stop: true };
     }
-    // 魔法短语认领 (`corps init` 武装的, 写全局 defaultChat / allowFrom)。
-    if (tryConsumeClaim(text, basePrincipal)) {
-      log.info({ who: basePrincipal }, "claim consumed — bootstrapping defaultChat + allowFrom");
-      try { persistClaim(cfg, sourcePath, basePrincipal); } catch (e) {
-        log.error({ err: (e as Error).message }, "persistClaim failed");
+    // 暗号认领: 每个接入层实例各一条一次性暗号 (docs/claim.md); 只在单聊里认, 写进**这个实例**的 allowFrom。
+    const isDm = !(msg.chattype === "group" && msg.chatid);
+    const line = currentLine.getStore();
+    const claimWho: ClaimWho = {
+      transport: line?.transport ?? "wecom",
+      ...(line?.account ? { account: line.account } : {}),
+      isDm,
+      // 微信沿用 /wx 绑定的写法 (chat:wx_…); 其余写人的规范 id (企微 user:x / 飞书 feishu:ou_x / 命名账号 feishu@sales:ou_x)。
+      sender: line?.transport === "weixin" ? basePrincipal : isNamespaced(msg.from.userid) ? msg.from.userid : `user:${msg.from.userid}`,
+      chat: basePrincipal,
+    };
+    const hit = opts.claims?.consume(text, claimWho);
+    if (hit) {
+      try {
+        opts.claims!.commit(hit, sourcePath);
+      } catch (e) {
+        opts.claims!.release(hit);
+        log.error({ instance: hit.key, err: (e as Error).message }, "claim persist failed — not granted");
+        await replyText(frame, msg, who, "❌ 认领没有生效 (配置写入失败), 暗号仍可再试");
+        return { stop: true };
       }
+      log.info({ instance: hit.key, who: hit.who.sender }, "claim consumed — allowFrom + defaultChat written for this instance");
       await ackClaim(client, basePrincipal, log, foreignVia(frame, msg));
       await replyText(frame, msg, who, "✅ done");
       return { stop: true };
     }
-    // Auto-claim: empty allowFrom + DM ⇒ first sender becomes super admin.
-    // Falls through so the same message is also dispatched as a real prompt —
-    // user types "hi" and gets both the promotion ack and the assistant reply.
-    const isDm = !(msg.chattype === "group" && msg.chatid);
-    if (shouldAutoClaim(cfg, isDm, currentLine.getStore()?.account)) {
-      log.info({ who: basePrincipal }, "auto-claim — empty allowFrom, first DM sender promoted");
-      try { persistClaim(cfg, sourcePath, basePrincipal); } catch (e) {
+    // 旧行为 (默认关, claim.autoFirstDm): 全空名单 + 单聊 ⇒ 第一个发话的人自动成为管理员, 不要暗号。
+    // Falls through so the same message is also dispatched as a real prompt.
+    if (cfg.claim.autoFirstDm && shouldAutoClaim(cfg, isDm, line?.account)) {
+      log.info({ who: basePrincipal }, "auto-claim — empty allowFrom, first DM sender promoted (claim.autoFirstDm)");
+      try { persistClaim(cfg, sourcePath, claimWho); } catch (e) {
         log.error({ err: (e as Error).message }, "auto-claim persistClaim failed");
       }
       await ackAutoClaim(client, basePrincipal, log, foreignVia(frame, msg));

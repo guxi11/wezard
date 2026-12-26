@@ -3,7 +3,7 @@
 // sentence of "what"; the "why" stays in source comments. `knob` (config-meta.ts)
 // marks who may change a subtree (`gate`) and whether a change bites without a
 // reload (`apply`); both are inherited downward.
-import { validAccountName } from "./account-ns.js";
+import { parseInstanceKey, validAccountName } from "./account-ns.js";
 import { readFileSync, existsSync } from "node:fs";
 import { parse as parseJsonc } from "jsonc-parser";
 import { z } from "zod";
@@ -423,6 +423,7 @@ const Slack = z.object({
 const PerAccount = z.object({
   approvers: z.array(z.string()).optional().describe("本实例审批卡的去处 + 点击名单 (值带本实例前缀, 如 `feishu@sales:ou_x`); 缺省 = 回落全局 approval.approvers[0] / defaultChat"),
   allowFrom: z.array(z.string()).optional().describe("本实例额外放行的人 / 群 (与全局 allowFrom 取并集); 值带本实例前缀"),
+  defaultChat: z.string().optional().describe("本实例的默认会话 (暗号认领写入; 值带本实例前缀): 没配 approvers 时审批卡的去处, 缺省回落全局 defaultChat"),
 });
 const FeishuAcct = Feishu.merge(PerAccount).extend({ kind: z.literal("feishu") });
 const SlackAcct = Slack.merge(PerAccount).extend({ kind: z.literal("slack") });
@@ -434,6 +435,26 @@ const Transports = z.object({
     .superRefine((v, ctx) => {
       for (const k of Object.keys(v)) if (!validAccountName(k)) ctx.addIssue({ code: "custom", path: [k], message: "账号名要求小写字母开头、≤20 字符的 [a-z0-9_-], 且不能叫 default" });
     }),
+});
+
+// 首次授权的一次性暗号 (daemon/claim.ts, 契约见 docs/claim.md): 每个接入层实例各一条, 键 = instanceKey
+// (`wecom` / `weixin` / `feishu` / `slack` / `feishu#sales`)。整节 gate hidden: 暗号就是准入, 不许模型改。
+const CLAIM_KINDS = ["wecom", "weixin", "feishu", "slack"];
+const Claim = z.object({
+  phrases: z.record(z.string().min(8, "暗号至少 8 个字符 (它是首次授权的唯一凭据)")).default({})
+    .describe("暗号表: {<实例键>: 暗号}。没写的实例: 全局名单为空时首次启动随机生成并写进 secrets.json (只在那里 / 启动日志出现一次)")
+    .superRefine((v, ctx) => {
+      for (const k of Object.keys(v)) {
+        const { kind, account } = parseInstanceKey(k);
+        const named = k.includes("#");
+        const ok = CLAIM_KINDS.includes(kind) && (!named || ((kind === "feishu" || kind === "slack") && validAccountName(account)));
+        if (!ok) ctx.addIssue({ code: "custom", path: [k], message: "实例键形如 wecom / weixin / feishu / slack / feishu#<账号名>" });
+      }
+    }),
+  allowWhenNonEmpty: z.boolean().default(false)
+    .describe("该实例已有人在 allowFrom 里时, 暗号是否仍可用 (默认关: 暗号只管「第一个人」; 开了就是随时能凭暗号加人, 暗号泄露 = 加人)"),
+  autoFirstDm: z.boolean().default(false)
+    .describe("旧行为: 全部 allowFrom 为空时第一个单聊的人自动成为管理员, 不要暗号 (默认关; 开了 = 谁先发第一句谁拿准入)"),
 });
 
 // 按难度分档: 显式 model / effort 压过档位; CLI 统一由 wrc.defaultCli 决定。
@@ -571,6 +592,7 @@ export const ConfigSchema = z.object({
   sync: knob(Sync.default({ targets: [] }).describe("把 MCP / hook 注册写进各 CLI 的 settings.json; 改完跑 `corps sync` 才生效"), { gate: "card" }),
   weixin: Weixin.default({}).describe("微信 ClawBot 通道: 扫码绑定、收发节流"),
   transports: knob(Transports.default({}).describe("新增 IM 传输 (飞书 / Slack) 的凭据与开关; 企微 / 微信仍用 bot / weixin"), { gate: "hidden" }),
+  claim: knob(Claim.default({}).describe("首次授权暗号: 每个接入层各一条一次性暗号 (docs/claim.md)"), { gate: "hidden" }),
   external: knob(External.default({}).describe("外部 agent 接入 (CoC): 总开关 + 调用方与接待成员; 口令在 <corps home>/external/"), { gate: "card", apply: "hot" }),
   svr: Svr.default({}).describe("独立详情中转服务 (corps svr); svr 自己启动时读, 改完重启 svr 才生效"),
 });

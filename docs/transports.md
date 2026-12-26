@@ -23,7 +23,7 @@ corps 的主入口是企业微信智能机器人。飞书、Slack、个人微信
 2. **写配置**：不含密钥的部分进 `~/.corps/config.jsonc`，凭据进 `~/.corps/secrets.json`（见[第 4 节](#4-配置与凭据)）。
 3. **`corps reload`**。`transports` 不是热配置，`config_set` / `config_get` 也看不到、改不了它（整节对成员隐藏），只能手改文件再 reload。reload 后用 `corps logs` 找 `transport lifecycle`：`state=up` 是连上了，`state=fatal` 带原因（凭据错、飞书没开机器人能力、`appId` 形状不对等）。**一个平台起不来只记 fatal，不拖垮别的平台**。
 4. **放行人**：在新平台里给机器人发 `/id`（免准入），它回当前聊天和你自己的 id；把要放行的 id 写进 `wrc.allowFrom`。没放行的人说话，机器人会回「未授权」并附上同样的 id，照抄即可。
-   - 全新安装（`wrc.allowFrom` 为空、任何实例都没写 `allowFrom`）时，**默认账号**里第一个单聊机器人的人会被自动认领为管理员；**命名账号永远不自动认领**——谁是主人要人来定。群聊不会触发自动认领。
+   - 名单还空着时也可以用**首次授权暗号**：每个接入层（含命名账号）各有一条一次性暗号，名单为空时首次启动随机生成写进 `secrets.json`（键 `claim.phrases.<实例键>`，如 `feishu` / `feishu#sales`），在该平台**单聊**机器人发出它的人进该实例的 `allowFrom`。「第一个来的人自动放行」默认关，命名账号永不自动认领，群里发暗号无效。规则见 [docs/claim.md](claim.md)。
 5. **审批人**：`approval.approvers` 既是审批卡的去处（第一项），也是「谁点了才算数」的名单。多 bot 时见[第 5 节](#5-多账号命名账号)。
 
 ---

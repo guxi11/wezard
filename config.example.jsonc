@@ -81,6 +81,8 @@
     // Allow which WeCom users / chats to drive CC. Empty = deny all.
     // "all" = allow everyone (use with care).
     "allowFrom": [],             // ["user:zhangsan", "chat:wcXXXX", "all"]
+    // 首次授权: 名单为空时用「暗号」授权第一个人 (每个接入层各一条, 见 docs/claim.md)。
+    // 暗号放 secrets.json 的 claim.phrases (如 {"wecom": "…", "feishu": "…", "feishu#sales": "…"}), 不配则首次启动随机生成。
     // CLI backend selection. Four built-ins: "claude" / "claude-internal" /
     // "codebuddy" / "codex". Omitted → "claude".
     "defaultCli": "claude",
