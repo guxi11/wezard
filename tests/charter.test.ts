@@ -148,4 +148,27 @@ const charterExempt: Record<string, string> = {
 assert.ok(charter.includes("先判依赖图宽度"), "宪章按依赖图宽度判拆分");
 assert.ok(renderLeadPlaybook().join("\n").includes("拆分看宽度"), "lead 打法含拆分看宽度");
 
+// 面向模型的宪章文案用 corps 概念「成员」, 不再出现旧词 wizard / wezard —— 只有标识符引用
+// (`spawn_wizard` / `wizard_roster` 这类工具名) 可以带 wizard。
+{
+  const identifier = /\b\w*_wizard\b|\bwizard_\w+/g;
+  const sib = { name: "peer", address: "peer", description: "同群成员", cwd: "/workspace" };
+  const variants: Record<string, string> = {
+    plain: renderCharter(base),
+    spawned: renderCharter({ ...base, parent: sib, siblings: [sib] }),
+    cloned: renderCharter({ ...base, parent: sib, forkOf: sib, inherited: true, siblings: [sib] }),
+    steward: renderCharter({ ...base, steward: true, lead: true, tier: "ultra" }),
+    monitor: renderCharter({ ...base, self: { ...base.self, kind: "monitor" } }),
+    apprentice: renderCharter({ ...base, self: { ...base.self, kind: "apprentice" } }),
+    lead: renderLeadPlaybook().join("\n"),
+  };
+  for (const [name, text] of Object.entries(variants)) {
+    const left = text.replace(identifier, "");
+    assert.ok(!/wizard|wezard/i.test(left), `${name} 宪章除标识符引用外不该含 wizard / wezard: ${left.match(/.{0,12}(wizard|wezard).{0,12}/i)?.[0]}`);
+  }
+  assert.ok(variants.plain!.includes("# 你是 corps 的一名成员"), "宪章标题改成「成员」");
+  assert.ok(variants.spawned!.includes("生的子成员 —— 白板起步"), "子成员出身行");
+  assert.ok(variants.spawned!.includes("## 出生时同群的成员"), "出生名册章名");
+}
+
 console.log("Charter structure and conditional guidance passed");

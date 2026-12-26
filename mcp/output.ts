@@ -9,12 +9,13 @@ const dryRunReason = (row: Row): string => {
   const name = typeof row.name === "string" && row.name ? ` ${row.name}` : "";
   if (row.decision === "existing") return reason.startsWith("你点名了")
     ? `按指定目标${name}派发`
-    : `复用有相关上下文的 wizard${name}`;
-  if (reason.startsWith("你要了新的")) return "按要求启动新的 wizard";
+    : `复用有相关上下文的成员${name}`;
+  if (reason.startsWith("你要了新的")) return "按要求启动新的成员";
   if (reason.startsWith("复杂活:")) return "为复杂任务启动 lead";
-  return reason.includes("没有哪个已有 wizard")
-    ? "没有找到相关的已有 wizard，采用白板 spawn"
-    : "现有 wizard 均不满足复用条件，采用白板 spawn";
+  // route.ts 的理由文案可能还是旧词「wizard」, 两种都认
+  return /没有哪个已有(?:成员|wizard)/.test(reason)
+    ? "没有找到相关的已有成员，采用白板 spawn"
+    : "现有成员均不满足复用条件，采用白板 spawn";
 };
 
 const wizardBriefs = (value: unknown): unknown => Array.isArray(value)
