@@ -57,7 +57,7 @@
 
 ## 快速开始
 
-**前置**：macOS / Linux、Node ≥ 20、`tmux`、PATH 里能找到 `claude` / `claude-internal` / `tclaude` / `codebuddy` / `codex` 之一（至少一个）、企业微信「智能机器人」的 `botId` + `secret`。
+**前置**：macOS / Linux、Node ≥ 20、`tmux`、PATH 里能找到 `claude` / `claude-internal` / `tclaude` / `codebuddy` / `codex` 之一（至少一个）、至少一个 IM 端点的凭据：企业微信「智能机器人」的 `botId` + `secret`、飞书自建应用的 App ID + Secret、Slack 的 Bot Token + App Token，或个人微信（需同时有另一个能说话的端点）。
 
 **1. 安装并初始化**
 
@@ -66,11 +66,11 @@ npm install -g corps-cli
 corps init
 ```
 
-按提示填 `botId` / `secret`、选要用的 CLI（可多选，第一个决定新会话默认用谁）、选是否开启远程审批，其余自动完成：写配置、装常驻 daemon（macOS launchd / Linux `systemd --user`）、同步内置 skill。
+按提示**先选端点**（企业微信 / 飞书 / 微信 / Slack，可多选；飞书 / Slack 还能再加命名账号）并填各自凭据、选要用的 CLI（可多选，第一个决定新会话默认用谁）、选是否开启远程审批，其余自动完成：写配置、装常驻 daemon（macOS launchd / Linux `systemd --user`）、同步内置 skill。重跑 `init` 不会覆盖已配置的端点（要改得显式选「修改」），也不会清掉已认领的人。
 
 **2. 绑定默认会话**
 
-`init` 提示后，在企业微信里**单聊**机器人，发 `init` 打印出来的那句暗号（形如 `将本对话设置为默认会话 xxxxxxxxxxxx`，每次现生成）：
+`init` 会为每个**名单里还没有人**的端点各打印一条暗号（形如 `将本对话设置为默认会话 xxxxxxxxxxxx`，每次现生成），在**对应端点**里**单聊**该机器人发出它（飞书的暗号发给飞书 bot，命名账号 `sales` 的暗号发给 `sales` 那个 bot，别的端点的暗号无效）。已经在 `init` 里填了 allowFrom 的端点不需要暗号。暗号形如：
 
 ```
 将本对话设置为默认会话 <init 打印的随机后缀>
@@ -375,11 +375,32 @@ bot 被拉进一个新群，会先由一个**引导会话**在群里问一件事
 
 | 平台 | 怎么接 | 能接几个 |
 |---|---|---|
-| 企业微信 | `corps init`（`botId` + `secret`） | **1 个 bot**——多 bot 没有实现 |
-| 飞书 / Slack | 手写 `transports`（`corps init` 目前不配它们） | 多个：每个 bot 一个命名账号 |
+| 企业微信 | `corps init`（`botId` + `secret`） | **1 个 bot**——多 bot 没有实现；已配置时 `init` 只允许改这一个 |
+| 飞书 / Slack | `corps init` 选端点（或手写 `transports`） | 多个：每个 bot 一个命名账号（`init` 里「再加一个账号」） |
 | 个人微信 | `weixin.enabled` + 聊天里 `/wx bind`（见[绑定个人微信](#绑定个人微信默认关)） | 一份配置，多绑几个微信号（`weixin.maxAccounts`，缺省 8） |
 
-**企微 `bot` 必配**：飞书 / Slack / 微信是追加的入口，不是替代；`bot.botId` / `bot.secret` 在配置校验里是必填项。
+**企微可省**：只接飞书 / Slack 时 `bot.botId` / `bot.secret` 不用写（缺省为空 = 不接企业微信，daemon 不建企微长连接，别的端点照常起）。个人微信不能单独使用——`/wx bind` 要在一个已经能说话的端点里发。
+
+**用 `corps init` 接（推荐）**：交互里选端点、填凭据；账号名（小写字母开头、≤20 字符、不能叫 `default`）、飞书 App ID（`cli_` + 16 位十六进制）、allowFrom / approvers 的账号前缀都会当场校验，凭据只进 `secrets.json`。已配置的端点显示「已配置」、默认保持不动。
+
+**脚本 / 容器里（非交互）**：每次配一个端点，只写配置（写完 `corps reload`），已配置的凭据不会被覆盖（除非加 `--overwrite`）。secret **只认环境变量**，命令行不收（会进 shell 历史）：
+
+| 端点 | 参数 | 环境变量 |
+|---|---|---|
+| `--endpoint wecom` | `--bot-id` | `CORPS_WECOM_BOT_ID`（可代替 `--bot-id`）、`CORPS_WECOM_SECRET` |
+| `--endpoint feishu` | `--app-id`、`[--domain feishu\|lark]`、`[--account <名>]`、`[--allow-from a,b]`、`[--approvers a,b]` | `CORPS_FEISHU_APP_ID`（可代替 `--app-id`）、`CORPS_FEISHU_APP_SECRET` |
+| `--endpoint slack` | `[--account <名>]`、`[--allow-from]`、`[--approvers]` | `CORPS_SLACK_BOT_TOKEN`、`CORPS_SLACK_APP_TOKEN` |
+| `--endpoint weixin` | 无 | 无 |
+
+```bash
+CORPS_FEISHU_APP_SECRET=… corps init --endpoint feishu --app-id cli_0123456789abcdef --account sales \
+  --allow-from feishu@sales:<open_id> --approvers feishu@sales:<open_id>
+corps reload
+```
+
+`--allow-from` / `--approvers` 的每一项要带本账号前缀（默认实例 `feishu:ou_…` / `slack:U…`，命名账号 `feishu@sales:ou_…`）；不知道 id 就先不填，之后在该 bot 里发 `/id`。企微与微信只有一份全局配置，不接 `--account`。
+
+下面是手写的写法（`init` 写出的就是这个形状）：
 
 **接一个飞书 / Slack 应用**：
 
@@ -409,7 +430,7 @@ bot 被拉进一个新群，会先由一个**引导会话**在群里问一件事
 ```
 
 3. `corps reload`。`transports` 不是热配置，`config_set` 也看不到、改不了它（整节对成员隐藏），只能手改文件再 reload；`corps logs` 里搜 `transport lifecycle`，`state=up` 是连上了，`state=fatal` 带原因。一个平台起不来不拖垮别的。飞书 `appId` 必须是 `cli_` + 16 位十六进制，否则启动时被拒。
-4. 放行人：在新平台里给机器人发 `/id`（免准入），它回当前聊天和你自己的 id，写进 `wrc.allowFrom`。没放行的人说话会得到「未授权」和同样的 id。
+4. 放行人（两条路二选一）：**暗号认领**——daemon 首次启动会为名单里还没有人的端点实例各随机生成一条一次性暗号写进 `secrets.json` 的 `claim.phrases.<实例键>`（实例键：`feishu` / `slack` / `feishu#sales`），在该 bot 的**单聊**里发它即成为该端点的第一位授权者（`corps init` 会现生成并带你走完）；或**写名单**——在新平台里给机器人发 `/id`（免准入），它回当前聊天和你自己的 id，写进该端点的 `allowFrom`（默认实例 `transports.<kind>.allowFrom`，命名账号 `transports.accounts.<名>.allowFrom`，值带本账号前缀）。没放行的人说话会得到「未授权」和同样的 id。命名账号永不自动放行，详见 [docs/claim.md](docs/claim.md)。
 
 **同一平台多个 bot（命名账号）**：
 
@@ -530,7 +551,7 @@ corps ext status · rotate <名字>              # 诊断 / 换口令 (需要 da
 
 ```bash
 corps init                # 交互式初始化
-corps status              # daemon + WS 健康、控制面 socket
+corps status              # daemon 健康、控制面 socket、各端点（企微 / 飞书 / Slack / 微信，含命名账号）连接状态（摘要在 stderr，stdout 仍是 JSON）
 corps reconnect           # 重建企微连接，保留运行中的会话与审批
 corps logs -f             # 实时日志
 corps reload              # 重启 daemon（改了配置后用）；start / stop / restart 同理
