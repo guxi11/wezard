@@ -80,6 +80,7 @@ usage() {
   cat <<'EOF'
 corps <subcommand>
   init                 interactive onboarding (write config, install daemon, claim default chat, run demo)
+                       pick endpoints (WeCom / Feishu / WeChat / Slack); non-interactive: init --endpoint <kind> [--account <name>] … (secrets via CORPS_* env; init --help)
   status               daemon health + connection state
   reconnect            reconnect WeCom without restarting sessions or pending approvals
   start                load resident daemon (launchd/systemd)
