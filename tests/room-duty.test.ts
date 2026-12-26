@@ -105,6 +105,83 @@ const A = W(uid(1)), B = W(uid(2)), C = W(uid(3)), out = W(uid(7)), human = H("T
   assert.equal(mirrors({ ...r1, origin: "daemon", kind: "system" }), true);
 }
 
+// 占位气泡: 没人 re 时, 持账 wizard 的带正文 say 盖最近一条未盖的气泡行
+{
+  const bub = (id: string) => ({ stream: id, expires: 9e12 });
+  // reply 优先: reply 盖了, 之后持有者的 say 不再盖同一张
+  {
+    const s = room("chat:wrS1", [A, B]);
+    const m = say(s, { author: human, origin: "inbound", text: "一", bubble: bub("s1") });
+    const r = say(s, { author: A, kind: "reply", re: [m.id], text: "答" });
+    assert.equal(coversBubble(s, r), m.id);
+    const x = say(s, { author: A, kind: "say", text: "又说一句" });
+    assert.equal(coversBubble(s, x), undefined, "已被 reply 盖过的不重复");
+  }
+  // 持有者的 say 盖; 盖过后第二句 say 不再盖
+  {
+    const s = room("chat:wrS2", [A, B]);
+    const m = say(s, { author: human, origin: "inbound", text: "二", bubble: bub("s2") });
+    const x = say(s, { author: A, kind: "say", text: "答在 say 里" });
+    assert.equal(coversBubble(s, x), m.id);
+    const y = say(s, { author: A, kind: "say", text: "补充" });
+    assert.equal(coversBubble(s, y), undefined, "已被更早的 say 盖过");
+  }
+  // 非持有者的 say 不盖 (B 没有这行的 duty)
+  {
+    const s = room("chat:wrS3", [A, B]);
+    say(s, { author: human, origin: "inbound", text: "三", bubble: bub("s3") });
+    const x = say(s, { author: B, kind: "say", text: "插一句" });
+    assert.equal(coversBubble(s, x), undefined);
+  }
+  // 无正文不盖 / 无气泡的人话行不盖
+  {
+    const s = room("chat:wrS4", [A, B]);
+    const m = say(s, { author: human, origin: "inbound", text: "四", bubble: bub("s4") });
+    const blank = say(s, { author: A, kind: "say", text: "  " , files: [{ path: "/x", kind: "file", name: "x" }] });
+    assert.equal(coversBubble(s, blank), undefined, "无正文不盖");
+    const x = say(s, { author: A, kind: "say", text: "正文" });
+    assert.equal(coversBubble(s, x), m.id, "无正文那句没占掉气泡");
+    const s2 = room("chat:wrS5", [A, B]);
+    say(s2, { author: human, origin: "inbound", text: "五" });
+    assert.equal(coversBubble(s2, say(s2, { author: A, kind: "say", text: "答" })), undefined, "没挂气泡的行无可盖");
+  }
+  // 两张气泡: 第一句 say 盖最近的, 第二句盖更早的; 同时 reply 仍按 re 盖指定那张
+  {
+    const s = room("chat:wrS6", [A, B]);
+    const m1 = say(s, { author: human, origin: "inbound", text: "六1", bubble: bub("s6a") });
+    const m2 = say(s, { author: human, origin: "inbound", text: "六2", bubble: bub("s6b") });
+    const x1 = say(s, { author: A, kind: "say", text: "答 1" });
+    assert.equal(coversBubble(s, x1), m2.id, "最近一条");
+    const x2 = say(s, { author: A, kind: "say", text: "答 2" });
+    assert.equal(coversBubble(s, x2), m1.id, "其次盖更早的");
+    const r = say(s, { author: A, kind: "reply", re: [m1.id], text: "按引用" });
+    assert.equal(coversBubble(s, r), undefined, "m1 已被 say 盖过, reply 不重复盖");
+  }
+  // 早于当前行已过期的气泡不参与: 既不被盖, 也不占 covered / 不抢「最近一条」
+  {
+    const s = room("chat:wrS8", [A, B]);
+    const old = say(s, { author: human, origin: "inbound", text: "老", bubble: { stream: "s8a", expires: 1 } });
+    const live = say(s, { author: human, origin: "inbound", text: "新", bubble: bub("s8b") });
+    const x = say(s, { author: A, kind: "say", text: "答" });
+    assert.equal(coversBubble(s, x), live.id);
+    const y = say(s, { author: A, kind: "say", text: "再答" });
+    assert.equal(coversBubble(s, y), undefined, "过期的老气泡不会被第二句补盖");
+    const r = say(s, { author: A, kind: "reply", re: [old.id], text: "答老的" });
+    assert.equal(coversBubble(s, r), undefined, "re 过期气泡不盖");
+    const s2 = room("chat:wrS9", [A, B]);
+    say(s2, { author: human, origin: "inbound", text: "老", bubble: { stream: "s9", expires: 1 } });
+    assert.equal(coversBubble(s2, say(s2, { author: A, kind: "say", text: "答" })), undefined, "全过期 = 无可盖");
+  }
+  // 持有者的账已关: 关账之后的 say 不盖 (账不是它的了)
+  {
+    const s = room("chat:wrS7", [A, B]);
+    const m = say(s, { author: human, origin: "inbound", text: "七", bubble: bub("s7") });
+    say(s, { author: A, kind: "reply", re: [m.id], text: "", status: "done" });
+    const x = say(s, { author: A, kind: "say", text: "事后一句" });
+    assert.equal(coversBubble(s, x), undefined, "关账后的 say 不盖");
+  }
+}
+
 // host: 最早加入的 wizard; 人不参与; 退出再进排到队尾
 {
   assert.deepEqual(hostOf([{ who: human, ord: 0 }, { who: B, ord: 3 }, { who: A, ord: 2 }]), A);

@@ -592,16 +592,38 @@ export const outboundSourceOf = (row: Pick<MsgRow, "kind" | "re" | "room">, rowO
  *  盖的流与这行的目标源是同一个 —— 不是就别盖, 免得把回复塞进另一个源的流里。 */
 export const bubbleSourceOf = (row: Pick<MsgRow, "src" | "room">): string => row.src || row.room;
 
-/** 人话行的占位气泡由**第一条** re 它且带正文的 reply 覆盖; 之后的作为新消息。 */
+/** 人话行的占位气泡由谁覆盖 (纯, 按账本序重放, 每张气泡只盖一次; 返回被盖的人话行 id):
+ *  1. 第一条 re 它且带正文的 reply (re 的几条都算盖过, 之后的作为新消息);
+ *  2. 没人 re 它时 —— wizard 带正文的 say 盖「它此刻持有未关 duty、最近一条还没盖过」的带气泡人话行。
+ *     (chat_say 答复不带 re 是常态; 不认就留下一张「处理中」到 duty 关账 / 到期才撤。)
+ *  非持有者的 say 不盖: 持账才说明这句话是在答那一行。 */
 export const coversBubble = (s: RoomState, row: MsgRow): string | undefined => {
-  if (row.kind !== "reply" || !row.text.trim()) return undefined;
-  for (const re of row.re ?? []) {
-    const target = s.byId.get(re);
-    if (!target?.bubble) continue;
-    const earlier = s.msgs.some((m) => m !== row && m.kind === "reply" && m.text.trim() && m.seq < row.seq && (m.re ?? []).includes(re));
-    if (!earlier) return re;
-  }
-  return undefined;
+  // 只看还活着的气泡: 过期的盖不上 (coverHandle 也拒), 它们既不是候选也不进 covered —— 长 room 里重放只从第一张活气泡起
+  const start = s.msgs.findIndex((m) => m.bubble && m.bubble.expires > row.at);
+  if (start < 0) return undefined;
+  const live = s.msgs.slice(start).filter((m) => m.bubble && m.bubble.expires > row.at && m.seq < row.seq);
+  const liveIds = new Set(live.map((m) => m.id));
+  // 只建候选气泡的 duty 索引 (msg id → duties), heldAt 不再每次扫全部 duty
+  const dutiesOf = new Map<string, Duty[]>();
+  for (const d of s.duties.values()) if (liveIds.has(d.msg)) dutiesOf.set(d.msg, [...(dutiesOf.get(d.msg) ?? []), d]);
+  const heldAt = (m: MsgRow, id: string): boolean =>
+    (dutiesOf.get(id) ?? []).some((d) => holderMatches(s, d, m.author) && (!d.closed || (s.byId.get(d.closed.by)?.seq ?? 0) > m.seq));
+  const covered = new Set<string>();
+  const step = (m: MsgRow): string | undefined => {
+    if (!m.text.trim()) return undefined;
+    if (m.kind === "reply") {
+      const targets = (m.re ?? []).filter((id) => liveIds.has(id));
+      const first = targets.find((id) => !covered.has(id));
+      targets.forEach((id) => covered.add(id));
+      return first;
+    }
+    if (m.kind !== "say" || m.author.kind !== "wizard") return undefined;
+    const hit = live.filter((b) => b.seq < m.seq && !covered.has(b.id) && heldAt(m, b.id)).reduce<MsgRow | undefined>((best, b) => (!best || b.seq > best.seq ? b : best), undefined);
+    if (hit) covered.add(hit.id);
+    return hit?.id;
+  };
+  for (const m of s.msgs.slice(start + 1)) if (m.seq < row.seq) step(m);
+  return step(row);
 };
 
 // ── append 前的判定 ────────────────────────────────────────────────────
