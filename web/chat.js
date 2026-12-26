@@ -930,13 +930,6 @@
     var t = HATS[kind], v = t.vb.split(' ').map(Number), hh = h || 11;
     return '<svg class="' + cls + ' ' + t.cls + '" viewBox="' + t.vb + '" width="' + (hh * v[2] / v[3]).toFixed(1) + '" height="' + hh + '" aria-hidden="true">' + t.parts + '</svg>';
   };
-  // 领主兼某 room 的 host: 节点头顶仍只戴领主冠, 该 room 的胶囊左上角 (压在上沿) 另戴一顶小队长帽。
-  var roomHostLord = function (r) {
-    return (r.members || []).some(function (m) {
-      var nd = m.host && m.who && m.who.kind === 'wizard' ? nodeOf(nodeIdOf(m.who)) : null;
-      return !!(nd && nd.steward);
-    });
-  };
   // 成员栏的身份角标: 与图一致, 一顶帽子 (领主冠 > 队长帽), 全集进 title; host 时带 .gs-host 供样式 / 测试定位。
   var gearBadge = function (steward, host, lead) {
     var g = gearOf(steward, host, lead);
@@ -959,8 +952,7 @@
       var dot = un ? '<g class="rv-un"><circle cx="' + (n.w / 2 - 2).toFixed(1) + '" cy="' + top.toFixed(1) + '" r="' + (un > 9 ? 8 : 7) + '"/><text x="' + (n.w / 2 - 2).toFixed(1) + '" y="' + (top + 3).toFixed(1) + '" text-anchor="middle">' + (un > 99 ? '99+' : un) + '</text></g>' : '';
       return '<title>' + esc(roomLabelOf(r) + ' · ' + roomKindWord(r) + (isContainer(r) ? ' · 旧频道 room (只读存档)' : '') + (r.channel ? ' · 频道 ' + channelName(r.channel.id, r.channel.name) : '') + (un ? ' · 未读 ' + un + ' 条' : '') + (r.openDuties ? ' · 未决 duty ' + r.openDuties + ' 件' : '')) + '</title>' +
         '<rect x="' + (-n.w / 2).toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + n.w.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="9"/>' +
-        '<text x="' + left.toFixed(1) + '" y="' + (two ? -3.5 : 4.7) + '">' + spans + '</text>' + dot +
-        (roomHostLord(r) ? hatAt('captain', -n.w / 2 + 14, top + 2, 0.2) : '');
+        '<text x="' + left.toFixed(1) + '" y="' + (two ? -3.5 : 4.7) + '">' + spans + '</text>' + dot;
     }
     var p = n.ref, human = p.kind === 'human', st = stateOfNode(p), rr = n.r;
     var sides = human ? 0 : polySides(p);
@@ -1281,7 +1273,7 @@
     '<span title="叠加属性: 提示缓存已超 TTL, 下一句要重写缓存。空闲 / 休眠的节点都会变白 (休眠的服务端不报缓存, 按最近动静超过 5 分钟估); 工作中 / 等审批不受影响"><i class="lg wz cold"></i>缓存冷</span>' +
     '<span><span class="lgemo">👤</span>用户</span><span title="room 图标: 多人群聊 (绑定的群 / 多人 room, 有人参与)"><span class="lgemo">👥</span>群聊</span><span title="room 图标: 人与 agent 的单聊 (绑定的单聊)"><span class="lgemo">💬</span>单聊</span><span title="虚线框 = 一个频道: 框住它名下的 room (帖子 room / 存档频道 room); 标题 = 频道名 + 领主冠 + 领主 (频道没有自己的 room, 只绑一个领主身份)"><i class="lg frm"></i>频道</span><span title="room 图标: 帖子 (频道下某个 topic 帖的评论区, 一帖一个 room)"><span class="lgemo">' + POST_ICON + '</span>帖子</span><span title="旧频道 room: 改造前的频道 room, 现为只读存档 (淡色虚线胶囊), 画在频道框里"><span class="lgemo">#️⃣</span>存档</span><span title="room 图标: 只有 agent 的 room (dm / 临时多人)"><span class="lgemo">' + WZ.tierEmoji() + '</span>agent room</span><span title="领主冠: 绑定一块领地 (项目目录) 的那一位 —— 所在聊天此刻的领主分身; 一个节点只戴一顶, 领主优先 (即使它同时是队长)">' + gearIcon('lord', 'lglord') + '领主</span>' +
     '<span title="队长帽: 本 room 的 host (加入序最小的 agent; 没点名的人话先唤醒它) 或被派来领一件复杂活的 lead (daemon 在 lead 派活时记下, 不能自封); 两者兼有也只戴这一顶">' + gearIcon('captain', 'lgcap') + '队长 (room host / lead)</span>' +
-    '<span title="host 边: room → 它的 host 那条线画成粗线 (host = 本 room 里加入序最小的 agent); 领主兼 host 时, 节点上仍只戴领主冠, 该 room 的胶囊左上角另戴一顶小队长帽"><svg class="lgedge" viewBox="0 0 22 8" width="22" height="8" aria-hidden="true"><line class="rv-edge host" x1="1" y1="4" x2="21" y2="4"/></svg>host 边</span>' +
+    '<span title="host 边: room → 它的 host 那条线画成粗线 (host = 本 room 里加入序最小的 agent); 领主兼 host 时, 节点上只戴领主冠, room 胶囊上不画帽子"><svg class="lgedge" viewBox="0 0 22 8" width="22" height="8" aria-hidden="true"><line class="rv-edge host" x1="1" y1="4" x2="21" y2="4"/></svg>host 边</span>' +
     '<span title="聪明程度 = 档位 (tier): 三角形 🧒小学生 mini · 四边形 🎒初中生 light · 五边形 🎓大学生 standard · 六边形 🔬研究生 hard · 圆 👨‍🏫专家教授 ultra; 档位记在名册里 (出生时按 spawn 的档位, set_model 换模型后按档位表反查更新), 实际模型只作附注; 没有档位 = 五边形"><svg class="lgpoly" viewBox="-6 -6 12 12" width="12" height="12" aria-hidden="true">'+polyEl(3,5.2)+'</svg><svg class="lgpoly" viewBox="-6 -6 12 12" width="12" height="12" aria-hidden="true">'+polyEl(0,5.2)+'</svg>边数 = 聪明程度</span>' +
     '</div>';
   // 选中的 role 不在任何可见 room 里 (时间范围把它所有 room 都筛掉了, 或点进了一个只在隐藏 room 里的人 / 只剩一间过期两人 dm 的 wizard) 时,

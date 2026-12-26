@@ -879,10 +879,10 @@ try {
   const hats = await hatPg.evaluate(() => Object.fromEntries([...document.querySelectorAll(".rv-person.wizard")].map((e) => [e.querySelector(".rv-nm").textContent.trim(), {
     lord: e.querySelectorAll(".rv-lord").length, cap: e.querySelectorAll(".rv-captain").length, tip: (e.querySelector("title") || {}).textContent || "",
   }])));
-  // 领主兼 host: 节点仍只有皇冠, 该 room 的胶囊里有小队长帽; 非领主 host 的 room 胶囊没有 (帽子在节点上); host 边是粗边 (.rv-edge.host)。
+  // 领主兼 host: 节点只有皇冠, room 胶囊上一律不画帽子 (领主 host 与非领主 host 的 room 都一样); host 边是粗边 (.rv-edge.host)。
   const caps = await hatPg.evaluate(() => ({
-    hat1: document.querySelectorAll('.rv-room[data-room="adhoc:hat1"] .rv-captain').length,
-    hat2: document.querySelectorAll('.rv-room[data-room="adhoc:hat2"] .rv-captain').length,
+    hat1: document.querySelectorAll('.rv-room[data-room="adhoc:hat1"] .rv-captain, .rv-room[data-room="adhoc:hat1"] .rv-lord').length,
+    hat2: document.querySelectorAll('.rv-room[data-room="adhoc:hat2"] .rv-captain, .rv-room[data-room="adhoc:hat2"] .rv-lord').length,
     hostEdges: [...document.querySelectorAll(".rv-gedges .rv-edge.host")].map((e) => [e.getAttribute("class"), parseFloat(getComputedStyle(e).strokeWidth)]),
     plainW: [...document.querySelectorAll(".rv-gedges .rv-edge:not(.host):not(.direct)")].map((e) => parseFloat(getComputedStyle(e).strokeWidth)),
   }));
@@ -893,8 +893,7 @@ try {
   assert.deepEqual([hats.hosty.lord, hats.hosty.cap], [0, 1], "非领主的 host 戴队长帽: " + JSON.stringify(hats.hosty));
   assert.deepEqual([hats.leady.lord, hats.leady.cap], [0, 1], "非领主的 lead 戴队长帽: " + JSON.stringify(hats.leady));
   assert.deepEqual([hats.plain.lord, hats.plain.cap, hats.oldsnap.lord, hats.oldsnap.cap], [0, 0, 0, 0], "普通成员 / 老快照 (无 steward 字段) 不戴帽: " + JSON.stringify(hats));
-  assert.equal(caps.hat1, 1, "领主兼 host: 它做 host 的 room 胶囊里有一顶小队长帽: " + JSON.stringify(caps));
-  assert.equal(caps.hat2, 0, "非领主 host 的 room 胶囊里没有帽子 (帽子在节点上)");
+  assert.deepEqual([caps.hat1, caps.hat2], [0, 0], "room 胶囊里没有任何帽子: " + JSON.stringify(caps));
   assert.ok(caps.hostEdges.length >= 2 && caps.hostEdges.every((x) => x[1] >= 2.5), "host 边是粗边: " + JSON.stringify(caps.hostEdges));
   assert.ok(caps.plainW.length && caps.plainW.every((w) => w < 2), "普通成员边仍是细线: " + JSON.stringify(caps.plainW));
   assert.match(hats.lordy.tip, /领主/); assert.match(hats.lordy.tip, /领主 · 队长 \(host \/ lead\)/, "tooltip 写身份全集");
