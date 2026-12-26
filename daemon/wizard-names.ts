@@ -34,7 +34,7 @@ const indexText = (n: number): string => n.toString(36).toUpperCase();
 
 /** ordinal → name; segment boundaries at 25 and 25 + 650. */
 export const autoNameAt = (ordinal: number): string => {
-  if (!Number.isSafeInteger(ordinal) || ordinal < 0) throw new Error("invalid wizard name ordinal");
+  if (!Number.isSafeInteger(ordinal) || ordinal < 0) throw new Error("invalid member name ordinal");
   if (ordinal < F) return FIRSTNAMES[ordinal]!;
   if (ordinal < F + LAP) return fullNameAt(ordinal - F);
   const rest = ordinal - F - LAP;
@@ -53,7 +53,7 @@ export const loadAutoNames = (filePath: string): ((occupied?: (name: string) => 
   const version = db.get("version");
   if (Object.keys(db.all()).some((k) => k !== "next" && k !== "version") || (existed && (next === undefined || version === undefined))
     || (next !== undefined && (!Number.isSafeInteger(next) || next < 0))
-    || (version !== undefined && ![2, 3, 4].includes(version))) throw new Error("invalid wizard name sequence");
+    || (version !== undefined && ![2, 3, 4].includes(version))) throw new Error("invalid member name sequence");
   if (version !== 4) db.merge({ version: 4, next: 0 });
   return (occupied = () => false) => {
     let ordinal = db.get("next")!;

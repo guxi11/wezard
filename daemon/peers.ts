@@ -1036,10 +1036,10 @@ export const peerMentionPart = (mentions: readonly PeerMention[], cwd = ""): Par
   return {
     text: renderReminder({ corps: "mention" }, [
       ...(rule
-        ? ["名字 tokens above are live wizards, not literal text. To involve / check / relay to one: chat_ask (it answers by chat_reply) · peek_peer — never answer for it; wizard_roster for all. A passing mention needs no tool."]
+        ? ["名字 tokens above are live members, not literal text. To involve / check / relay to one: chat_ask (it answers by chat_reply) · peek_peer — never answer for it; wizard_roster for all. A passing mention needs no tool."]
         : []),
       ...fresh.map(row),
-      ...(known.length ? [`${known.map((m) => m.tag).join(" ")}: wizards (described earlier)`] : []),
+      ...(known.length ? [`${known.map((m) => m.tag).join(" ")}: members (described earlier)`] : []),
     ]),
     keys: [...(rule ? ["rule:mention"] : []), ...fresh.map((m) => `m:.${m.tag}`)],
   };

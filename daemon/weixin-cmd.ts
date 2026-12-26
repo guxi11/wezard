@@ -64,7 +64,7 @@ const HELP = [
   "`/wx` 列出已绑定的微信",
   "`/wx bind [群名]` 出二维码, 用要绑定的那个微信扫 (约 2 分钟有效)",
   "`/wx code <配对码>` 微信上显示配对码时回填",
-  "`/wx unbind <序号|群名>` 解绑 (群聊与 wizard 保留)",
+  "`/wx unbind <序号|群名>` 解绑 (群聊与成员保留)",
 ].join("\n");
 
 const viewLine = (v: BindView): string =>
@@ -190,7 +190,7 @@ export const makeWxCommands = (d: CmdDeps) => async (ctx: WxCmdCtx, cmd: WxComma
   if (!a) return ctx.reply(`[corps] 认不出要解绑哪个: \`${cmd.arg || "(空)"}\`\n\n${renderAccounts(cfg, wx.list())}`);
   const r = wx.unbind(a.chatId);
   if (r.ok) revokeAllow(cfg, d.sourcePath, a.chatId);
-  return ctx.reply(r.ok ? `🗑️ 已解绑 \`${chatNameOf(cfg, `chat:${a.chatId}`) || a.chatId}\` (群聊、wizard 与记录保留; 微信客户端里那个对话可能还在, 但已无人应答)` : `[corps] ${r.reason}`);
+  return ctx.reply(r.ok ? `🗑️ 已解绑 \`${chatNameOf(cfg, `chat:${a.chatId}`) || a.chatId}\` (群聊、成员与记录保留; 微信客户端里那个对话可能还在, 但已无人应答)` : `[corps] ${r.reason}`);
 };
 
 // inbound 的 gate 只认这一个钩子, 不改 installInboundRouter 的签名。

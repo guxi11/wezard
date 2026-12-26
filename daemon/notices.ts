@@ -222,7 +222,7 @@ export const rosterPart = (ns: readonly Notice[], cwd: string, snap?: () => read
     return {
       text: renderReminder({ corps: "roster" }, [
         // 列义只随整表给 (每个窗口一次), 变动行不重复。c 列只在点名 `to` / chat_ask 时要看。 delegate 不点名时自己算冷热。
-        "Wizards now (truth: wizard_roster; FYI, don't reply). state: busy|parked|idle|-=no session; cache cold = waking rewrites its whole ctx.",
+        "Members now (truth: wizard_roster; FYI, don't reply). state: busy|parked|idle|-=no session; cache cold = waking rewrites its whole ctx.",
         ...renderSnapshot(table),
         ...groupRows(notes.map(([, n]) => n), cwd).map((r) => `- ${r}`),
       ]),

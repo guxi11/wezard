@@ -6766,10 +6766,10 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     // A 群的化身, 不串 B 群的); 身份在本聊天没有化身时回落锚点化身 (旧世界的跨群寻址)。
     const named = manifestationOf(wizardStore(), raw, baseOfKey(self));
     if (named && all.includes(named)) return hit(named);
-    if (named) return { ok: false, reason: `wizard '${raw}' exists but its session is not running — respawn it (spawn_wizard) or pick another` };
+    if (named) return { ok: false, reason: `member '${raw}' exists but its session is not running — respawn it (spawn_wizard) or pick another` };
     return {
       ok: false,
-      reason: `no wizard named '${raw}' — wizard_roster lists every name`,
+      reason: `no member named '${raw}' — wizard_roster lists every name`,
       candidates: all.map((k) => peerAddress(cfg, k)),
     };
   };
@@ -7916,7 +7916,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
           }
           const nextSid = empty ? await statusId() : undefined;
           if (!nextSid || nextSid === transaction.sid || (transaction.nextSid && transaction.nextSid !== nextSid)) return { ok: false, reason: "Codex native /status did not confirm the cleared thread; no retry" };
-          if (sidsClaimedByOthers(target).has(nextSid)) return { ok: false, reason: "native Codex thread belongs to another wizard" };
+          if (sidsClaimedByOthers(target).has(nextSid)) return { ok: false, reason: "native Codex thread belongs to another member" };
           transaction = { ...transaction, nextSid };
           submitted(transaction);
           const actualRollout = () => codexSessions(expandHome(backend.projectsDir), expandHome(a.runningCwd)).find((s) => s.sessionId === nextSid);
@@ -7942,7 +7942,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
             const nextPath = join(dirname(a.jsonlPath), `${nextSid}.jsonl`);
             // 绑定要 tail 的文件必须已经落盘; 还没写出来就接着等, 不先绑一个空壳。
             if (!existsSync(nextPath)) continue;
-            if (sidsClaimedByOthers(target).has(nextSid)) return { ok: false, reason: "codebuddy native session belongs to another wizard" };
+            if (sidsClaimedByOthers(target).has(nextSid)) return { ok: false, reason: "codebuddy native session belongs to another member" };
             if (transaction.nextSid && transaction.nextSid !== nextSid) return { ok: false, reason: "codebuddy native session changed after clear confirmation" };
             transaction = { ...transaction, nextSid };
             submitted(transaction);
@@ -7956,7 +7956,7 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
           if (!(await sameProcess())) return { ok: false, reason: "CLI process changed during /clear" };
           const current = sessionOnPane(backend.homeDir, pane);
           if (!current || current.sessionId === transaction.sid || current.status !== "idle" || !(await emptyComposer())) continue;
-          if (sidsClaimedByOthers(target).has(current.sessionId)) return { ok: false, reason: "native session identity belongs to another wizard" };
+          if (sidsClaimedByOthers(target).has(current.sessionId)) return { ok: false, reason: "native session identity belongs to another member" };
           if (transaction.nextSid && transaction.nextSid !== current.sessionId) return { ok: false, reason: "Claude native session changed after clear confirmation" };
           transaction = { ...transaction, nextSid: current.sessionId };
           submitted(transaction);
