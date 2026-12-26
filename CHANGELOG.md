@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **飞书话题群里发「@corps bind workspace to …」后, 引导在话题里回「[mirror] ⚠ 这场会话的记录已丢失 … 需要发 /new」** — 根因两层: ① `~/.wezard` 是指向 `~/.agentteam` 的软链, 引导 pane 的 cwd 写成 `~/.wezard/workspace`; Claude Code 按 realpath 起项目目录, spawn 却按字面路径预测 transcript (`-home-ubuntu--wezard-workspace`, 永不存在), 3s 漂移跟随拿 tmux 报的真实 cwd 一比误判成「进了 worktree」, 认领了目录里一份无关的旧会话 (0fd255c9, 25h 前), pane cap 随即按那份旧文件的 mtime 判「闲置 25h」, 把刚起、还没写过 transcript 的引导 pane 收了; ② 引导化身绑定因此留成「pane 没了 + transcript 没了」, 通用 fail-visible 分支让人去发 `/new`。现在: `spawnProjectDir` (`shared/cli-backends.ts`) 按 realpath 预测写路径, `spawn-tmux` 两处 (正常 spawn / 备用池) 走它; 读侧 `encodeProjectDir` 仍按字面 (project-links 靠它算别名目录名); 一次性的新群引导化身丢会话时 `releaseLostGuide` 直接放掉绑定、不发提示, `guideGate` 见无绑定起新引导 (其余化身仍保留绑定 + 提示, 换不换会话只由人说了算)。测试: 新 `tests/project-dir-symlink.test.ts`, `mirror-restore-identity` 源码钉更新。
+
 ### Changed
 - **BREAKING — 首次授权按接入层各用一条一次性暗号, 不再「谁先来谁拿准入」(admin 1009「按推荐」, 对应 948)** — 复用 `daemon/claim.ts`, 但按 transport 实例分: 实例键 `wecom` / `weixin` / `feishu` / `slack` / 命名账号 `feishu#sales`; 配置键 `claim.phrases.<实例键>` (≥ 8 字符, 整节 gate hidden), 没配且该实例名单为空时首次启动随机生成 (128 bit) 并**只写进 `secrets.json` (0600)** + 启动日志提示一次, 不进主配置。精确匹配; 该实例单聊里第一个发出暗号的人写进**该实例**自己的 allowFrom (企微 / 微信 = 全局 `wrc.allowFrom`; 飞书 / Slack = `transports.<kind>.allowFrom`; 命名账号 = `transports.accounts.<名>.allowFrom`, 值带 `feishu@sales:` 前缀, 不破坏 `NS_RE`) 并成为该实例 `defaultChat` (新增 `transports.*.defaultChat`, `approverDestOf` 在 approvers 之后、全局 defaultChat 之前用它); 暗号一次性, 用后摘要落 `<stateDir>/claim-state.json`, 重启不复活, 换新暗号即重新武装。
   - **行为变化 (BREAKING)**: ① 全空名单时「第一个单聊的人自动成管理员」默认**关** (`claim.autoFirstDm`, 想要旧行为显式开; 命名账号无论如何不自动认领); ② 暗号只在**单聊**里认 (原先群里发也认, principal 是整个群); ③ 暗号按实例隔离 (原先任何接入层的人都能用掉 `corps init` 的那条); ④ `corps init` 的暗号每次现生成 (原先是写死在代码里的公开字符串); ⑤ `GET /claim/status` 不再回 `phrase`, 新增 `armedInstances`; `POST /claim/start` / `POST /claim/reset` 可带 `transport` / `account` (缺省 = 企微, 老调用形状不变)。
