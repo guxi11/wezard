@@ -24,6 +24,7 @@
 | `weixin` | 全局 `wrc.allowFrom` += `chat:wx_…` (与 `/wx` 绑定同写法) | 全局 `defaultChat` 为空时补 |
 | `feishu` / `slack` (默认实例) | `transports.<kind>.allowFrom` += `feishu:ou_x` / `slack:U1` | `transports.<kind>.defaultChat` = 该单聊; 全局 `defaultChat` 为空时顺手补 |
 | 命名账号 `feishu#sales` | `transports.accounts.sales.allowFrom` += `feishu@sales:ou_x` | `transports.accounts.sales.defaultChat` = `feishu@sales:user:ou_x`; 全局 `defaultChat` 为空时补 |
+| 命名账号 `wecom#b2` | `transports.accounts.b2.allowFrom` += `wecom@b2:<userid>` | `transports.accounts.b2.defaultChat` = `wecom@b2:user:<userid>`; 全局 `defaultChat` 为空时补 (与飞书一致, 不为空不动) |
 
 - 写的是**这个实例**自己的名单 (全局名单只有企微 / 微信用), 所以一次飞书认领不会让这个人在 Slack / 企微上也被放行。
 - 前缀与 [`shared/account-ns.ts`](../shared/account-ns.ts) 的 `NS_RE` 一致: 默认账号 `feishu:`, 命名账号 `feishu@<账号>:`。

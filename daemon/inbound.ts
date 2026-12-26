@@ -1,5 +1,5 @@
 // Inbound text router. Hands the message off to the mirror bridge.
-import { DEFAULT_ACCOUNT, isNamedWecom, isNamespaced } from "../shared/account-ns.js";
+import { DEFAULT_ACCOUNT, isNamedWecom, isNamespaced, parseNs } from "../shared/account-ns.js";
 import { claimGroup, claimedOwner, nativeKeyOf, type GroupClaims } from "../shared/chat-owner.js";
 import { allowFromOf } from "../shared/instance-policy.js";
 import { transportNameOf } from "../shared/room-class.js";
@@ -39,7 +39,7 @@ import { endsWithBotFooter } from "../shared/message-footer.js";
 import { hookModePath, readHookMode, writeHookMode } from "../shared/hook-mode.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { openSilentPlaceholder, type HumanLine, type ReplyHandle } from "../shared/transport.js";
-import type { TransportRegistry } from "./transports.js";
+import { isDetached, type TransportRegistry } from "./transports.js";
 import { framesOfLine, type MentionFacts } from "./transport/line-frame.js";
 import { wecomHandleOf, wecomRoomOf } from "./transport/wecom/index.js";
 import { statSync } from "node:fs";
@@ -627,7 +627,7 @@ export interface InboundOpts {
   transports?: Pick<TransportRegistry, "byId" | "send">;
   /** 同群归属 (契约 §4): 原生群键 (`feishu:chat:C`, 账号段去掉) → 账本里最早建立该群 room 的账号 (默认账号 = "default"); 没有 = undefined。
    *  缺省 = 不设闸 (老接线 / 单账号测试)。 */
-  chatOwnerOf?: (nativeKey: string) => string | undefined;
+  chatOwnerOf?: (nativeKey: string, alive?: (account: string) => boolean) => string | undefined;
   /** 引导在途状态 (onboarding.json)。daemon 传一份共享实例 —— 否则 /onboarding/bind 那边
    *  finish 的是一份自己现读的盘, 与这里的在途表各算各的。缺省 = 自己读。 */
   onboarding?: OnboardingStore;
@@ -1559,7 +1559,16 @@ export const installInboundRouter = (
     if (!native || !opts.chatOwnerOf) return true;
     const mine = line.account ?? DEFAULT_ACCOUNT;
     const now = Date.now();
-    const ledger = opts.chatOwnerOf(native);
+    // 主人实例已不在 registry (账号被删 / 被拒) 或被摘 (认证失败 / 被踢 / 已停) = 它不再占主人位: 账本里只数还活着的实例的 room, 当前 bot 照常接待并照先到先得重新落主。
+    // 默认企微永远算活着 (它的 fatal 是整个 daemon 退出, 不会出现「默认 bot 被摘」)。
+    const kind = parseNs(native)?.kind ?? "wecom";
+    const alive = (acct: string): boolean => {
+      if (!opts.transports) return true;
+      if (kind === "wecom" && acct === DEFAULT_ACCOUNT) return true;
+      const t = opts.transports.byId(kind, acct);
+      return !!t && !isDetached(t);
+    };
+    const ledger = opts.chatOwnerOf(native, alive);
     if (ledger) groupClaims.delete(native);
     const authorized = isAllowed(allowFromOf(cfg, line.transport, line.account), authPrincipals(msg));
     const owner = ledger ?? claimedOwner(groupClaims, native, now) ?? (authorized ? claimGroup(groupClaims, native, mine, now) : undefined);

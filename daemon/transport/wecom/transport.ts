@@ -27,6 +27,7 @@ import { inboxName, saveToInbox, sniffExt } from "../../media.js";
 import { reachable } from "../../reach.js";
 import type { DaemonWs } from "../../ws.js";
 import { DEFAULT_ACCOUNT, validAccountName } from "../../../shared/account-ns.js";
+import { isTerminalWsPhase } from "../../../shared/transport-view.js";
 import { defaultWecomAddr, makeNamedWecomAddr } from "./addr.js";
 import { cardActionOf, cardPrelude, renderTemplateCard, type RenderLimits, type WecomClickHandle } from "./card.js";
 import { clone, type Frame } from "./frame.js";
@@ -112,6 +113,8 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
 
   const addrOf = wa.addrOf;
   const connected = (): boolean => client.isConnected;
+  /** 断线的失败形: 命名实例已被摘 (停 / 认证失败 / 被踢) = 不会再回来, 不可重试 (room 泵别再按退避死磕); 其余 = 等重连的可重试。默认 bot 不看 ws 阶段, 与老版本一致。 */
+  const down = (): SendResult => (account && isTerminalWsPhase(deps.ws?.status().phase) ? fail("account_detached", false) : fail("ws_disconnected", true));
 
   // ── 出站 ──────────────────────────────────────────────────────────────
 
@@ -161,7 +164,7 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
   };
 
   const send = async (addr: Addr, m: OutMsg): Promise<SendResult> => {
-    if (!connected()) return fail("ws_disconnected", true);
+    if (!connected()) return down();
     const md = textOf(m);
     const files = m.files ?? [];
     try {
@@ -179,7 +182,7 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
   };
 
   const createThread = async (container: string, m: OutMsg): Promise<SendResult & { root?: string }> => {
-    if (!connected()) return fail("ws_disconnected", true);
+    if (!connected()) return down();
     try {
       const { media, lost } = await uploadTopicMedia(container, m.files ?? []);
       const r = await sendTopicPostRaw(client, log, container, textOf(m), media);
@@ -250,7 +253,7 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
   };
 
   const sendCard = async (addr: Addr, c: Card): Promise<SendResult> => {
-    if (!connected()) return fail("ws_disconnected", true);
+    if (!connected()) return down();
     if (addr.kind === "thread" || isTopic(addr.chat)) {
       return fail(`topic_card_no_target:${addr.kind === "thread" ? `${addr.container}/${addr.root}` : addr.chat}`);
     }

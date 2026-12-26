@@ -11,6 +11,9 @@ export interface EndpointView {
   up: boolean;
 }
 
+/** 企微长连接已进终态 (被停 / 认证失败 / 被踢下线): 不会再自己回来。命名实例据此让出同群主人位、出站立即失败、切网不再重连。 */
+export const isTerminalWsPhase = (phase: string | undefined): boolean => phase === "stopped" || phase === "failed" || phase === "kicked";
+
 export interface EndpointSwitches { wecom: boolean; weixin: boolean }
 
 export const endpointViews = (

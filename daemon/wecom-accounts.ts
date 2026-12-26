@@ -9,6 +9,7 @@ import type { Logger } from "pino";
 import { DEFAULT_ACCOUNT, instanceKey } from "../shared/account-ns.js";
 import type { Config } from "../shared/config.js";
 import type { InboundSink, Transport } from "../shared/transport.js";
+import { isTerminalWsPhase } from "../shared/transport-view.js";
 import type { TransportRegistry } from "./transports.js";
 import { createWecomTransport } from "./transport/wecom/index.js";
 import { startWs as realStartWs, type DaemonWs } from "./ws.js";
@@ -23,13 +24,14 @@ export interface NamedWecomPlan {
 
 /** 配置里的命名企微 bot: 同一个 botId 只能有一条活跃连接 (服务端踢旧连接, SDK 被踢后不再重连), 所以 botId 与默认 bot / 先配置的命名 bot 重复的整条拒掉。 */
 export const planNamedWecom = (cfg: Pick<Config, "bot" | "transports">): NamedWecomPlan => {
-  const seen = new Map<string, string>(cfg.bot.botId ? [[cfg.bot.botId, "default"]] : []);
+  // botId 比较前 trim (与 init-plan 同口径): 两处写法只差首尾空白的也是同一个 bot。
+  const seen = new Map<string, string>(cfg.bot.botId.trim() ? [[cfg.bot.botId.trim(), "default"]] : []);
   const plan: NamedWecomPlan = { accounts: [], rejected: [] };
   for (const [name, a] of Object.entries(cfg.transports.accounts)) {
     if (a.kind !== "wecom") continue;
-    const dup = seen.get(a.botId);
+    const dup = seen.get(a.botId.trim());
     if (dup) { plan.rejected.push([name, `botId 与账号 ${dup} 重复 (同一个 bot 两处连接会互相踢下线)`]); continue; }
-    seen.set(a.botId, name);
+    seen.set(a.botId.trim(), name);
     plan.accounts.push([name, { botId: a.botId, secret: a.secret, websocketUrl: a.websocketUrl }]);
   }
   return plan;
@@ -56,6 +58,10 @@ export const createNamedWecom = (account: string, bot: WecomAcctCfg, d: NamedWec
   });
   return { account, transport, ws };
 };
+
+/** 切网后原地重建命名实例的连接 —— 已进终态的 (停 / 认证失败 / 被踢) 跳过: 再 connect 只会反复认证失败刷日志, 被踢的还会把对端踢下线, 摘掉的实例甚至会成为不收消息的空连接。返回重连了几条。 */
+export const reconnectLive = (wss: readonly Pick<DaemonWs, "status" | "reconnect">[], reason: string): number =>
+  wss.filter((w) => !isTerminalWsPhase(w.status().phase)).map((w) => w.reconnect(reason)).length;
 
 /** 命名企微实例的 lifecycle fatal (认证失败 / 重连耗尽) → 停掉**该实例** (释放连接与订阅), 其余一概不碰。别的实例 / 默认 bot 的 fatal 不归这里管。 */
 export const detachOnFatal = (registry: Pick<TransportRegistry, "byKey">, log: Logger): InboundSink["lifecycle"] => (e) => {

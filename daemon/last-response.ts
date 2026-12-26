@@ -24,6 +24,7 @@ const chatPrincipalOf = (chatid: string): string => {
   if (/^(chat|user|group):/.test(bare)) return bare;
   return bare.startsWith("wr") ? `chat:${bare}` : `user:${bare}`;
 };
+import { isNamespaced } from "../shared/account-ns.js";
 import { withMessageFooter, withoutMessageFooter, type MessageFooterPolicy } from "../shared/message-footer.js";
 
 export interface ResponseFormatContext {
@@ -63,8 +64,12 @@ export const errText = (e: unknown): string => {
   return f?.message ?? (f?.errcode !== undefined ? `errcode=${f.errcode} ${f.errmsg ?? ""}`.trim() : String(e));
 };
 
+/** 带命名空间的 room (`wecom@b2:user:alice` / `feishu@sales:chat:oc_x`) 整串当键: 剥掉前缀会让两个 bot 的同名 userid 撞同一格, 互相覆盖。
+ *  不带命名空间 (默认企微, 老版本) 仍是裸 chatid / userid, 一字不变。写侧 (registry 出站中间件) 用同一个函数取键。 */
+export const lastKeyOf = (room: string, bareChat: string): string => (isNamespaced(room) ? room : bareChat);
+
 export const getLastResponse = (target: string): string | undefined =>
-  lastByBareId.get(principalToBare(target));
+  lastByBareId.get(isNamespaced(target) ? target : principalToBare(target));
 
 const record = (bareId: string, content: string): void => {
   if (!bareId || !content) return;

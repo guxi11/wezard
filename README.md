@@ -473,6 +473,8 @@ corps reload
 **已知限制**：
 
 - **命名企微 bot（`kind:"wecom"`）**：只支持私聊和普通群；**没有频道 / 话题帖**、没有微信、不装企微的补丁栈（见 [docs/transports.md](docs/transports.md)「企业微信的第二个及更多 bot」）。每个 bot 的 `botId` 必须全局唯一——同一个 bot 在两处连接会互相踢下线（重复的命名账号启动时被拒，日志里有 `wecom account rejected`）。**没有真机验证记录**（只有假 WSClient 的自动化测试）。
+- 命名企微的 `approvers` / `allowFrom` 要写带前缀的 id（`wecom@b2:<userid>`），全局名单里的裸 userid 放行 / 批准不了它；详见 [docs/transports.md](docs/transports.md)。
+- 定时任务的预告（`announce`）仍直连默认企微 client，发往命名企微 / 飞书目标会被拒绝（任务本身照常触发）——补丁栈的已知遗留。
 - 个人微信只有一份全局配置，要多个号靠多次 `/wx bind`。
 - 没有镜像会话的审批请求（卡无处可去）发往**全局** `approval.approvers[0]`，没配则 `defaultChat`，**不按实例的 `approvers` 走**；实例 `approvers` 只管谁点了算数。
 - 换群主人没有命令，要人工处理 room 账本。

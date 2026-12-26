@@ -439,7 +439,7 @@ const Account = z.discriminatedUnion("kind", [FeishuAcct, SlackAcct, WecomAcct])
 const Transports = z.object({
   feishu: Feishu.merge(PerAccount).optional().describe("飞书传输 (默认实例, 账号名 default; 老形状); 缺省 = 不启用"),
   slack: Slack.merge(PerAccount).optional().describe("Slack 传输 (默认实例, 账号名 default; 老形状); 缺省 = 不启用"),
-  accounts: z.record(Account).default({}).describe("命名实例: {<账号名>: {kind: feishu|slack, ...凭据}}, 同一平台可多个 bot。账号名见 shared/account-ns.ts (小写字母开头, ≤20, 不能叫 default); room / 人 id 带 `<kind>@<账号>:` 前缀, 默认实例的 id 与老版本一字不变")
+  accounts: z.record(Account).default({}).describe("命名实例: {<账号名>: {kind: feishu|slack|wecom, ...凭据}}, 同一平台可多个 bot。账号名见 shared/account-ns.ts (小写字母开头, ≤20, 不能叫 default); room / 人 id 带 `<kind>@<账号>:` 前缀, 默认实例的 id 与老版本一字不变")
     .superRefine((v, ctx) => {
       for (const k of Object.keys(v)) if (!validAccountName(k)) ctx.addIssue({ code: "custom", path: [k], message: "账号名要求小写字母开头、≤20 字符的 [a-z0-9_-], 且不能叫 default" });
     }),
@@ -599,7 +599,7 @@ export const ConfigSchema = z.object({
   models: hot(Models.default({}).describe("按任务难度分档的模型 / effort, 以及管家档位")),
   sync: knob(Sync.default({ targets: [] }).describe("把 MCP / hook 注册写进各 CLI 的 settings.json; 改完跑 `corps sync` 才生效"), { gate: "card" }),
   weixin: Weixin.default({}).describe("微信 ClawBot 通道: 扫码绑定、收发节流"),
-  transports: knob(Transports.default({}).describe("新增 IM 传输 (飞书 / Slack) 的凭据与开关; 企微 / 微信仍用 bot / weixin"), { gate: "hidden" }),
+  transports: knob(Transports.default({}).describe("新增 IM 传输 (飞书 / Slack / 命名企微 bot) 的凭据与开关; 默认企微 bot / 微信仍用 bot / weixin"), { gate: "hidden" }),
   claim: knob(Claim.default({}).describe("首次授权暗号: 每个接入层各一条一次性暗号 (docs/claim.md)"), { gate: "hidden" }),
   external: knob(External.default({}).describe("外部 agent 接入 (CoC): 总开关 + 调用方与接待成员; 口令在 <corps home>/external/"), { gate: "card", apply: "hot" }),
   svr: Svr.default({}).describe("独立详情中转服务 (corps svr); svr 自己启动时读, 改完重启 svr 才生效"),

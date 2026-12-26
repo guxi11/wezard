@@ -6,6 +6,7 @@
 //  - 出站中间件: `use({name, before?, after?})`。before 依序改写 / 丢弃一条出站 (今天 installResponseTracker 的 footer / 空消息 gate),
 //    after 看结果 (记账); 对所有传输一视同仁。本节点不挂任何中间件, 只留挂点。
 //  - 入站: `start(sink)` 把每个传输的 sink 汇成同一个: 下游只订阅一处, 不必知道有几个传输。
+import { isTerminalWsPhase } from "../shared/transport-view.js";
 import { DEFAULT_ACCOUNT, instanceKey, parseNs } from "../shared/account-ns.js";
 import { isBoundId } from "../shared/room-kind.js";
 import type { Addr, Card, CardAction, HumanLine, InboundSink, OutMsg, ReplyHandle, SendResult, Transport, TransportId, TransportStatus } from "../shared/transport.js";
@@ -65,6 +66,12 @@ const acctOf = (t: Transport): { account?: string } => (t.account && t.account !
 const keyOf = (t: Transport): string => instanceKey(t.id, t.account);
 /** start 的 only / except 项是否点中这个实例: 整类 (kind) 或单实例 (instanceKey)。 */
 const selects = (t: Transport, items: readonly string[]): boolean => items.includes(t.id) || items.includes(keyOf(t));
+
+/** 命名企微实例已被摘 (ws 阶段 stopped / failed / kicked): 连接不会再回来 —— 出站立即失败 (不等 30s)、切网不再重连、同群主人位让出。
+ *  只有带 ws 状态的传输 (企微) 会是 true; 默认 bot 不看这个 (它的 fatal = 整个 daemon 退出, 老语义不动)。 */
+export const isDetached = (t: Transport | undefined): boolean => {
+  return isTerminalWsPhase((t?.status().detail?.ws as { phase?: string } | undefined)?.phase);
+};
 
 const noTransport = (room: string): SendResult => ({ ok: false, reason: `no transport for room ${room}`, retryable: false });
 

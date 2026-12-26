@@ -17,7 +17,7 @@ import { bindCliBackends, projectDirsFor, type CliBackendName } from "../shared/
 import { bindCodexStateDir } from "../shared/codex.js";
 import { isNamedWecom } from "../shared/account-ns.js";
 import { startWs, type DaemonWs } from "./ws.js";
-import { createNamedWecom, detachOnFatal, planNamedWecom } from "./wecom-accounts.js";
+import { createNamedWecom, detachOnFatal, planNamedWecom, reconnectLive } from "./wecom-accounts.js";
 import { startWeixin } from "./weixin.js";
 import { installWeixinPort } from "./weixin-port.js";
 import { bindWxCommands, makeOnBound, makeWxCommands, routeSendMedia, wecomBindSink, weixinSendMedia, wxAdmins, wxRoutes } from "./weixin-cmd.js";
@@ -55,7 +55,7 @@ import { EMPTY_FACTS, type WorldFacts, type WorldFactWizard } from "../shared/wo
 import { clearAutoWindow, initAutoWindowPersistence, setAutoWindow } from "./session-cache.js";
 import { chatOutboundMiddleware, routeRegistryMedia, fileRouteOf, makeMessageHandler, mayCoverPlaceholder, planOutbound, registryRoomOf, topicOutboundSource } from "./outbound.js";
 import { chatOwnerIn } from "../shared/chat-owner.js";
-import { createTransportRegistry } from "./transports.js";
+import { createTransportRegistry, isDetached } from "./transports.js";
 import { endpointLines, endpointViews } from "../shared/transport-view.js";
 import { wecomConfigured } from "./ws.js";
 import { createWecomTransport, type TopicRoomFacts } from "./transport/wecom/index.js";
@@ -342,7 +342,8 @@ const main = async (): Promise<void> => {
   const namedWs: DaemonWs[] = [];
   const netWatch = startNetWatch(log.child({ mod: "net" }), (from, to) => {
     ws.reconnect(`network changed: ${from || "<offline>"} → ${to}`);
-    for (const w of namedWs) w.reconnect(`network changed: ${from || "<offline>"} → ${to}`);
+    // 已被摘的命名实例不重连 (reconnectLive); 默认 bot 照旧。
+    reconnectLive(namedWs, `network changed: ${from || "<offline>"} → ${to}`);
     wx.kick(`network changed → ${to}`);
   });
   // 微信 ClawBot: 每个扫码绑定的微信用户 = 一个群聊 `chat:wx_…`。分流层装在 tracker 里面 (先装) ——
@@ -446,6 +447,7 @@ const main = async (): Promise<void> => {
     policy: (chatid, ctx) => ctx?.account && ctx.transport === "wecom"
       ? { url: chatUrlFor(cfg.daemon, baseOfKey(ctx.room)), principal: baseOfKey(ctx.room) }
       : responseFormatPolicy(cfg, { chatid }, (target) => chatUrlFor(cfg.daemon, target)),
+    detached: (ctx) => !!ctx.account && ctx.transport === "wecom" && isDetached(registry.byId("wecom", ctx.account)),
     up: (ctx) => ctx?.account && ctx.transport === "wecom" ? (registry.byId("wecom", ctx.account)?.status().up ?? false) : ws.client.isConnected,
     log: log.child({ mod: "chat-gate" }),
     maxBytes: () => cfg.wrc.mirror.chunkBytes,
@@ -470,7 +472,7 @@ const main = async (): Promise<void> => {
   /** 注入头 #hash8 → room 全 id (mirror 的 turn-opening 回读用; room 块里回填)。 */
   let roomOfHashHook: (hash: string) => string | undefined = () => undefined;
   /** 同群归属 (多账号契约 §4): 账本就绪后接上, 之前 = 没有主人 (放行)。 */
-  let chatOwnerHook: (nativeKey: string) => string | undefined = () => undefined;
+  let chatOwnerHook: (nativeKey: string, alive?: (account: string) => boolean) => string | undefined = () => undefined;
   /** room 泵注入成功的 touch (看门狗活动时钟; 同上, room 块里回填)。 */
   let roomActivityTouch: (target: string) => void = () => undefined;
   /** 这个源 (人话行的发生源) 的答复是否只能落进频道评论区。那些源上不开占位气泡 ——
@@ -603,7 +605,7 @@ const main = async (): Promise<void> => {
       if (store) void bridge.newSession(a.principal, settleName(store, chatNameOf(cfg, a.principal), a.principal) || a.principal, { silent: true })
         .catch(() => undefined);
     }
-  }   }, sourcePath, (w, c) => guardCharter(w, c), { claims, onboarding, viaSink: true, transports: registry, chatOwnerOf: (k) => chatOwnerHook(k),
+  }   }, sourcePath, (w, c) => guardCharter(w, c), { claims, onboarding, viaSink: true, transports: registry, chatOwnerOf: (k, alive) => chatOwnerHook(k, alive),
     sourceRoute: (base, o) => sourceRouteHook?.(base, o),
     channelRoom: (base) => { const r = postRefOf(cfg, base); return r?.post ? channelRoomFor?.(r.channel, r.post, base) : undefined; },
     guideInbound: (a) => (guideInboundHook ? guideInboundHook(a) : Promise.resolve({ ok: false, reason: "room 接线还没就绪" })),
@@ -1489,7 +1491,7 @@ const main = async (): Promise<void> => {
       log: (msg, extra) => log.info({ mod: "room", ...(extra ?? {}) }, "room-archive: " + msg),
     });
     roomOfHashHook = (h) => roomStore.roomByHash(h);
-    chatOwnerHook = (k) => chatOwnerIn(roomStore, k);
+    chatOwnerHook = (k, alive) => chatOwnerIn(roomStore, k, alive);
     roomHostsOfChannel = (topic) => [...new Set([...topicRoomsOf(cfg, topic, roomStore.ids()), ...postsOfChannel(cfg, topic).filter((b) => roomStore.ids().includes(b))])]
       .flatMap((r) => {
         const s = roomState(r);
