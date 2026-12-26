@@ -57,7 +57,7 @@ const facts: WorldFacts = {
   ...EMPTY_FACTS, absent: undefined,
   wizards: [
     w({ target: "chat:g#lead", name: "L", model: "claude-opus-5-5", effort: "high", tier: "ultra", lead: true }),
-    w({ target: "chat:g#cold", name: "C", alive: false, tier: "light" }),
+    w({ target: "chat:g#cold", name: "C", alive: false, tier: "light", steward: true }),
     w({ target: "chat:g#old", name: "O" }),
   ],
 };
@@ -69,4 +69,6 @@ assert.deepEqual(by("chat:g#lead").smarts, { level: 5, tier: "ultra", note: "Opu
 assert.deepEqual(by("chat:g#cold").smarts, { level: 2, tier: "light" });
 assert.ok(!("lead" in by("chat:g#cold")), "非 lead 不带字段");
 assert.ok(!("smarts" in by("chat:g#old")) && !("effort" in by("chat:g#old")), "老快照: 字段整个缺席, 不是 undefined 值");
+assert.equal(by("chat:g#cold").steward, true, "领主标记带到节点 (rolepage 戴领主冠)");
+assert.ok(!("steward" in by("chat:g#lead")) && !("steward" in by("chat:g#old")), "非领主 / 老快照: 不带 steward 字段");
 console.log("world-smarts: ok");
