@@ -68,7 +68,7 @@ export const KIND_SPECS: Readonly<Record<RoomKindV2, KindSpec>> = {
   },
   dm: {
     bound: false, wakeHostOnHuman: false, onboarding: false, hostByContainer: false, writable: false, mark: "私",
-    requires: [], wants: [], degrade: "wizard 之间, 不过传输",
+    requires: [], wants: [], degrade: "成员之间, 不过传输",
   },
   adhoc: {
     bound: false, wakeHostOnHuman: false, onboarding: false, hostByContainer: false, writable: false, mark: "临",

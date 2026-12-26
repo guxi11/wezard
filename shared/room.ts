@@ -66,7 +66,7 @@ export type RoomKind = "wecom-group" | "wecom-dm" | "topic-post" | "channel" | "
 /** 两个 wizard 的 dm room: uid 排序后 \`|\` 拼接, 同一对唯一。名字 / target 绝不进 id。 */
 export const dmRoomId = (a: string, b: string): string => {
   if (!isUid(a) || !isUid(b)) throw new Error("dmRoomId: both sides must be uids (got " + a + ", " + b + ")");
-  if (a === b) throw new Error("dmRoomId: a wizard has no dm with itself");
+  if (a === b) throw new Error("dmRoomId: a member has no dm with itself");
   return "dm:" + [a, b].sort().join("|");
 };
 export const adhocRoomId = (randomHex: string): string => {
@@ -712,7 +712,7 @@ export const judgeActivate = (
     return { ok: false, status: 409, reason: "activate 只能激活本 room 最后一条人话 (它之后还有人说话)" };
   if (wasActivated(s, target.id)) return { ok: false, status: 409, reason: "这条人话已经被激活过: " + target.id };
   const bad = to.find((t) => t.kind !== "wizard" || !s.members.has(whoKey(t)));
-  if (bad) return { ok: false, status: 400, reason: "只能激活本 room 的 wizard 成员: " + bad.id };
+  if (bad) return { ok: false, status: 400, reason: "只能激活本 room 的 agent 成员: " + bad.id };
   return { ok: true };
 };
 
@@ -775,8 +775,8 @@ export const judge = (s: RoomState, d: Draft, ctx: JudgeCtx): Verdict => {
     if (s.msgs.some((m) => m.seq > target.seq && m.author.kind === "human" && m.kind === "say"))
       return fail(409, "activate 只能激活本 room 最后一条人话 (它之后还有人说话)");
     if (wasActivated(s, target.id)) return fail(409, "这条人话已经被激活过: " + target.id);
-    if ((d.to ?? []).length > 1) return fail(400, "activate 至多激活一个 wizard");
-    if ((d.to ?? []).some((t) => t.kind !== "wizard")) return fail(400, "activate 只能激活 wizard");
+    if ((d.to ?? []).length > 1) return fail(400, "activate 至多激活一个成员");
+    if ((d.to ?? []).some((t) => t.kind !== "wizard")) return fail(400, "activate 只能激活成员");
   }
 
   // ③ status 写入权: 只有 holder (人超集; error 只有 daemon)
@@ -817,7 +817,7 @@ export const judge = (s: RoomState, d: Draft, ctx: JudgeCtx): Verdict => {
     const outsiders = given.filter((t) => !s.members.has(whoKey(t)));
     if (outsiders.length) return fail(409, "这些不是本 room 成员: " + outsiders.map((t) => t.id).join(", ") + " — 先邀请, 或改去 dm room");
   }
-  if ((d.kind === "ask" || d.kind === "task") && !given.some((t) => t.kind === "wizard" || t.kind === "human")) return fail(400, d.kind + " 至少点名一个 wizard 或人成员");
+  if ((d.kind === "ask" || d.kind === "task") && !given.some((t) => t.kind === "wizard" || t.kind === "human")) return fail(400, d.kind + " 至少点名一个 agent 成员或人");
   // judge 自己补的收话人 (落进行里, 重放不再推断): need → 被反问的人 (开 need duty); 人话关账 → 提问的 wizard。
   const addressees = judgeAddressees(s, d, re, status, closes, ctx);
   const to = [...given, ...addressees.filter((a) => !given.some((t) => sameWho(t, a)))];
@@ -826,7 +826,7 @@ export const judge = (s: RoomState, d: Draft, ctx: JudgeCtx): Verdict => {
   if (d.interrupt) {
     if (d.kind !== "ask" && d.kind !== "task" && d.kind !== "say") return fail(400, "interrupt 只用于 chat_ask / chat_say");
     const targets = to.filter((t) => t.kind === "wizard");
-    if (!targets.length) return fail(400, "interrupt 要点名被打断的 wizard");
+    if (!targets.length) return fail(400, "interrupt 要点名被打断的成员");
     const host = roomHost(s);
     const allowed = (t: Who): boolean => isHuman || sameWho(host, d.author) || !!ctx.isParent?.(d.author, t);
     const denied = targets.filter((t) => !allowed(t));
