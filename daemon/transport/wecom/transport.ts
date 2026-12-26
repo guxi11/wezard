@@ -99,7 +99,8 @@ export const createWecomTransport = (deps: WecomDeps): Transport => {
   const caps: TransportCaps = {
     markdown: "wecom",
     get maxTextBytes(): number { return cfg.wrc.mirror.chunkBytes; },
-    placeholder: { windowMs: WECOM_PLACEHOLDER_WINDOW_MS },
+    // 命名账号: 占位气泡由 daemon 持句柄收口 (bubble-table 的句柄项, 句柄带 account 落盘, reload 后仍回原 bot 的连接); 默认 bot 走 frame 表 (老路径, 不动)
+    placeholder: account ? { windowMs: WECOM_PLACEHOLDER_WINDOW_MS, hold: true } : { windowMs: WECOM_PLACEHOLDER_WINDOW_MS },
     cards: "native",
     cardUpdateWindowMs: WECOM_CARD_UPDATE_WINDOW_MS,
     threads: !account,
