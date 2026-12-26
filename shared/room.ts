@@ -592,16 +592,32 @@ export const outboundSourceOf = (row: Pick<MsgRow, "kind" | "re" | "room">, rowO
  *  盖的流与这行的目标源是同一个 —— 不是就别盖, 免得把回复塞进另一个源的流里。 */
 export const bubbleSourceOf = (row: Pick<MsgRow, "src" | "room">): string => row.src || row.room;
 
-/** 人话行的占位气泡由**第一条** re 它且带正文的 reply 覆盖; 之后的作为新消息。 */
+/** 人话行的占位气泡由谁覆盖 (纯, 按账本序重放, 每张气泡只盖一次; 返回被盖的人话行 id):
+ *  1. 第一条 re 它且带正文的 reply (re 的几条都算盖过, 之后的作为新消息);
+ *  2. 没人 re 它时 —— wizard 带正文的 say 盖「它此刻持有未关 duty、最近一条还没盖过」的带气泡人话行。
+ *     (chat_say 答复不带 re 是常态; 不认就留下一张「处理中」到 duty 关账 / 到期才撤。)
+ *  非持有者的 say 不盖: 持账才说明这句话是在答那一行。 */
 export const coversBubble = (s: RoomState, row: MsgRow): string | undefined => {
-  if (row.kind !== "reply" || !row.text.trim()) return undefined;
-  for (const re of row.re ?? []) {
-    const target = s.byId.get(re);
-    if (!target?.bubble) continue;
-    const earlier = s.msgs.some((m) => m !== row && m.kind === "reply" && m.text.trim() && m.seq < row.seq && (m.re ?? []).includes(re));
-    if (!earlier) return re;
-  }
-  return undefined;
+  const bubbles = s.msgs.filter((m) => m.bubble);
+  if (!bubbles.length) return undefined;
+  const heldAt = (m: MsgRow, id: string): boolean =>
+    [...s.duties.values()].some((d) => d.msg === id && holderMatches(s, d, m.author) && (!d.closed || (s.byId.get(d.closed.by)?.seq ?? 0) > m.seq));
+  const covered = new Set<string>();
+  const step = (m: MsgRow): string | undefined => {
+    if (!m.text.trim()) return undefined;
+    if (m.kind === "reply") {
+      const targets = (m.re ?? []).filter((id) => s.byId.get(id)?.bubble);
+      const first = targets.find((id) => !covered.has(id));
+      targets.forEach((id) => covered.add(id));
+      return first;
+    }
+    if (m.kind !== "say" || m.author.kind !== "wizard") return undefined;
+    const hit = bubbles.filter((b) => b.seq < m.seq && !covered.has(b.id) && heldAt(m, b.id)).reduce<MsgRow | undefined>((best, b) => (!best || b.seq > best.seq ? b : best), undefined);
+    if (hit) covered.add(hit.id);
+    return hit?.id;
+  };
+  for (const m of s.msgs) if (m.seq < row.seq && m.seq > bubbles[0]!.seq) step(m);
+  return step(row);
 };
 
 // ── append 前的判定 ────────────────────────────────────────────────────
