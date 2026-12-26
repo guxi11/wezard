@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-26
+
+### Changed
+- **回复头统一为 `🫡 名字：`, 不再按档位换 emoji (人 a519e283.182 / .194)** — 进 IM 的每一处 (回复头 / 链接头 / peer 轮头、卡片徽标、审批卡 Source 行 `🫡 .name`、`created` 回执、`/help` 说明、会话列表兜底、宪章「回复头自动带 …」) 都用 `shared/brand-ids.ts` 的 `BRAND_EMOJI` (全仓唯一写 🫡 的地方); 所有成员同一个。档位 emoji (`TIER_EMOJI` / `tierEmoji`) 只留给 rolepage (头像 / 图例 / role-render)。读侧 `SIGIL_SRC` 认 🫡 + 旧五档 🤴🧑‍✈️👮🤠👷 + 旧 🧙 (带不带 VS16), 旧 transcript / 账本行的发话人照常解析; 不认无前缀的 `名字：` 头 (从未发布, 认了会把人话「张三：…」误剥)。测试 `tests/tier-emoji.test.ts` 重写 (各档写侧都是 🫡、写读往返、旧 6 种头 + 🫡 头解析剥离、人话不被当头、源码扫描 🫡 只出现在 brand-ids.ts), `charter` / `strict-new-ack` / `message-format` / `message-footer` / `cut-room-chunks` / `transport-wecom` 期望值同步。
+- **术语: 「类」/「管家类」→「管家」, 「类实例」→「分身」, 原「分身」(clone_wizard 复制已读上下文的新会话) →「克隆」(人 a519e283.171)** — 宪章 (出身行、名册行「管家 X」「克隆 …」、「## 本管家公告」、工具清单)、MCP 工具描述 (`clone_wizard` / `wizard_whoami` / `wizard_identity` / `wizard_roster` / `wizard_remember` / `onboard_bind`)、daemon 回包与系统行、`/help` / `/peers`、`.me` 改称「个人克隆」、`shared/config.ts` describe、README / 技术说明 / dev-guide / transports / room 契约等文档。传输层的「实例」(暗号实例键、命名账号实例) 是另一个概念, 不改。
+  - **标识符不改** (`clone_wizard`、`classes` 参数、`classes.json`、`className` 等配置键与字段), 理由同 0.2.0。
+  - 读侧新旧都认: 出身行 `BORN_LINE` 认「的克隆」与老宪章「的分身」, 定时任务「建 agent」意图认克隆 / 分身。测试 `tests/charter.test.ts` 新增 7 种渲染, 断言不含「类实例」与作术语的「类」、克隆出身行写「的克隆」。
+
+### Fixed
+- **daemon 重启时的自愈会把人 / 成员邀请、点名入座的外来管家分身踢出 room, 再把本 room 的分身补成 host** (飞书话题帖里 lisct-1 被换成 -8) — `daemon/steward-repair.ts` `foreignClassMembers` 原先不看成员是怎么进来的; 现在只把 daemon 自己落的座位 (`by` = daemon 且 `via` 为 invite / founder, 即旧 bind-existing 的写法) 当坏数据, 人 / 成员邀请、点名、批准、spawn 入座的一律保留, 也不为它补本 room 分身。测试 `tests/steward-instance.test.ts` ④b (四种明确入座不踢不补不写) + 原坏数据场景仍被修。遗留: 已被踢掉的分身不会自动回来, 要人重新邀请。
+
 ## [0.2.1] - 2026-12-26
 
 ### Added
@@ -111,7 +122,8 @@
 - **`wezard update` / `uninstall` 跟上 npm 包名 `corps-cli`, 并迁走旧全局包** — `cli/wezard.sh update` 的 `npm view` / `npm root -g` 下的目录 / `npm i -g` / 各条提示全部改为 `corps-cli` (命令名 `agentteam` / `wezard*`、状态目录、插件与 marketplace 名 `wezard@wezard-local` 不变); `uninstall` 末尾提示、重装提示、帮助行同步。机器上全局装的还是旧包 `wezard` (或占位包 `agentcorps` / `squadchat`) 时, 它们与 corps-cli 提供同名 bin, 直接 `npm i -g corps-cli` 会 `EEXIST`: 现在「已是最新」只按 corps-cli 的全局目录判, 有旧包 (哪怕 corps-cli 已最新) 一律算需要更新, 并**先 `npm uninstall -g` 旧包 (有 corps-cli 则一并卸, 让重装重建 bin 链), 再 `npm i -g corps-cli@<ver>`**, 不用 `--force` —— 实测先 `--force` 装新包、再卸旧包会把新包的 `agentteam` / `wezard` bin 链一并删掉。update 本身可能就跑在旧包目录里的脚本上: bash 已把整段 `case` 解析进内存、被 unlink 的文件靠已打开的 fd 照读, 之后只 `exec` 新副本的 `__update-finish`; 装新包失败则尽力把原先那个包装回去并退出非 0。`__update-finish` 认得 daemon 的 unit / plist 仍指向 `…/node_modules/{wezard,agentcorps,squadchat}`, 打印专门提示并 repoint 到新目录 (这类路径不再可能被误判成 dev 检出); 若 Claude 的 `wezard-local` marketplace (目录源, 绝对路径) 仍指向旧包目录, 打印重新注册的命令 (只提示不自动改)。`scripts/postinstall.sh` / `install.sh` / `uninstall.sh` 不含包名或全局目录名依赖, 未改。
   - 测试: `tests/update-pkg-migrate.test.ts` (新: 假 `npm` 放进 PATH 驱动真的 `wezard.sh update`, 断言 npm 调用及顺序 —— 只装旧 `wezard` / 已是最新 corps-cli / 旧版 corps-cli, 另含脚本跑在被卸的旧包目录里、装新包失败回装、corps-cli 旁残留旧包、`__update-finish` 认旧目录)。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/guxi11/wezard/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/guxi11/wezard/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/guxi11/wezard/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/guxi11/wezard/compare/v0.1.1...v0.1.2
