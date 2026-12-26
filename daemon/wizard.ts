@@ -20,7 +20,6 @@ import { expandHome } from "../shared/paths.js";
 import { loadAutoNames } from "./wizard-names.js";
 import { EXEC_SHELLS, execToolRefusal, shortToolOf } from "./exec-surface.js";
 import { baseOfKey, keyOf, normalizeTag, stripSigil, tagOfKey, uniqueTag } from "../shared/session-label.js";
-import { tierEmoji } from "../shared/brand-ids.js";
 import { CLASS_NAME_MAX, inClassSpace, instanceName, parseInstanceName, validClassName, type ClassRecord, type ClassStore } from "./classes.js";
 
 /** 宪章学徒章 (§7; renderCharter 在 self.kind === "apprentice" 时追加)。 */
@@ -1172,7 +1171,7 @@ export const renderCharter = (a: CharterArgs): string => {
     "",
     "## 我是谁",
     bullet([
-      `名字: **\`${me || "(未命名)"}\`** —— 全机唯一, 就是你的地址 (人点你写作 \`.name\`; 你给人的回复头自动带 \`${tierEmoji(a.tier)} 名字：\`)`,
+      `名字: **\`${me || "(未命名)"}\`** —— 全机唯一, 就是你的地址 (人点你写作 \`.name\`; 你给人的回复头自动带 \`名字：\`)`,
       ...(a.classOf
         ? [`管家: **\`${a.classOf.name}\`** 的分身 (role ${a.classOf.role}${a.classOf.workspace ? `, workspace \`${a.classOf.workspace}\`` : ""}) —— 职责 / 专长 / 记忆 / 工作区属于这个管家 (\`wizard_remember\` self 记的就是该管家所有分身共享的设定), 你的地址不变: \`/new\`、交接、\`/clear\` 只换会话; 要该管家的其他分身下一条消息就知道的事, \`wizard_remember({scope:"class"})\` 发公告`]
         : []),

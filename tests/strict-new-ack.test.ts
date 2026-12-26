@@ -5,32 +5,33 @@ import pino from "pino";
 import { ConfigSchema } from "../shared/config.js";
 import { installInboundRouter } from "../daemon/inbound.js";
 import { bindTagLinker, createdAck, parseTagHeader } from "../shared/session-label.js";
-import { tierEmoji } from "../shared/brand-ids.js";
+import { SIGIL_SRC } from "../shared/brand-ids.js";
 
 // room 口径 (fix-task §8.3): /new 的会话边界确认只有一种形态 —— mirror 的
-// pushProjectInfo 发 createdAck (裸 `👮 <name> created`, 不带 [corps] 前缀),
+// pushProjectInfo 发 createdAck (裸 `<name> created`, 不带 [corps] 前缀, 不带档位 emoji),
 // 不论什么群; daemon (inbound) 不再补发任何确认 (出站门已废, 「严格群被静音要补
 // 一条」的前提不存在了)。name = 该会话的 wizard 名 (displayName, 与气泡头同源)。
 // 驱动的是真的 inbound 路由闭包, 只把 client / bridge 换成记录器。
 
 // 名册没在测试里绑 —— 这里是它的对外面: displayName(target) 取的就是这个 nameOf。
-// 只有 /new 那几组要名字: 名字一旦落定, 所有 replyText 都会带 `👮 Nova：` 头,
+// 只有 /new 那几组要名字: 名字一旦落定, 所有 replyText 都会带 `Nova：` 头,
 // 其余组的断言写的是裸文案。所以名册按组切换 (空 = 与未绑定时同形)。
 let NAMES: Record<string, string> = { "chat:room": "Nova", "chat:other": "Patch", "user:tester": "Solo" };
 bindTagLinker({ urlOf: () => undefined, resolve: () => undefined, nameOf: (t) => NAMES[t] ?? "" });
 
 const ack = createdAck("chat:room");
-assert.equal(ack, `${tierEmoji()} Nova created`, "room 口径: 唯一形态, 带身份名与记号");
+assert.equal(ack, "Nova created", "room 口径: 唯一形态, 带身份名, 不带 emoji");
+assert.doesNotMatch(ack, new RegExp(SIGIL_SRC, "u"), "进 IM 的确认没有档位 emoji");
 assert.doesNotMatch(ack, /^\[(mirror|corps)\]/, "created 不带系统前缀 (前缀写法只留给 daemon 系统行那一处)");
-// 名字拿不到也要有记号 —— 不出现空白身份。
-assert.equal(createdAck(undefined), `${tierEmoji()} created`);
-// 记号必须与气泡头同一个原子: tagHead 的头就是 `tierEmoji() name`, 这里用它做前缀原子。
-assert.ok(ack.startsWith(`${tierEmoji()} Nova `), "created 的记号/名字与气泡头同源");
+// 名字拿不到只剩 created。
+assert.equal(createdAck(undefined), "created");
+// 名字与气泡头同一个原子: tagHead 就是裸名。
+assert.ok(ack.startsWith("Nova "), "created 的名字与气泡头同源");
 // 它不是气泡头: 没有全角冒号, parseTagHeader 不该把它当 bot 发言剥掉。
 {
   const parsed = parseTagHeader(ack);
   assert.equal(parsed.fromBot, false, "不是带头的 bot 气泡");
-  assert.equal(parsed.body, ack, "正文原样保留 (记号不被当身份前缀吃掉)");
+  assert.equal(parsed.body, ack, "正文原样保留");
 }
 
 type Spawn = (target: string, windowName?: string, opts?: { silent?: boolean; model?: string }) => Promise<{ ok: boolean; reason?: string; sessionId?: string }>;

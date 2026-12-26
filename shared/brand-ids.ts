@@ -102,9 +102,10 @@ export const isSelfCliCommand = (command: string): boolean => SELF_CLI_RE.test(c
 // `Skill` 工具的 skill 名形如 `corps:audit`; 读侧各代命名空间都认 (旧 transcript / 旧 pane 的 `wezard:*`)。
 export const skillIsOurs = (skill: string): boolean => BRANDS.some((b) => skill.startsWith(`${b}:`));
 
-// ── wizard 的品牌 emoji (回复头 `👮 名字：` 的第一个字) ───────────────────
-// 写侧按 wizard 的档位 (WizardRecord.tier) 取一个人物 emoji, 像军人按军阶戴不同的帽子; 读侧 (解析回复头 / 点名 / 提及)
-// 认「这五个 + 旧版的 🧙 (含 man-mage 全序列)」。**这是全仓唯一写这些 emoji 字面量的地方**, 别处用 `tierEmoji()` /
+// ── 成员的品牌 emoji (只给 rolepage 展示用) ───────────────────────────────
+// 按成员的档位 (WizardRecord.tier) 取一个人物 emoji, 像军人按军阶戴不同的帽子。**进 IM 的消息一律不带它**
+// (回复头是 `名字：`, 卡片 / created 确认同理); 它只出现在 rolepage (默认头像 / 图例)。读侧 (解析旧回复头 / 点名 / 提及)
+// 仍认「这五个 + 旧版的 🧙 (含 man-mage 全序列)」—— 存量 transcript / 账本行 / 引用气泡带着旧头。**这是全仓唯一写这些 emoji 字面量的地方**, 别处用 `tierEmoji()` /
 // `SIGIL_SRC`; 浏览器端 (web/chat.js) 经 chat-render 注入的 `WZ.tierEmoji` 取同一份。
 // 全部是 Unicode ≤ 11 的人物 / 头饰 (🧑‍✈️ 是 ZWJ 序列: 🧑 + U+200D + ✈ + VS16)。
 export const TIER_EMOJI: Readonly<Record<string, string>> = {

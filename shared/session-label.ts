@@ -7,7 +7,7 @@
 // restarts, no persistence needed.
 
 import { stripNs } from "./account-ns.js";
-import { SIGIL_SRC, tierEmoji } from "./brand-ids.js";
+import { SIGIL_SRC } from "./brand-ids.js";
 
 const ANIMALS = [
   "🦊", "🐬", "🦄", "🐙", "🦉", "🐢", "🦋", "🐝",
@@ -126,6 +126,22 @@ const HEADER_RE = new RegExp(
   `^(?:\\[\\x60?(?:\\.|${SIGIL_SRC})[ \\t]?(${NAME_CHARS}{1,32})\\x60?\\]\\(([^)]*)\\)|(?:\\x60?(?:\\.|${SIGIL_SRC})[ \\t]?)(${NAME_CHARS}{1,32})\\x60?)[:\\uff1a]`,
   "u",
 );
+// 新头 (2026-12: 进 IM 的消息不再带档位 emoji) 没有记号可锚, 所以比旧头多一道验证:
+//  · 链接形 `[name](url)：` —— url 必须是本 daemon 发的 (linker.targetOfUrl 认得);
+//  · 裸形 `name：` —— 只认全角冒号 (渲染写全角), 且 name 必须是名册成员 (linker.known)。
+// 旧头 (`.name:` / `👮 name：` 及其链接形) 仍由 HEADER_RE 无条件认, 存量气泡 / 引用 / 账本全是它。
+const PLAIN_LINKED_RE = new RegExp(`^\\[\\x60?(${NAME_CHARS}{1,32})\\x60?\\]\\(([^)]*)\\)[:\\uff1a]`, "u");
+const PLAIN_BARE_RE = new RegExp(`^(${NAME_CHARS}{1,32})\\uff1a`, "u");
+const PLAIN_PEER_RE = new RegExp(`^[ \\t]+\\[\\x60?${NAME_CHARS}{1,32}\\x60?\\]\\(([^)]*)\\)`, "u");
+const headerMatch = (t: string): { tag: string; url?: string; len: number } | undefined => {
+  const m = HEADER_RE.exec(t);
+  if (m) return { tag: m[1] ?? m[3] ?? "", len: m[0].length, ...(m[2] ? { url: m[2] } : {}) };
+  const l = PLAIN_LINKED_RE.exec(t);
+  if (l && linker?.targetOfUrl?.(l[2]!)) return { tag: l[1]!, url: l[2]!, len: l[0].length };
+  const b = PLAIN_BARE_RE.exec(t);
+  return b && linker?.known?.(b[1]!) ? { tag: b[1]!, len: b[0].length } : undefined;
+};
+
 /** 反解一条出站气泡的 `.name:` 头,返回名字与剥头后的正文。
  *  `fromBot=false` 表示这不是 corps 发的 (或是不带头的群默认 wizard),body 原样返回。
  *  只切掉头那一段; 正文里 linkNames 挂上的 `[.fix](url)` 还原成裸 `.fix` —— 引用
@@ -140,9 +156,8 @@ export const parseTagHeader = (text: string): { fromBot: boolean; tag: string; b
     const ownHeader = header && (header.url ? linker?.targetOfUrl?.(header.url) === target : resolveTagTarget(header.tag, target) === target);
     return { fromBot: true, tag: displayName(target), body: unlinkTags((ownHeader ? header!.body : clean).trim()) };
   }
-  const m = HEADER_RE.exec(t);
-  if (!m) return { fromBot: false, tag: "", body: t };
-  const raw = rawTagHeader(t)!;
+  const raw = rawTagHeader(t);
+  if (!raw) return { fromBot: false, tag: "", body: t };
   const sender = raw.url && linker?.targetOfUrl?.(raw.url);
   return { fromBot: true, tag: sender ? displayName(sender) : raw.tag, body: unlinkTags(raw.body.trim()) };
 };
@@ -150,23 +165,25 @@ export const parseTagHeader = (text: string): { fromBot: boolean; tag: string; b
 /** Formatting needs the original body; quote parsing deliberately unlinks its names. */
 export const rawTagHeader = (text: string): { tag: string; header: string; body: string; url?: string } | undefined => {
   const t = text.trimStart();
-  const m = HEADER_RE.exec(t);
+  const m = headerMatch(t);
   if (!m) return undefined;
-  const tag = m[1] ?? m[3] ?? "";
-  let end = m[0].length;
-  const peer = new RegExp(`^[ \\t]+\\[\\x60?(?:\\.|${SIGIL_SRC})[ \\t]?${NAME_CHARS}{1,32}\\x60?\\]\\(([^)]*)\\)`, "u").exec(t.slice(end));
+  const tag = m.tag;
+  let end = m.len;
+  const rest = t.slice(end);
+  const peer = new RegExp(`^[ \\t]+\\[\\x60?(?:\\.|${SIGIL_SRC})[ \\t]?${NAME_CHARS}{1,32}\\x60?\\]\\(([^)]*)\\)`, "u").exec(rest)
+    ?? ((p) => (p && linker?.targetOfUrl?.(p[1]!) ? p : null))(PLAIN_PEER_RE.exec(rest));
   if (peer) end += peer[0].length;
   const seq = /^[ \t]+\d+\/\d+/u.exec(t.slice(end));
   if (seq) end += seq[0].length;
   end += /^\s*/u.exec(t.slice(end))?.[0].length ?? 0;
-  return { tag, header: t.slice(0, end), body: t.slice(end), ...(m[2] ? { url: m[2] } : {}) };
+  return { tag, header: t.slice(0, end), body: t.slice(end), ...(m.url ? { url: m.url } : {}) };
 };
 
-/** 卡片标题前的 `👮 name ` 徽标; v3 起群默认 wizard (管家) 也一样带 —— 人在群里的
- *  每条 bot 回复都看得出是谁说的 (旧的「管家不报名」豁免已废除)。 */
+/** 卡片标题前的 `name · ` 徽标; v3 起群默认成员 (管家) 也一样带 —— 人在群里的
+ *  每条 bot 回复都看得出是谁说的 (旧的「管家不报名」豁免已废除)。不带档位 emoji (进 IM 的都不带)。 */
 export const tagBadge = (target: string | undefined): string => {
   const head = tagHead(target);
-  return head ? `${head} ` : "";
+  return head ? `${head} · ` : "";
 };
 
 /** 头与正文之间该留多少空白。默认同行一个空格 —— 头只是一句话的前缀,省一行。
@@ -197,8 +214,11 @@ export interface TagLinker {
   nameOf: (target: string) => string;
   /** 它在群里替谁说话 (定时任务执行体 = 日程主人); undefined = 替自己。 */
   voiceOf?: (target: string) => string | undefined;
-  /** 它的档位 (WizardRecord.tier): 气泡头的人物 emoji 按它取; 没有 / 未知回落 standard。 */
+  /** 它的档位 (WizardRecord.tier)。写侧不再用它 (进 IM 的头不带 emoji); 只给 rolepage 一类展示面保留。 */
   tierOf?: (target: string) => string | undefined;
+  /** 这个名字是不是名册里的成员 (任一机器人名下, 大小写不敏感)。无记号的裸头 `name：` 只在它为真时才算头 ——
+   *  人话里的「张三：xxx」不能被当成 bot 气泡头剥掉 / 路由。没提供 = 裸头一律不认。 */
+  known?: (name: string) => boolean;
 }
 let linker: TagLinker | undefined;
 export const bindTagLinker = (l: TagLinker): void => { linker = l; };
@@ -284,23 +304,19 @@ export const speakerHead = (me: string, to?: string): string => (to ? `${said(me
 /** 送进浏览器的那几个原子: 名字 → 源码。 */
 export const SPEAKER_KIT: Readonly<Record<string, (...a: never[]) => string>> = { nameHead, said, speakerHead };
 
-/** 头的裸形态 `👮 name` —— **人面专用** (企微气泡头/审批卡徽标), 系统面用
- *  displayName / stripSigil 的裸名 (§1.5 矩阵); 名字都拿不到时为空 (不写头)。 */
-export const tagHead = (target: string | undefined): string => {
-  const name = displayName(target);
-  return name ? `${tierEmoji(target ? linker?.tierOf?.(target) : undefined)} ${name}` : "";
-};
+/** 头的裸形态 `name` —— **人面专用** (企微气泡头/审批卡徽标), 不带档位 emoji (进 IM 的消息一律没有; 档位只在
+ *  rolepage 展示)。读侧仍认旧的 `👮 name：` 头。名字都拿不到时为空 (不写头)。 */
+export const tagHead = (target: string | undefined): string => displayName(target);
 
-/** 会话边界确认文案: `👮 <身份名> created`。记号与名字都从 tagHead 取 —— 与气泡头
- *  同一个渲染原子 (tierEmoji, 不手写 emoji 字面量, 免得与头不一致)。
+/** 会话边界确认文案: `<身份名> created`。名字从 tagHead 取 —— 与气泡头同一个渲染原子。
  *  room 口径 (fix-task §8.3): 出站门已废, 确认由 mirror 的 pushProjectInfo 发这一种形态,
- *  不带系统前缀 (前缀写法只留给 daemon 系统行那一处)。名字拿不到时只剩 `👮 created`。
+ *  不带系统前缀 (前缀写法只留给 daemon 系统行那一处)。名字拿不到时只剩 `created`。
  *  注意它**不是气泡头**: 末尾是 ` created` 而非全角冒号, HEADER_RE 不会命中 (见 tests)。 */
 export const createdAck = (target: string | undefined): string =>
-  `${tagHead(target) || tierEmoji()} created`;
+  [tagHead(target), "created"].filter(Boolean).join(" ");
 
-/** 头的链接形态 `[👮 name](url)` —— 点它就进那个 wizard 的 rolepage。
- *  HEADER_RE 认得这一形态, parseTagHeader 照样剥得掉。 */
+/** 头的链接形态 `[name](url)` —— 点它就进那个成员的 rolepage。
+ *  rawTagHeader 认得这一形态 (url 须是本 daemon 发的), parseTagHeader 照样剥得掉。 */
 export const linkedTagHead = (target: string | undefined, url: string): string =>
   ((h) => (h ? `[${h}](${url})` : ""))(tagHead(target));
 
