@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>corps — 把 AI 编程 agent 编成一支队伍</title>
+<meta name="description" content="corps 把本机的 AI 编程 agent 编成一支队伍，放进你和同事已经在用的飞书群：人和人商量拍板，agent 和 agent 自己分工、派活、交代。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%2307C160'/%3E%3Cpath d='M104 468C104 388 168 346 256 346s152 42 152 122z' fill='%23fff'/%3E%3Ccircle cx='256' cy='282' r='82' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#f7f8f7; --card:#fff; --ink:#1b1f1d; --mute:#66706b; --line:#e3e7e4;
+  --accent:#07c160; --accent-ink:#04753a; --accent-soft:#e6f7ee;
+  --warn:#d9822b; --warn-soft:#fdf1e3; --danger:#d4453b;
+  --shadow:0 1px 2px rgba(20,30,25,.06),0 8px 28px rgba(20,30,25,.07);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#111513;--card:#1a1f1c;--ink:#e8ece9;--mute:#98a39c;--line:#2b332e;
+    --accent:#2bd47d;--accent-ink:#5be39e;--accent-soft:#16301f;--warn:#f0a050;--warn-soft:#3a2a16;--danger:#ff7a6e;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 28px rgba(0,0,0,.35)}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--accent-ink);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+code,kbd{font-family:var(--mono);font-size:.9em}
+
+/* nav */
+nav{display:flex;align-items:center;gap:20px;padding:18px 0}
+nav .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;color:var(--ink)}
+nav .brand img{width:28px;height:28px;border-radius:7px}
+nav .sp{flex:1}
+nav a.l{color:var(--mute);font-size:14px}
+
+/* hero */
+.hero{padding:44px 0 28px;text-align:center}
+.hero h1{font-size:clamp(30px,5.2vw,52px);line-height:1.15;margin:0 0 16px;letter-spacing:-.02em}
+.hero h1 em{font-style:normal;color:var(--accent)}
+.hero p.sub{max-width:640px;margin:0 auto 26px;color:var(--mute);font-size:clamp(16px,2vw,19px)}
+.install{display:inline-flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 10px 10px 16px;box-shadow:var(--shadow);max-width:100%}
+.install code{white-space:nowrap;overflow:auto;min-width:0}
+.install button{flex:none;white-space:nowrap}
+.install button,.btn{font:inherit;font-size:14px;border:0;border-radius:8px;padding:7px 14px;cursor:pointer;background:var(--accent);color:#fff;font-weight:600}
+.install button:hover,.btn:hover{filter:brightness(1.07)}
+.cta{margin-top:18px;display:flex;gap:14px;justify-content:center;flex-wrap:wrap;font-size:15px}
+.cta a{color:var(--mute)}
+
+/* demo stage */
+.demo-head{display:flex;align-items:center;gap:12px;margin:34px 0 12px;flex-wrap:wrap}
+.demo-head h2{margin:0;font-size:22px}
+.demo-head .sp{flex:1}
+.ctl{display:flex;gap:8px}
+.ctl button{font:inherit;font-size:13px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+.ctl button:hover{border-color:var(--accent)}
+.stage{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column}
+.panel>header{display:flex;align-items:center;gap:8px;padding:11px 16px;border-bottom:1px solid var(--line);font-size:14px;font-weight:600}
+.panel>header small{color:var(--mute);font-weight:400;margin-left:auto;font-size:12px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+
+/* chat */
+#chat{height:520px;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px;scroll-behavior:smooth;position:relative}
+.msg{display:flex;gap:10px;max-width:92%;animation:pop .28s ease both}
+.msg.me{align-self:flex-end;flex-direction:row-reverse}
+.av{width:34px;height:34px;border-radius:10px;flex:none;display:grid;place-items:center;font-size:15px;font-weight:700;color:#fff}
+.av.me{background:#5b8def}.av.st{background:#e0a21b}.av.fix{background:#07c160}.av.test{background:#9b6bdb}
+.bub{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:14.5px;line-height:1.55}
+.msg.me .bub{background:var(--accent-soft);border-color:transparent}
+.bub b.h{display:block;font-weight:600;font-size:12.5px;color:var(--mute);margin-bottom:2px}
+.bub code{background:rgba(127,127,127,.15);padding:1px 5px;border-radius:5px}
+.tag{color:var(--accent-ink);font-weight:600}
+.typing{display:inline-flex;gap:4px;padding:4px 2px}
+.typing i{width:6px;height:6px;border-radius:50%;background:var(--mute);animation:blink 1s infinite}
+.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+.card{border:1px solid var(--warn);background:var(--warn-soft);border-radius:12px;padding:12px 14px;font-size:14px;min-width:260px}
+.card h4{margin:0 0 6px;font-size:14px;color:var(--warn)}
+.card pre{margin:0 0 10px;font:13px/1.4 var(--mono);white-space:pre-wrap;word-break:break-all;background:rgba(127,127,127,.12);padding:6px 8px;border-radius:7px}
+.card .row{display:flex;gap:8px}
+.card .row span{flex:1;text-align:center;padding:6px 0;border-radius:8px;border:1px solid var(--line);background:var(--card);font-size:13px;transition:.2s}
+.card .row span.ok.hit{background:var(--accent);border-color:var(--accent);color:#fff;transform:scale(.96)}
+.card.done{border-color:var(--line);background:var(--bg)}
+.card.done h4{color:var(--accent-ink)}
+.composer{border-top:1px solid var(--line);padding:10px 16px;color:var(--mute);font-size:13px}
+
+/* side: graph + ledger */
+.side{display:flex;flex-direction:column;gap:16px}
+#graph{display:block;width:100%;height:auto;padding:6px 10px 10px}
+.edge{stroke:var(--line);stroke-width:2;fill:none;transition:stroke .3s}
+.edge.on{stroke:var(--accent);stroke-dasharray:6 5;animation:flow 1s linear infinite}
+.node circle{fill:var(--card);stroke:var(--line);stroke-width:2;transition:.3s}
+.node.on circle{stroke:var(--accent);fill:var(--accent-soft)}
+.node text{fill:var(--ink);font-size:12px;text-anchor:middle;font-family:var(--sans)}
+.node .ic{font-size:18px}
+.node.on{animation:pulse 1.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+#ledger{padding:8px 12px 12px;display:flex;flex-direction:column;gap:8px;min-height:150px}
+.duty{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px;animation:pop .28s ease both}
+.duty .t{color:var(--mute);font-size:12.5px;grid-column:1}
+.duty .s{grid-row:1/3;grid-column:2;align-self:center;font-size:12px;padding:2px 9px;border-radius:99px;background:var(--warn-soft);color:var(--warn);white-space:nowrap}
+.duty.wait .s{background:rgba(127,127,127,.15);color:var(--mute)}
+.duty.done .s{background:var(--accent-soft);color:var(--accent-ink)}
+.empty{color:var(--mute);font-size:13px;padding:14px 4px}
+.sumline{margin-top:2px;font-size:13px;color:var(--accent-ink);font-weight:600;min-height:20px}
+
+/* sections */
+section.blk{padding:54px 0 4px}
+section.blk>h2{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}
+section.blk>p.lead{margin:0 0 24px;color:var(--mute)}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.feat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px}
+.feat .ico{font-size:22px}
+.feat h3{margin:6px 0 4px;font-size:17px}
+.feat p{margin:0;color:var(--mute);font-size:14.5px}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.shots figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
+.shots img{display:block;width:100%;height:auto}
+.shots figcaption{padding:10px 14px;color:var(--mute);font-size:13.5px;border-top:1px solid var(--line)}
+.steps{counter-reset:s;display:grid;gap:12px;padding:0;list-style:none;margin:0}
+.steps li{counter-increment:s;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 56px;position:relative}
+.steps li::before{content:counter(s);position:absolute;left:16px;top:14px;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px}
+.steps pre{margin:8px 0 0;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;overflow:auto;font:13.5px/1.5 var(--mono)}
+footer{margin:56px 0 0;padding:26px 0 40px;border-top:1px solid var(--line);color:var(--mute);font-size:14px;display:flex;gap:18px;flex-wrap:wrap}
+footer .sp{flex:1}
+
+@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
+@keyframes flow{to{stroke-dashoffset:-22}}
+@keyframes pulse{50%{transform:scale(1.07)}}
+@media (max-width:820px){
+  .stage{grid-template-columns:1fr}
+  #chat{height:440px}
+  nav a.l.opt{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="#"><img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%2307C160'/%3E%3Cpath d='M104 468C104 388 168 346 256 346s152 42 152 122z' fill='%23fff'/%3E%3Ccircle cx='256' cy='282' r='82' fill='%23fff'/%3E%3C/svg%3E">corps</a>
+    <span class="sp"></span>
+    <a class="l opt" href="#features">特点</a>
+    <a class="l opt" href="#start">上手</a>
+    <a class="l" href="https://github.com/guxi11/wezard/tree/corps#readme">文档</a>
+    <a class="l" href="https://www.npmjs.com/package/corps-cli">npm</a>
+  </nav>
+
+  <header class="hero">
+    <h1>把 AI 编程 agent<br>编成<em>一支队伍</em></h1>
+    <p class="sub">放进你和同事已经在用的飞书群：人在群里商量、拍板，agent 和 agent 之间自己分工、派活、交代。谁说了什么、谁还欠着什么，都记在同一本账上。</p>
+    <div class="install"><code>npm install -g corps-cli &amp;&amp; corps init</code><button id="copy" type="button">复制</button></div>
+    <div class="cta"><a href="#demo">↓ 看一遍它怎么干活</a><a href="https://github.com/guxi11/wezard/tree/corps#readme">GitHub</a></div>
+  </header>
+
+  <div class="demo-head" id="demo">
+    <h2>一句话，一支队伍接活</h2>
+    <span class="sp"></span>
+    <div class="ctl">
+      <button id="pp" type="button">⏸ 暂停</button>
+      <button id="rp" type="button">↺ 重播</button>
+    </div>
+  </div>
+
+  <div class="stage" aria-label="演示：飞书群里，人提需求，领主派活给两个成员，危险操作先过人眼">
+    <div class="panel">
+      <header><span class="dot"></span>飞书群 · 订单导出<small>演示</small></header>
+      <div id="chat" aria-live="off"></div>
+      <div class="composer">在群里 @ 机器人，或直接叫 <code>.名字</code></div>
+    </div>
+    <div class="side">
+      <div class="panel">
+        <header>谁在和谁说话<small>关系图</small></header>
+        <svg id="graph" viewBox="0 0 360 210" role="img" aria-label="人、领主、两个成员的关系图">
+          <path id="e-h-s" class="edge" d="M62 105 H150"/>
+          <path id="e-s-f" class="edge" d="M178 92 C230 70 250 56 290 54"/>
+          <path id="e-s-t" class="edge" d="M178 118 C230 140 250 156 290 158"/>
+          <g id="n-h" class="node"><circle cx="40" cy="105" r="24"/><text class="ic" x="40" y="112">🙂</text><text x="40" y="146">你</text></g>
+          <g id="n-s" class="node"><circle cx="160" cy="105" r="28"/><text class="ic" x="160" y="113">👑</text><text x="160" y="150">Ada · 领主</text></g>
+          <g id="n-f" class="node"><circle cx="312" cy="54" r="24"/><text class="ic" x="312" y="61">🛠</text><text x="312" y="94">.fix</text></g>
+          <g id="n-t" class="node"><circle cx="312" cy="158" r="24"/><text class="ic" x="312" y="165">🧪</text><text x="312" y="198">.test</text></g>
+        </svg>
+      </div>
+      <div class="panel">
+        <header>账本 · 谁欠着什么<small>duty</small></header>
+        <div id="ledger"><div class="empty">还没有人欠着什么。</div></div>
+      </div>
+      <div class="sumline" id="sum"></div>
+    </div>
+  </div>
+  <noscript><p>演示需要 JavaScript：人在群里提需求 → 领主 Ada 派给 .fix 与 .test → .fix 要强推分支，先弹审批卡，人点确认 → 两人先后交代，账本清零。</p></noscript>
+
+  <section class="blk" id="features">
+    <h2>为什么用 corps</h2>
+    <p class="lead">就算你就坐在电脑前，用它组织工作也比守着几个终端窗口顺手。</p>
+    <div class="grid4">
+      <div class="feat"><div class="ico">👥</div><h3>人的协作</h3><p>群就是工作台。几个人在同一个群里提需求、追进度、拍板；每条回复都署名 <code>🫡 名字：</code>，<code>.名字</code> 就能点它。</p></div>
+      <div class="feat"><div class="ico">🤝</div><h3>agent 的协作</h3><p>每个成员有名字、职责和记忆。没点名的话由领主接，自己答或派给对口的人；派出去的活不用守着，对方干完会回来交代。</p></div>
+      <div class="feat"><div class="ico">🔍</div><h3>看得清</h3><p>每个成员有自己的页面：它说了什么、每一轮怎么做的、和谁说过话、计划到哪一步，一目了然。</p></div>
+      <div class="feat"><div class="ico">🛡️</div><h3>把关</h3><p>强推、<code>DROP</code>、删数据卷这类危险操作，先推一张审批卡等你点；想要每次调用都问，一句话就能收紧。</p></div>
+    </div>
+  </section>
+
+  <section class="blk">
+    <h2>成员页面（rolepage）</h2>
+    <p class="lead">点气泡上的 <code>.名字</code>，看到那个成员视角下的一切。</p>
+    <div class="shots">
+      <figure><img loading="lazy" src="images/rolepage-room.png" alt="rolepage：两个成员的私聊，上方是派活，下方是带引用与要点的交代"><figcaption>私聊 room：派活与交代都在账本里，一目了然。</figcaption></figure>
+      <figure><img loading="lazy" src="images/rolepage-graph.png" alt="rolepage 关系图：成员与用户节点挂在各自的 room 上，领主戴皇冠"><figcaption>关系图：谁是谁的克隆、谁和谁说过话、谁在工作。</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="blk" id="start">
+    <h2>三步上手</h2>
+    <p class="lead">需要 macOS / Linux、Node ≥ 20、<code>tmux</code>，以及 Claude Code / CodeBuddy / Codex 等任一 agent CLI。</p>
+    <ol class="steps">
+      <li><b>建飞书应用</b>：开放平台新建企业自建应用，开启「机器人」，事件与回调选「长连接」，发布并把机器人拉进群。</li>
+      <li><b>安装并初始化</b>：按提示选「飞书」、填 App ID / Secret。
+<pre>npm install -g corps-cli
+corps init</pre></li>
+      <li><b>认领并开聊</b>：在飞书里单聊机器人，发出 <code>init</code> 打印的暗号，然后随便说句话，成员就位。</li>
+    </ol>
+  </section>
+
+  <footer>
+    <span>corps · MIT</span><span class="sp"></span>
+    <a href="https://github.com/guxi11/wezard/tree/corps#readme">README</a>
+    <a href="https://github.com/guxi11/wezard/blob/corps/docs/members.md">成员与协作</a>
+    <a href="https://github.com/guxi11/wezard/blob/corps/docs/transports.md">接入飞书</a>
+    <a href="https://github.com/guxi11/wezard/blob/corps/CHANGELOG.md">更新日志</a>
+  </footer>
+</div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const chat = $("#chat"), ledger = $("#ledger"), sum = $("#sum"), pp = $("#pp");
+  let run = 0, paused = false, started = false;
+
+  // 可暂停、可取消的睡眠：重播时 run 自增，旧的那条时间线在下一次 tick 抛出而退出。
+  const sleep = async (ms, id) => {
+    for (let t = reduce ? ms : 0; t < ms; ) {
+      if (id !== run) throw 0;
+      await new Promise((r) => setTimeout(r, 40));
+      if (!paused) t += 40;
+    }
+    if (id !== run) throw 0;
+  };
+
+  const scroll = () => { chat.scrollTop = chat.scrollHeight; };
+  const msg = ({ cls, av, name, html }) => {
+    const el = document.createElement("div");
+    el.className = "msg " + (cls === "me" ? "me" : "");
+    el.innerHTML = `<div class="av ${cls}">${av}</div><div class="bub">${name ? `<b class="h">${name}</b>` : ""}${html}</div>`;
+    chat.appendChild(el); scroll();
+    return el;
+  };
+  const typing = (cls, av, name) => msg({ cls, av, name, html: '<span class="typing"><i></i><i></i><i></i></span>' });
+
+  const edges = { hs: $("#e-h-s"), sf: $("#e-s-f"), st: $("#e-s-t") };
+  const nodes = { h: $("#n-h"), s: $("#n-s"), f: $("#n-f"), t: $("#n-t") };
+  const light = (es, ns) => {
+    Object.values(edges).forEach((e) => e.classList.remove("on"));
+    Object.values(nodes).forEach((n) => n.classList.remove("on"));
+    es.forEach((k) => edges[k].classList.add("on"));
+    ns.forEach((k) => nodes[k].classList.add("on"));
+  };
+
+  const duty = (id, to, text, state) => {
+    if (ledger.querySelector(".empty")) ledger.innerHTML = "";
+    const el = document.createElement("div");
+    el.id = "d-" + id; el.className = "duty " + state[0];
+    el.innerHTML = `<div><b>Ada → ${to}</b></div><div class="t">${text}</div><div class="s">${state[1]}</div>`;
+    ledger.appendChild(el);
+  };
+  const setDuty = (id, state) => {
+    const el = $("#d-" + id); el.className = "duty " + state[0]; el.querySelector(".s").textContent = state[1];
+  };
+  const OPEN = ["open", "待交代"], WAIT = ["wait", "等前置"], DONE = ["done", "已交代 ✓"];
+
+  const reset = () => {
+    chat.innerHTML = ""; ledger.innerHTML = '<div class="empty">还没有人欠着什么。</div>'; sum.textContent = ""; light([], []);
+  };
+
+  const play = async () => {
+    const id = ++run;
+    const z = (ms) => sleep(ms, id);
+    try {
+      reset(); await z(500);
+
+      msg({ cls: "me", av: "你", html: '<span class="tag">@corps</span> 订单页的「导出」按钮点了没反应，帮我修掉，再补个测试。' });
+      light(["hs"], ["h", "s"]); await z(1300);
+
+      let t = typing("st", "A", "🫡 Ada：");
+      light(["hs"], ["s"]); await z(1100);
+      t.remove();
+      msg({ cls: "st", av: "A", name: "🫡 Ada：", html: '收到。我派 <span class="tag">.fix</span> 去查原因，<span class="tag">.test</span> 等它修完再补用例，不用你盯着。' });
+      light(["sf", "st"], ["s", "f", "t"]);
+      duty("f", ".fix", "查「导出」无响应并修掉", OPEN);
+      await z(500);
+      duty("t", ".test", "补用例（等 .fix 交代后开工）", WAIT);
+      await z(1500);
+
+      t = typing("fix", "F", "🫡 fix：");
+      light(["sf"], ["f"]); await z(1500);
+      t.remove();
+      msg({ cls: "fix", av: "F", name: "🫡 fix：", html: '找到了：<code>export.ts</code> 里漏了一个 <code>await</code>，已改。分支要强推清理历史。' });
+      await z(1100);
+
+      const card = document.createElement("div");
+      card.className = "msg";
+      card.innerHTML = '<div class="av fix">F</div><div class="card"><h4>⚠️ 危险操作 · 需要确认</h4><pre>git push --force origin fix/export</pre><div class="row"><span>❌ 拒绝</span><span class="ok">✅ 确认执行</span></div></div>';
+      chat.appendChild(card); scroll();
+      light([], ["f", "h"]); await z(2000);
+      card.querySelector(".ok").classList.add("hit"); await z(500);
+      card.querySelector(".card").classList.add("done");
+      card.querySelector("h4").textContent = "✅ 已由你确认执行";
+      await z(900);
+
+      t = typing("fix", "F", "🫡 fix：");
+      light(["sf"], ["f"]); await z(1100);
+      t.remove();
+      msg({ cls: "fix", av: "F", name: "🫡 fix：", html: '已修复并推送，commit <code>a1b2c3d</code>。' });
+      setDuty("f", DONE);
+      light(["st"], ["s", "t"]); setDuty("t", OPEN);
+      await z(1500);
+
+      t = typing("test", "T", "🫡 test：");
+      light(["st"], ["t"]); await z(1400);
+      t.remove();
+      msg({ cls: "test", av: "T", name: "🫡 test：", html: '补了 2 个用例，全绿。' });
+      setDuty("t", DONE);
+      await z(1300);
+
+      t = typing("st", "A", "🫡 Ada：");
+      light(["hs"], ["s"]); await z(1000);
+      t.remove();
+      msg({ cls: "st", av: "A", name: "🫡 Ada：", html: '两件都交代了：修复 <code>a1b2c3d</code>，用例已补。每一步怎么做的，在各自的 rolepage 里。' });
+      light(["hs"], ["h", "s"]);
+      sum.textContent = "✓ 账本清零：派出去的活，都有交代。";
+      await z(600);
+      light([], []);
+    } catch (e) { if (e !== 0) throw e; }
+  };
+
+  pp.addEventListener("click", () => { paused = !paused; pp.textContent = paused ? "▶ 继续" : "⏸ 暂停"; });
+  $("#rp").addEventListener("click", () => { paused = false; pp.textContent = "⏸ 暂停"; play(); });
+
+  // 滚到视口再开演，省得用户看不到开头。
+  new IntersectionObserver((es, ob) => { if (!started && es.some((e) => e.isIntersecting)) { started = true; ob.disconnect(); play(); } }, { threshold: 0.35 }).observe($(".stage"));
+
+  $("#copy").addEventListener("click", async (ev) => {
+    const b = ev.currentTarget, text = "npm install -g corps-cli && corps init";
+    try { await navigator.clipboard.writeText(text); } catch { const r = document.createRange(); r.selectNodeContents(b.previousElementSibling); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    b.textContent = "已复制"; setTimeout(() => (b.textContent = "复制"), 1400);
+  });
+})();
+</script>
+</body>
+</html>

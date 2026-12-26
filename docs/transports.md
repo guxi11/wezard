@@ -1,8 +1,8 @@
 # 接入平台与多账号
 
-corps 的主入口是企业微信智能机器人。飞书、Slack、个人微信是在它**之外追加**的入口：同一套成员、room、审批和 rolepage，只是人换一个地方说话。同一个平台（飞书 / Slack）还能挂多个 bot，每个 bot 一个**命名账号**。
+corps 的主入口是飞书。Slack、企业微信、个人微信是可选的其他入口：同一套成员、room、审批和 rolepage，只是人换一个地方说话。同一个平台（飞书 / Slack / 企业微信）还能挂多个 bot，每个 bot 一个**命名账号**。
 
-> **配置方式**：`corps init` 先让你选端点（企业微信 / 飞书 / 微信 / Slack，多选），飞书 / Slack 还能再加命名账号；脚本 / 容器里用非交互的 `corps init --endpoint …`（见 [README「接入平台与多账号」](../README.md#接入平台与多账号)）。下面是它写出的配置形状，也可以照着手写。
+> **配置方式**：`corps init` 先让你选端点（企业微信 / 飞书 / 微信 / Slack，多选），飞书 / Slack 还能再加命名账号；脚本 / 容器里用非交互的 `corps init --endpoint …`（见下文「非交互配置」）。下面是它写出的配置形状，也可以照着手写。
 
 先看总览，再按平台往下读：
 
@@ -259,3 +259,30 @@ Slack 同形：`slack:chat:<C…>` / `slack:user:<U…>` / `slack:thread:<C…>/
 - **多账号路径目前只有假 client 的自动化测试**（`multi-account-*`、`transport-feishu-account`、`transport-slack-account` 等），**没有真机验证记录**；飞书话题群的新路径同样没真机测过。
 - **「飞书·sales」这类带账号名的显示文案**：界面里账号名怎么显示没有核实，以实际界面为准。
 - `corps init` 会校验它写下的账号名 / 飞书 appId / 带前缀的名单，但不会检查你手写的 `transports`；写错了看 `corps logs` 里的 `transport lifecycle`，或 `corps status` 的各端点连接状态。
+
+---
+
+## 非交互配置（脚本 / 容器）
+
+每次配一个端点，只写配置（写完 `corps reload`），已配置的凭据不会被覆盖（除非加 `--overwrite`）。secret **只认环境变量**，命令行不收（会进 shell 历史）：
+
+| 端点 | 参数 | 环境变量 |
+|---|---|---|
+| `--endpoint wecom` | `--bot-id`、`[--account <名>]`、`[--allow-from a,b]`、`[--approvers a,b]`（后三项只对命名账号） | `CORPS_WECOM_BOT_ID`（可代替 `--bot-id`）、`CORPS_WECOM_SECRET` |
+| `--endpoint feishu` | `--app-id`、`[--domain feishu\|lark]`、`[--account <名>]`、`[--allow-from a,b]`、`[--approvers a,b]` | `CORPS_FEISHU_APP_ID`（可代替 `--app-id`）、`CORPS_FEISHU_APP_SECRET` |
+| `--endpoint slack` | `[--account <名>]`、`[--allow-from]`、`[--approvers]` | `CORPS_SLACK_BOT_TOKEN`、`CORPS_SLACK_APP_TOKEN` |
+| `--endpoint weixin` | 无 | 无 |
+
+```bash
+CORPS_FEISHU_APP_SECRET=… corps init --endpoint feishu --app-id cli_0123456789abcdef --account sales \
+  --allow-from feishu@sales:<open_id> --approvers feishu@sales:<open_id>
+corps reload
+```
+
+`--allow-from` / `--approvers` 的每一项要带本账号前缀（默认实例 `feishu:ou_…` / `slack:U…`，命名账号 `feishu@sales:ou_…` / `wecom@b2:<企微userid>`）；不知道 id 就先不填，之后在该 bot 里发 `/id`。微信只有一份全局配置，不接 `--account`；企微**默认 bot** 也不带 `--account`（带了就是再接一个命名 bot）。
+
+---
+
+## 企业微信文档
+
+对 Agent 说「把周报整理成一篇企业微信文档」，它会新建在线文档、写入内容，把链接贴回会话；也能读文档链接、操作智能表格，文档归属到你本人。首次使用需在企业微信「工作台 - 智能机器人 - 可使用权限」里勾选「文档」「智能表格」。由官方 `wecom-unified` skill 提供，随包安装、按会话注入；`corps skills list|install|remove|pin|unpin|update` 管它的落地状态。

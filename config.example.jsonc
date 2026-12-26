@@ -20,7 +20,7 @@
   // ── 接入更多平台 (飞书 / Slack / 个人微信) ─────────────────────────
   // 企微 (上面的 bot) 是必配的主入口; 飞书 / Slack / 微信是在它之外**追加**的, `corps init` 目前只配企微,
   // 这几块要手写。写了就启用, 没写就不启用; 整个 transports 节改完要 `corps reload`, config_set 动不了它。
-  // 用户文档: README「接入平台与多账号」· docs/transports.md。
+  // 用户文档: docs/transports.md「非交互配置」· docs/transports.md。
   //
   // 个人微信 (ClawBot): enabled 默认 false; 开了之后在任一聊天发 `/wx bind` 扫码绑定 (每个微信号 = 一个聊天)。
   // 凭据不在这里 (在 ~/.corps/weixin.json, 0600)。这一项是放权项: 对成员说「开微信通道」会推确认卡。

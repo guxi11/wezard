@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Changed
+- **README 精简重写 (人 a519e283.294)** — 656 行 → 86 行, 目标是一屏看懂「是什么 / 怎么装 / 怎么用」: 删顶部 banner 引用 (`images/banner.svg` 文件保留) 与档位 emoji 一行; 接入步骤与示例全换成飞书 (企业微信 / Slack / 多账号只留一行指向 `docs/transports.md`); 个人微信不再出现在 README; 去掉镜像 / tmux / 守护进程等机制细节; 结构改为 标语 → 特点 → 快速开始 (建应用 / 安装 / 认领 / 开聊) → 文档索引 → 贡献。npm 页上的图片 / 链接仍用 `corps` 分支绝对 URL。
+- **原 README 的详细内容拆进 docs/** — `docs/members.md` (成员 / room / duty / 领主 / 派活 / 新群引导 / 话题群 / `.me`)、`docs/rolepage.md`、`docs/usage.md` (镜像 / 定时任务 / 配置 / 文件 / 外部 agent / 多 CLI / 部署 / 命令速查 / 常见问题)、`docs/weixin.md` (个人微信, 彩蛋级, 不再从 README 链); 非交互 `corps init --endpoint …` 与企业微信文档 skill 并进 `docs/transports.md`, 其开头改为飞书优先, `config.example.jsonc` 与技术说明里指向 README 旧章节的引用同步改指新位置。`.gitignore` 白名单加入新文档。
+- **wezard / agentteam → corps 迁移说明抽成 `docs/migrate-from-wezard.md`** — README 只留一行链接。
+
+### Added
+- **介绍页 `site/index.html`** — 单文件、可离线、无外部依赖: 带「人提需求 → 领主派活 → 危险操作过审批卡 → 成员先后交代 → 账本清零」的动画演示 (可暂停 / 重播, 遵循 `prefers-reduced-motion`, 深浅色自适应, 窄屏单栏)。
+- **`scripts/sync-site.sh`** — 把介绍页同步到 `guxi11.github.io` 仓库的 `corps/` 子目录; 默认 dry-run (只摆文件并打印 diff), 加 `--push` 才提交推送。
+
 ## [0.3.5] - 2026-12-26
 
 ### Fixed

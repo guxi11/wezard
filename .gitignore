@@ -17,6 +17,11 @@ docs/*
 !docs/dev-guide.md
 !docs/transports.md
 !docs/claim.md
+!docs/members.md
+!docs/rolepage.md
+!docs/usage.md
+!docs/weixin.md
+!docs/migrate-from-wezard.md
 !docs/v3-p3-steward-table.md
 !docs/probe-steward.mjs
 !docs/measure-roster.mjs
