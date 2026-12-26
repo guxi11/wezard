@@ -1,7 +1,7 @@
 {
   "name": "corps",
-  "version": "0.3.3",
-  "description": "Remote-control Claude Code from WeCom via WebSocket smart bot. Cards for tool approval, skills for doc r/w.",
+  "version": "0.3.4",
+  "description": "Your local AI coding agents as a team in WeCom / Feishu / Slack / WeChat group chats: people and agents collaborate in rooms, with approval cards for risky tool calls and skills for WeCom docs.",
   "author": {
     "name": "zyy"
   }

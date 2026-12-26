@@ -7,7 +7,7 @@
     {
       "name": "corps",
       "source": "./",
-      "description": "Remote-control Claude Code from WeCom.",
+      "description": "Your local AI coding agents as a team in your group chats.",
       "category": "productivity"
     }
   ]

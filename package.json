@@ -1,23 +1,26 @@
 {
   "name": "corps-cli",
-  "version": "0.3.3",
-  "description": "Bridge Claude Code and WeCom: PreToolUse approval cards + bidirectional tmux session mirror with image paste",
+  "version": "0.3.4",
+  "description": "Organize your local AI coding agents (Claude Code, CodeBuddy, Codex…) into a team inside the group chats you already use (WeCom / Feishu / Slack / WeChat): people and agents collaborate on one shared room ledger, with approval cards for risky tool calls",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/guxi11/wezard.git"
   },
-  "homepage": "https://github.com/guxi11/wezard#readme",
+  "homepage": "https://github.com/guxi11/wezard/tree/corps#readme",
   "bugs": {
     "url": "https://github.com/guxi11/wezard/issues"
   },
   "keywords": [
     "claude",
     "claude-code",
+    "codex",
+    "multi-agent",
+    "collaboration",
     "wecom",
-    "wechat-work",
-    "remote-control",
+    "feishu",
+    "slack",
     "approval",
     "mcp"
   ],

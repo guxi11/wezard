@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-26
+
+### Changed
+- **定位改写: 不再强调远程控制, 改讲「人的协作」与「agent 的协作」(人 a519e283.288)** — README 标语改为「把本机的 AI 编程 agent 编成一支队伍, 放进你和同事已经在用的群聊 …」, 特性列表以「人的协作」「agent 的协作」打头, 「遥控」改为「随时接手」; 章节「远程控制与双向镜像」→「群聊与 CLI 双向镜像」、「远程审批」→「审批」(目录与站内链接同步); 微信一节、审批配置.md 开头同步。`package.json` description / keywords (去掉 `remote-control`, 加 `multi-agent` / `collaboration` / `feishu` / `slack` / `codex`)、`.claude-plugin` 的 plugin / marketplace 描述、systemd 单元 Description 同口径。
+- **`package.json` homepage 指向 `corps` 分支的 README** — 原先指向仓库默认分支 `main` 的旧 README。
+
+### Fixed
+- **技术说明「引用即路由」一条过时** — 改为现行: 出站署名头统一 `🫡 名字：` (档位只在 rolepage 展示), 读侧仍认 `.name:`、档位 emoji 头与 🧙 头。
+
 ## [0.3.3] - 2026-12-26
 
 ### Fixed
@@ -161,7 +170,8 @@
 - **`wezard update` / `uninstall` 跟上 npm 包名 `corps-cli`, 并迁走旧全局包** — `cli/wezard.sh update` 的 `npm view` / `npm root -g` 下的目录 / `npm i -g` / 各条提示全部改为 `corps-cli` (命令名 `agentteam` / `wezard*`、状态目录、插件与 marketplace 名 `wezard@wezard-local` 不变); `uninstall` 末尾提示、重装提示、帮助行同步。机器上全局装的还是旧包 `wezard` (或占位包 `agentcorps` / `squadchat`) 时, 它们与 corps-cli 提供同名 bin, 直接 `npm i -g corps-cli` 会 `EEXIST`: 现在「已是最新」只按 corps-cli 的全局目录判, 有旧包 (哪怕 corps-cli 已最新) 一律算需要更新, 并**先 `npm uninstall -g` 旧包 (有 corps-cli 则一并卸, 让重装重建 bin 链), 再 `npm i -g corps-cli@<ver>`**, 不用 `--force` —— 实测先 `--force` 装新包、再卸旧包会把新包的 `agentteam` / `wezard` bin 链一并删掉。update 本身可能就跑在旧包目录里的脚本上: bash 已把整段 `case` 解析进内存、被 unlink 的文件靠已打开的 fd 照读, 之后只 `exec` 新副本的 `__update-finish`; 装新包失败则尽力把原先那个包装回去并退出非 0。`__update-finish` 认得 daemon 的 unit / plist 仍指向 `…/node_modules/{wezard,agentcorps,squadchat}`, 打印专门提示并 repoint 到新目录 (这类路径不再可能被误判成 dev 检出); 若 Claude 的 `wezard-local` marketplace (目录源, 绝对路径) 仍指向旧包目录, 打印重新注册的命令 (只提示不自动改)。`scripts/postinstall.sh` / `install.sh` / `uninstall.sh` 不含包名或全局目录名依赖, 未改。
   - 测试: `tests/update-pkg-migrate.test.ts` (新: 假 `npm` 放进 PATH 驱动真的 `wezard.sh update`, 断言 npm 调用及顺序 —— 只装旧 `wezard` / 已是最新 corps-cli / 旧版 corps-cli, 另含脚本跑在被卸的旧包目录里、装新包失败回装、corps-cli 旁残留旧包、`__update-finish` 认旧目录)。
 
-[Unreleased]: https://github.com/guxi11/wezard/compare/corps-v0.3.3...HEAD
+[Unreleased]: https://github.com/guxi11/wezard/compare/corps-v0.3.4...HEAD
+[0.3.4]: https://github.com/guxi11/wezard/compare/corps-v0.3.3...corps-v0.3.4
 [0.3.3]: https://github.com/guxi11/wezard/compare/corps-v0.3.2...corps-v0.3.3
 [0.3.2]: https://github.com/guxi11/wezard/compare/corps-v0.3.1...corps-v0.3.2
 [0.3.1]: https://github.com/guxi11/wezard/compare/corps-v0.3.0...corps-v0.3.1
