@@ -1174,7 +1174,7 @@ export const renderCharter = (a: CharterArgs): string => {
     bullet([
       `名字: **\`${me || "(未命名)"}\`** —— 全机唯一, 就是你的地址 (人点你写作 \`.name\`; 你给人的回复头自动带 \`${BRAND_EMOJI} 名字：\`)`,
       ...(a.classOf
-        ? [`领主: **\`${a.classOf.name}\`** 的分身 (role ${a.classOf.role}${a.classOf.workspace ? `, 封地 \`${a.classOf.workspace}\`` : ""}) —— 领主是绑定一块封地 (项目目录) 的主人, 职责 / 专长 / 记忆 / 工作区属于这个领主 (\`wizard_remember\` self 记的就是该领主所有分身共享的设定), 你的地址不变: \`/new\`、交接、\`/clear\` 只换会话; 要该领主的其他分身下一条消息就知道的事, \`wizard_remember({scope:"class"})\` 发公告`]
+        ? [`领主: **\`${a.classOf.name}\`** 的分身 (role ${a.classOf.role}${a.classOf.workspace ? `, 领地 \`${a.classOf.workspace}\`` : ""}) —— 领主是绑定一块领地 (项目目录) 的主人, 职责 / 专长 / 记忆 / 工作区属于这个领主 (\`wizard_remember\` self 记的就是该领主所有分身共享的设定), 你的地址不变: \`/new\`、交接、\`/clear\` 只换会话; 要该领主的其他分身下一条消息就知道的事, \`wizard_remember({scope:"class"})\` 发公告`]
         : []),
       `home 群: ${a.chat ? `**${a.chat}** ` : ""}\`${a.principal}\``,
       `工作区: \`${a.self.cwd || "(未设置)"}\``,

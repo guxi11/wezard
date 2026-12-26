@@ -197,7 +197,7 @@ assert.ok(renderLeadPlaybook().join("\n").includes("拆分看宽度"), "lead 打
   assert.ok(!rosterWithout.includes("领主 ") && !roster.includes("分身"), "没有领主的成员不画「领主」; 名册的 clones 不叫「分身」");
 }
 
-// 术语 (0.2.3): 「管家」→ 领主 (绑定一块封地的主人)。宪章各种渲染与名册不再出现「管家」; 领主章写出「封地」定义。
+// 术语 (0.2.3): 「管家」→ 领主 (绑定一块领地的主人)。宪章各种渲染与名册不再出现「管家」; 领主章写出「领地」定义。
 {
   const sib = { name: "peer", address: "peer", description: "同群成员", cwd: "/workspace" };
   const row = (over: Partial<RosterRow>): RosterRow => ({ name: "corps-1", address: "corps-1", busy: false, alive: true, self: false, lastActivity: 0, summary: "", clones: [], ...over } as RosterRow);
@@ -212,11 +212,11 @@ assert.ok(renderLeadPlaybook().join("\n").includes("拆分看宽度"), "lead 打
     leadPlaybook: renderLeadPlaybook().join("\n"),
     roster: renderRoster([row({ className: "corps" })], Date.now()),
   };
-  // 例外: 「记忆管家」(daemon/memory-steward.ts 整理记忆的后台角色) 不是封地主人, 若出现则不算术语残留
+  // 例外: 「记忆管家」(daemon/memory-steward.ts 整理记忆的后台角色) 不是领地主人, 若出现则不算术语残留
   for (const [name, text] of Object.entries(all)) {
     assert.ok(!text.replaceAll("记忆管家", "").includes("管家"), `${name}: 不再出现作术语的「管家」`);
   }
-  assert.ok(classed.includes("领主是绑定一块封地 (项目目录) 的主人") && classed.includes("封地 `/workspace`"), "领主章写出「封地」定义");
+  assert.ok(classed.includes("领主是绑定一块领地 (项目目录) 的主人") && classed.includes("领地 `/workspace`"), "领主章写出「领地」定义");
   assert.ok(all.roster!.includes("领主 corps"), "名册行写「领主 X」");
 }
 
