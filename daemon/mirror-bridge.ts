@@ -74,6 +74,7 @@ import { parseEffort, type Effort } from "../shared/effort.js";
 import { hasRegistry, liveSessionPids, markTranscript, pidAlive, probeOf, readRegistry, registrySnapshot, sessionBySid, sessionOfPid, sessionOnPane, submittedSince, submittedEventSince, watchRegistry, type LiveSession, type TranscriptMark } from "./corps-session.js";
 import { waitForIdle, type IdleResult } from "./wait-idle.js";
 import { manifestationOf, wizardStore } from "./wizard.js";
+import { isGuideManifestation } from "./onboarding.js";
 import { startSubagentWatch, type SubagentItem, type SubagentWatchHandle } from "./subagent-tail.js";
 import { getDetail, knowsToolUse, recordTool, recordToolResult, recordMark, recordTurnStart, recordTurnQuery, recordTurnInject, recordTurnItem, recordTurnUsage, recordTurnClose, recordCloseOpenTurns, recordStatsLine, lastChannelOf, openTurnsOf, buildDetailUrl, buildChatUrl, publicBaseOf, roleUniq, markTurnTextFinal } from "./detail.js";
 import type { Asker } from "../shared/detail-store.js";
@@ -5445,6 +5446,15 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
     sendStandalone(a, "[mirror] ⚠ 这场会话的记录已丢失 (pane 与 transcript 都不在了)。绑定原样保留: 下一条消息的 --resume 会报错, 需要发 /new 重开会话。");
   };
 
+  /** 丢了会话的新群引导化身: 放掉绑定 (true), 其余一律不动 (false) —— 唯一允许 restore 路径丢绑定的口子。 */
+  const releaseLostGuide = (principal: string, rec: { sessionId: string; jsonlPath: string }): boolean => {
+    if (!isGuideManifestation(wizardStore()?.get(principal))) return false;
+    log.warn({ principal, sessionId: rec.sessionId, jsonlPath: rec.jsonlPath },
+      "mirror restore: guide pane gone and transcript missing — dropping binding, a fresh guide will be spawned");
+    deps.store.drop(principal);
+    return true;
+  };
+
   // respawn 熔断 (daemon/spawn-breaker.ts): 每条入站消息与 room pump 的 30s 重投都会走到
   // 「pane 不在 → --resume 重生」, CLI 起不来 / 一起来就退时这是个无限循环。窗口内超限就
   // 不再开 pane (retryable: 窗口滑出后 pump 的下一轮自然恢复), 封堵的第一次发群里一条提示。
@@ -5544,6 +5554,12 @@ export const startMirror = (deps: MirrorDeps): MirrorBridge => {
         // 改成的「悄悄丢绑定」也只是把静默串线换成静默新开。现在 fail-visible: 绑定原样
         // 保留 (sessionId 一个字不动), 下一条消息走 --resume 由 CLI 报错 (人可见), 聊天里
         // 再补一条去重过的 [mirror] 提示 —— 换不换会话只由人 /new 说了算。
+        //
+        // 例外: 新群引导化身 (isGuideManifestation) 是一次性的 —— 没有值得保的上下文, 人要的只是
+        // 「bind workspace」落地。它的 pane 被收 (或起来就丢) 后留一个必然 --resume 失败的绑定,
+        // 等于让刚进群的人第一句就撞上「请发 /new」(2026-12-26 现场: 话题群 bind workspace 后
+        // 收到会话丢失提示)。直接放掉这条绑定, 调用方 (guideGate) 见无绑定就起一个新引导。
+        if (releaseLostGuide(principal, rec)) return undefined;
         log.warn({ principal, sessionId: rec.sessionId, jsonlPath: rec.jsonlPath },
           "mirror restore: pane gone and transcript missing — keeping binding, resume will fail visibly (no sid heal)");
         lostBinding = true;

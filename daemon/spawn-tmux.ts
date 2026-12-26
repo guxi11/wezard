@@ -39,7 +39,7 @@ import { tmuxSessionOf } from "../shared/tmux-session.js";
 import { tmuxClientEnv } from "../shared/exec-path.js";
 import { sleep } from "../shared/std.js";
 import { isSessionKey, windowLabel } from "../shared/session-label.js";
-import { activateBackend, isClaudeFamily, resolveCliBackend, type CliBackend, type CliBackendName } from "../shared/cli-backends.js";
+import { activateBackend, isClaudeFamily, resolveCliBackend, spawnProjectDir, type CliBackend, type CliBackendName } from "../shared/cli-backends.js";
 import { selectModel } from "./model-select.js";
 import type { Effort } from "../shared/effort.js";
 import { hasRegistry, sessionOnPane } from "./corps-session.js";
@@ -538,7 +538,7 @@ const buildSpare = async (
   const t0 = Date.now();
   const dir = spec.cwd;
   const sessionId = randomUUID();
-  const projectDir = join(expandHome(spec.backend.projectsDir), spec.backend.encodeProjectDir(dir));
+  const projectDir = spawnProjectDir(spec.backend, dir);
   const jsonlPath = join(projectDir, `${sessionId}.jsonl`);
   const warm = warmSessionOf(cfg);
   // 从建窗那刻就挡住目录扫描 —— CLI 一起来就可能写 jsonl。
@@ -1151,7 +1151,7 @@ const spawnTmuxInner = async ({ cfg, log, resumeSessionId, sessionId: freshSessi
     : backendFor(cfg);
   activateBackend(backend);
   const cwd = expandHome((cwdOverride ?? "").trim() || cfg.wrc.cwd);
-  const projectDir = join(expandHome(backend.projectsDir), backend.encodeProjectDir(cwd));
+  const projectDir = spawnProjectDir(backend, cwd);
   let sessionId = resumeSessionId ?? freshSessionId ?? randomUUID();
   let jsonlPath = join(projectDir, `${sessionId}.jsonl`);
   const tmuxName = tmuxSessionOf(cfg); // shared session for all chats

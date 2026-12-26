@@ -499,6 +499,20 @@ export const projectDirFor = (refPath: string, absCwd: string): string => {
 };
 
 /**
+ * 新会话的 transcript 会落在哪个项目目录: 按 **realpath 后的 cwd** 编码 —— Claude Code 记的 cwd 与
+ * 项目目录名都是解开符号链接之后的 (实测 `~/.wezard/workspace` → `~/.agentteam/workspace` 的会话全在
+ * `-home-ubuntu--agentteam-workspace`)。spawn 只能按字面路径编码就会记下一个永远不存在的 jsonlPath,
+ * 漂移跟随拿 tmux 报的真实 cwd 一比, 把这当成「进了 worktree」, 认领目录里一份无关的旧会话
+ * (2026-12-26 现场: 新群引导 pane 因此被 pane cap 当闲置 25h 收掉, 人收到「会话记录已丢失」)。
+ * 只用于**预测写路径**; 旧名 / 别名目录的读侧仍走 projectDirsFor + project-links, 不动。
+ * 目录不存在 (尚未建 / 已删) 就按字面编码。
+ */
+export const spawnProjectDir = (backend: CliBackend, absCwd: string): string => {
+  const real = ((): string => { try { return realpathSync(absCwd); } catch { return absCwd; } })();
+  return join(expandHome(backend.projectsDir), backend.encodeProjectDir(real));
+};
+
+/**
  * 两个项目目录是不是同一个: 字符串相等, 或 realpath 相等。状态目录迁移后 (shared/project-links.ts) 同一份转录有两个名字
  * (`-home-u--agentteam-x` 与指向它的 `-home-u--corps-x`), pane 的 cwd 编出来的是新名、绑定的 jsonl 在旧名下 ——
  * 只比字符串会把每个这样的 pane 当成「漂移」。任一边不存在就只比字符串。
