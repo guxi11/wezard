@@ -17,9 +17,6 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 PUSH=0
 [ "${1:-}" = "--push" ] && PUSH=1
 
-# 页面用到的截图 (site/images 是指向 ../images 的软链, 这里只拷真正引用的几张)
-IMAGES=(rolepage-room.png rolepage-graph.png)
-
 if [ -d "$DIR/.git" ]; then
   git -C "$DIR" fetch -q origin "$BRANCH"
   git -C "$DIR" checkout -q -B "$BRANCH" "origin/$BRANCH"
@@ -29,10 +26,9 @@ else
   git clone -q --branch "$BRANCH" "$REPO" "$DIR"
 fi
 
-rm -rf "${DIR:?}/$SUB"
-mkdir -p "$DIR/$SUB/images"
-cp "$SRC/site/index.html" "$DIR/$SUB/index.html"
-for f in "${IMAGES[@]}"; do cp "$SRC/images/$f" "$DIR/$SUB/images/$f"; done
+# 整个 site/ 镜像过去 (--delete 保证线上不留旧文件); 只动 <SUB>/, 其余页面不碰
+mkdir -p "$DIR/$SUB"
+rsync -a --delete --exclude '.nojekyll' "$SRC/site/" "$DIR/$SUB/"
 : > "$DIR/$SUB/.nojekyll"
 
 git -C "$DIR" add -A "$SUB"

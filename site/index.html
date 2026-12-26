@@ -3,362 +3,251 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>corps — 把 AI 编程 agent 编成一支队伍</title>
-<meta name="description" content="corps 把本机的 AI 编程 agent 编成一支队伍，放进你和同事已经在用的飞书群：人和人商量拍板，agent 和 agent 自己分工、派活、交代。">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%2307C160'/%3E%3Cpath d='M104 468C104 388 168 346 256 346s152 42 152 122z' fill='%23fff'/%3E%3Ccircle cx='256' cy='282' r='82' fill='%23fff'/%3E%3C/svg%3E">
-<style>
-:root{
-  --bg:#f7f8f7; --card:#fff; --ink:#1b1f1d; --mute:#66706b; --line:#e3e7e4;
-  --accent:#07c160; --accent-ink:#04753a; --accent-soft:#e6f7ee;
-  --warn:#d9822b; --warn-soft:#fdf1e3; --danger:#d4453b;
-  --shadow:0 1px 2px rgba(20,30,25,.06),0 8px 28px rgba(20,30,25,.07);
-  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif;
-}
-@media (prefers-color-scheme:dark){
-  :root{--bg:#111513;--card:#1a1f1c;--ink:#e8ece9;--mute:#98a39c;--line:#2b332e;
-    --accent:#2bd47d;--accent-ink:#5be39e;--accent-soft:#16301f;--warn:#f0a050;--warn-soft:#3a2a16;--danger:#ff7a6e;
-    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 28px rgba(0,0,0,.35)}
-}
-*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 var(--sans);-webkit-font-smoothing:antialiased}
-a{color:var(--accent-ink);text-decoration:none}
-a:hover{text-decoration:underline}
-.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
-code,kbd{font-family:var(--mono);font-size:.9em}
-
-/* nav */
-nav{display:flex;align-items:center;gap:20px;padding:18px 0}
-nav .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;color:var(--ink)}
-nav .brand img{width:28px;height:28px;border-radius:7px}
-nav .sp{flex:1}
-nav a.l{color:var(--mute);font-size:14px}
-
-/* hero */
-.hero{padding:44px 0 28px;text-align:center}
-.hero h1{font-size:clamp(30px,5.2vw,52px);line-height:1.15;margin:0 0 16px;letter-spacing:-.02em}
-.hero h1 em{font-style:normal;color:var(--accent)}
-.hero p.sub{max-width:640px;margin:0 auto 26px;color:var(--mute);font-size:clamp(16px,2vw,19px)}
-.install{display:inline-flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 10px 10px 16px;box-shadow:var(--shadow);max-width:100%}
-.install code{white-space:nowrap;overflow:auto;min-width:0}
-.install button{flex:none;white-space:nowrap}
-.install button,.btn{font:inherit;font-size:14px;border:0;border-radius:8px;padding:7px 14px;cursor:pointer;background:var(--accent);color:#fff;font-weight:600}
-.install button:hover,.btn:hover{filter:brightness(1.07)}
-.cta{margin-top:18px;display:flex;gap:14px;justify-content:center;flex-wrap:wrap;font-size:15px}
-.cta a{color:var(--mute)}
-
-/* demo stage */
-.demo-head{display:flex;align-items:center;gap:12px;margin:34px 0 12px;flex-wrap:wrap}
-.demo-head h2{margin:0;font-size:22px}
-.demo-head .sp{flex:1}
-.ctl{display:flex;gap:8px}
-.ctl button{font:inherit;font-size:13px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
-.ctl button:hover{border-color:var(--accent)}
-.stage{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column}
-.panel>header{display:flex;align-items:center;gap:8px;padding:11px 16px;border-bottom:1px solid var(--line);font-size:14px;font-weight:600}
-.panel>header small{color:var(--mute);font-weight:400;margin-left:auto;font-size:12px}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
-
-/* chat */
-#chat{height:520px;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px;scroll-behavior:smooth;position:relative}
-.msg{display:flex;gap:10px;max-width:92%;animation:pop .28s ease both}
-.msg.me{align-self:flex-end;flex-direction:row-reverse}
-.av{width:34px;height:34px;border-radius:10px;flex:none;display:grid;place-items:center;font-size:15px;font-weight:700;color:#fff}
-.av.me{background:#5b8def}.av.st{background:#e0a21b}.av.fix{background:#07c160}.av.test{background:#9b6bdb}
-.bub{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:14.5px;line-height:1.55}
-.msg.me .bub{background:var(--accent-soft);border-color:transparent}
-.bub b.h{display:block;font-weight:600;font-size:12.5px;color:var(--mute);margin-bottom:2px}
-.bub code{background:rgba(127,127,127,.15);padding:1px 5px;border-radius:5px}
-.tag{color:var(--accent-ink);font-weight:600}
-.typing{display:inline-flex;gap:4px;padding:4px 2px}
-.typing i{width:6px;height:6px;border-radius:50%;background:var(--mute);animation:blink 1s infinite}
-.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
-.card{border:1px solid var(--warn);background:var(--warn-soft);border-radius:12px;padding:12px 14px;font-size:14px;min-width:260px}
-.card h4{margin:0 0 6px;font-size:14px;color:var(--warn)}
-.card pre{margin:0 0 10px;font:13px/1.4 var(--mono);white-space:pre-wrap;word-break:break-all;background:rgba(127,127,127,.12);padding:6px 8px;border-radius:7px}
-.card .row{display:flex;gap:8px}
-.card .row span{flex:1;text-align:center;padding:6px 0;border-radius:8px;border:1px solid var(--line);background:var(--card);font-size:13px;transition:.2s}
-.card .row span.ok.hit{background:var(--accent);border-color:var(--accent);color:#fff;transform:scale(.96)}
-.card.done{border-color:var(--line);background:var(--bg)}
-.card.done h4{color:var(--accent-ink)}
-.composer{border-top:1px solid var(--line);padding:10px 16px;color:var(--mute);font-size:13px}
-
-/* side: graph + ledger */
-.side{display:flex;flex-direction:column;gap:16px}
-#graph{display:block;width:100%;height:auto;padding:6px 10px 10px}
-.edge{stroke:var(--line);stroke-width:2;fill:none;transition:stroke .3s}
-.edge.on{stroke:var(--accent);stroke-dasharray:6 5;animation:flow 1s linear infinite}
-.node circle{fill:var(--card);stroke:var(--line);stroke-width:2;transition:.3s}
-.node.on circle{stroke:var(--accent);fill:var(--accent-soft)}
-.node text{fill:var(--ink);font-size:12px;text-anchor:middle;font-family:var(--sans)}
-.node .ic{font-size:18px}
-.node.on{animation:pulse 1.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
-#ledger{padding:8px 12px 12px;display:flex;flex-direction:column;gap:8px;min-height:150px}
-.duty{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px;animation:pop .28s ease both}
-.duty .t{color:var(--mute);font-size:12.5px;grid-column:1}
-.duty .s{grid-row:1/3;grid-column:2;align-self:center;font-size:12px;padding:2px 9px;border-radius:99px;background:var(--warn-soft);color:var(--warn);white-space:nowrap}
-.duty.wait .s{background:rgba(127,127,127,.15);color:var(--mute)}
-.duty.done .s{background:var(--accent-soft);color:var(--accent-ink)}
-.empty{color:var(--mute);font-size:13px;padding:14px 4px}
-.sumline{margin-top:2px;font-size:13px;color:var(--accent-ink);font-weight:600;min-height:20px}
-
-/* sections */
-section.blk{padding:54px 0 4px}
-section.blk>h2{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}
-section.blk>p.lead{margin:0 0 24px;color:var(--mute)}
-.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
-.feat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px}
-.feat .ico{font-size:22px}
-.feat h3{margin:6px 0 4px;font-size:17px}
-.feat p{margin:0;color:var(--mute);font-size:14.5px}
-.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
-.shots figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
-.shots img{display:block;width:100%;height:auto}
-.shots figcaption{padding:10px 14px;color:var(--mute);font-size:13.5px;border-top:1px solid var(--line)}
-.steps{counter-reset:s;display:grid;gap:12px;padding:0;list-style:none;margin:0}
-.steps li{counter-increment:s;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px 14px 56px;position:relative}
-.steps li::before{content:counter(s);position:absolute;left:16px;top:14px;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px}
-.steps pre{margin:8px 0 0;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;overflow:auto;font:13.5px/1.5 var(--mono)}
-footer{margin:56px 0 0;padding:26px 0 40px;border-top:1px solid var(--line);color:var(--mute);font-size:14px;display:flex;gap:18px;flex-wrap:wrap}
-footer .sp{flex:1}
-
-@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
-@keyframes flow{to{stroke-dashoffset:-22}}
-@keyframes pulse{50%{transform:scale(1.07)}}
-@media (max-width:820px){
-  .stage{grid-template-columns:1fr}
-  #chat{height:440px}
-  nav a.l.opt{display:none}
-}
-@media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
-}
-</style>
+<meta name="theme-color" content="#f6f5ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1411" media="(prefers-color-scheme: dark)">
+<title>corps — 人商量拍板，agent 分工干活，同一本账</title>
+<meta name="description" content="corps 把本机的 Claude Code、Codex 等 AI 编程 agent 编成一支队伍，住进你和同事已经在用的飞书群：人在群里商量拍板，agent 之间分工、派活、交代，同一本账。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://guxi11.com/corps/">
+<meta property="og:title" content="corps — 人商量拍板，agent 分工干活，同一本账">
+<meta property="og:description" content="把本机的 AI 编程 agent 编成一支队伍，住进飞书群。">
+<meta property="og:image" content="https://guxi11.com/corps/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://guxi11.com/corps/">
+<link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
+<link rel="stylesheet" href="./styles.css">
+<script>document.documentElement.classList.add("js")</script>
+<script src="./main.js" defer></script>
 </head>
 <body>
-<div class="wrap">
-  <nav>
-    <a class="brand" href="#"><img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%2307C160'/%3E%3Cpath d='M104 468C104 388 168 346 256 346s152 42 152 122z' fill='%23fff'/%3E%3Ccircle cx='256' cy='282' r='82' fill='%23fff'/%3E%3C/svg%3E">corps</a>
-    <span class="sp"></span>
-    <a class="l opt" href="#features">特点</a>
-    <a class="l opt" href="#start">上手</a>
-    <a class="l" href="https://github.com/guxi11/wezard/tree/corps#readme">文档</a>
-    <a class="l" href="https://www.npmjs.com/package/corps-cli">npm</a>
-  </nav>
+<a class="skip" href="#main">跳到正文</a>
 
-  <header class="hero">
-    <h1>把 AI 编程 agent<br>编成<em>一支队伍</em></h1>
-    <p class="sub">放进你和同事已经在用的飞书群：人在群里商量、拍板，agent 和 agent 之间自己分工、派活、交代。谁说了什么、谁还欠着什么，都记在同一本账上。</p>
-    <div class="install"><code>npm install -g corps-cli &amp;&amp; corps init</code><button id="copy" type="button">复制</button></div>
-    <div class="cta"><a href="#demo">↓ 看一遍它怎么干活</a><a href="https://github.com/guxi11/wezard/tree/corps#readme">GitHub</a></div>
-  </header>
-
-  <div class="demo-head" id="demo">
-    <h2>一句话，一支队伍接活</h2>
-    <span class="sp"></span>
-    <div class="ctl">
-      <button id="pp" type="button">⏸ 暂停</button>
-      <button id="rp" type="button">↺ 重播</button>
-    </div>
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="brand" href="#" aria-label="corps 首页"><img src="./assets/logo.svg" width="28" height="28" alt="">corps</a>
+    <nav aria-label="主导航">
+      <a href="#how">它怎么工作</a>
+      <a href="#value">能得到什么</a>
+      <a href="#start">开始使用</a>
+    </nav>
+    <a class="gh" href="https://github.com/guxi11/wezard/tree/corps#readme">GitHub <span aria-hidden="true">↗</span></a>
   </div>
+</header>
 
-  <div class="stage" aria-label="演示：飞书群里，人提需求，领主派活给两个成员，危险操作先过人眼">
-    <div class="panel">
-      <header><span class="dot"></span>飞书群 · 订单导出<small>演示</small></header>
-      <div id="chat" aria-live="off"></div>
-      <div class="composer">在群里 @ 机器人，或直接叫 <code>.名字</code></div>
+<main id="main">
+  <!-- ───────── 首屏 ───────── -->
+  <section class="wrap hero" aria-labelledby="hero-title">
+    <div>
+      <p class="eyebrow"><span class="live" aria-hidden="true"></span>AI CODING AGENTS × 飞书</p>
+      <h1 id="hero-title">人商量拍板，<br>agent 分工干活，<br><span class="hand">同一本账。</span></h1>
+      <p class="sub">把本机的 Claude Code、Codex 等 AI 编程 agent 编成一支队伍，住进你和同事已经在用的飞书群。</p>
+      <div class="install"><span class="p" aria-hidden="true">$</span><code id="cmd">npm install -g corps-cli</code><button class="copy" id="copy" type="button" aria-label="复制安装命令">复制</button></div>
+      <p class="sr" id="copy-status" role="status" aria-live="polite"></p>
+      <div class="row"><a href="#how">看它怎么工作 ↓</a><a href="https://github.com/guxi11/wezard/tree/corps#readme">阅读文档 ↗</a></div>
+      <small>macOS / Linux · Node ≥ 20 · 不需要公网地址</small>
     </div>
-    <div class="side">
-      <div class="panel">
-        <header>谁在和谁说话<small>关系图</small></header>
-        <svg id="graph" viewBox="0 0 360 210" role="img" aria-label="人、领主、两个成员的关系图">
-          <path id="e-h-s" class="edge" d="M62 105 H150"/>
-          <path id="e-s-f" class="edge" d="M178 92 C230 70 250 56 290 54"/>
-          <path id="e-s-t" class="edge" d="M178 118 C230 140 250 156 290 158"/>
-          <g id="n-h" class="node"><circle cx="40" cy="105" r="24"/><text class="ic" x="40" y="112">🙂</text><text x="40" y="146">你</text></g>
-          <g id="n-s" class="node"><circle cx="160" cy="105" r="28"/><text class="ic" x="160" y="113">👑</text><text x="160" y="150">Ada · 领主</text></g>
-          <g id="n-f" class="node"><circle cx="312" cy="54" r="24"/><text class="ic" x="312" y="61">🛠</text><text x="312" y="94">.fix</text></g>
-          <g id="n-t" class="node"><circle cx="312" cy="158" r="24"/><text class="ic" x="312" y="165">🧪</text><text x="312" y="198">.test</text></g>
-        </svg>
-      </div>
-      <div class="panel">
-        <header>账本 · 谁欠着什么<small>duty</small></header>
-        <div id="ledger"><div class="empty">还没有人欠着什么。</div></div>
-      </div>
-      <div class="sumline" id="sum"></div>
-    </div>
-  </div>
-  <noscript><p>演示需要 JavaScript：人在群里提需求 → 领主 Ada 派给 .fix 与 .test → .fix 要强推分支，先弹审批卡，人点确认 → 两人先后交代，账本清零。</p></noscript>
 
-  <section class="blk" id="features">
-    <h2>为什么用 corps</h2>
-    <p class="lead">就算你就坐在电脑前，用它组织工作也比守着几个终端窗口顺手。</p>
-    <div class="grid4">
-      <div class="feat"><div class="ico">👥</div><h3>人的协作</h3><p>群就是工作台。几个人在同一个群里提需求、追进度、拍板；每条回复都署名 <code>🫡 名字：</code>，<code>.名字</code> 就能点它。</p></div>
-      <div class="feat"><div class="ico">🤝</div><h3>agent 的协作</h3><p>每个成员有名字、职责和记忆。没点名的话由领主接，自己答或派给对口的人；派出去的活不用守着，对方干完会回来交代。</p></div>
-      <div class="feat"><div class="ico">🔍</div><h3>看得清</h3><p>每个成员有自己的页面：它说了什么、每一轮怎么做的、和谁说过话、计划到哪一步，一目了然。</p></div>
-      <div class="feat"><div class="ico">🛡️</div><h3>把关</h3><p>强推、<code>DROP</code>、删数据卷这类危险操作，先推一张审批卡等你点；想要每次调用都问，一句话就能收紧。</p></div>
+    <div class="art" role="img" aria-label="示意图：群聊里提出需求，账本里记着派出去的活，危险操作弹出审批卡">
+      <div class="mock art-chat" aria-hidden="true">
+        <div class="mh"><span class="dot"></span>订单导出 · 群聊<small>示意</small></div>
+        <div class="msgs">
+          <div class="m me"><div class="av me">你</div><div class="bubble"><span class="at">@corps</span> 导出按钮点了没反应，修掉它，再补个测试。</div></div>
+          <div class="m"><div class="av st">A</div><div class="bubble"><div class="who">Ada <span class="bot">机器人</span></div>🫡 收到，派给 <span class="at">.fix</span> 去查，<span class="at">.test</span> 等它修完再补用例。</div></div>
+        </div>
+      </div>
+      <div class="mock art-ledger" aria-hidden="true">
+        <div class="mh"><span class="dot"></span>账本 · 谁欠着什么<small>DUTY</small></div>
+        <div class="dlist">
+          <div class="duty done"><b>Ada → .fix</b><span class="t">查「导出」无响应并修掉</span><span class="s">已交代 ✓</span></div>
+          <div class="duty"><b>Ada → .test</b><span class="t">补用例</span><span class="s">待交代</span></div>
+        </div>
+      </div>
+      <div class="mock art-approve" aria-hidden="true"><div class="acard"><h4>⚠️ 危险操作 · 需要确认</h4><div class="src">🫡 .fix 想要执行</div><pre>git push --force origin fix/export</pre><div class="btns"><span>❌ 拒绝</span><span class="ok hit">✅ 确认执行</span></div></div></div>
+      <span class="art-tag" aria-hidden="true">FIG. 01 / 一次派活的全貌</span>
     </div>
   </section>
 
-  <section class="blk">
-    <h2>成员页面（rolepage）</h2>
-    <p class="lead">点气泡上的 <code>.名字</code>，看到那个成员视角下的一切。</p>
-    <div class="shots">
-      <figure><img loading="lazy" src="images/rolepage-room.png" alt="rolepage：两个成员的私聊，上方是派活，下方是带引用与要点的交代"><figcaption>私聊 room：派活与交代都在账本里，一目了然。</figcaption></figure>
-      <figure><img loading="lazy" src="images/rolepage-graph.png" alt="rolepage 关系图：成员与用户节点挂在各自的 room 上，领主戴皇冠"><figcaption>关系图：谁是谁的克隆、谁和谁说过话、谁在工作。</figcaption></figure>
+  <div class="facts rv">
+    <div class="wrap">
+      <p>和你已经在用的工具一起工作</p>
+      <ul aria-label="支持的接入端与 agent">
+        <li>飞书 / Lark</li><li>Claude Code</li><li>Codex</li><li>CodeBuddy</li><li>claude-internal</li><li>tclaude</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ───────── 01 它怎么工作 ───────── -->
+  <section class="section band" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <div class="head rv">
+        <p class="eyebrow"><b>01</b> / HOW IT WORKS</p>
+        <h2 id="how-title">一句话进群，<br>一支队伍接活。</h2>
+        <p class="lead">人在群里说需求，领主派给对口的成员，危险操作先过你的眼，干完回来交代。点一下步骤，看每一环发生了什么。</p>
+      </div>
+
+      <div id="demo" class="rv">
+        <div class="steps" role="group" aria-label="演示步骤">
+          <button class="step" type="button" data-s="0"><span class="n">01</span><strong>提需求</strong><span class="d">人在群里说一句话</span><i></i></button>
+          <button class="step" type="button" data-s="1"><span class="n">02</span><strong>领主派活</strong><span class="d">派给对口的成员，账本记下</span><i></i></button>
+          <button class="step" type="button" data-s="2"><span class="n">03</span><strong>过人眼</strong><span class="d">危险操作先推审批卡</span><i></i></button>
+          <button class="step" type="button" data-s="3"><span class="n">04</span><strong>成员交代</strong><span class="d">干完回来，一个接一个</span><i></i></button>
+          <button class="step" type="button" data-s="4"><span class="n">05</span><strong>账本清零</strong><span class="d">派出去的活，都有交代</span><i></i></button>
+        </div>
+        <div class="stage">
+          <div class="mock chat-box">
+            <div class="mh"><span class="dot"></span>订单导出 · 群聊<small>示意 · 非真实群</small></div>
+            <div class="chat-body" id="chat" tabindex="0" aria-label="示意群聊"><div class="msgs" id="msgs"></div></div>
+            <div class="composer">@ 机器人，或直接叫 <code>.名字</code></div>
+          </div>
+          <div class="side">
+            <div class="mock graph">
+              <div class="mh">谁在和谁说话<small>关系图</small></div>
+              <svg viewBox="0 0 360 200" role="img" aria-label="人、领主 Ada、成员 fix 与 test 的关系图">
+                <path id="e-hs" class="edge" d="M62 100 H128"/>
+                <path id="e-sf" class="edge" d="M184 88 C230 66 252 52 288 50"/>
+                <path id="e-st" class="edge" d="M184 112 C230 134 252 148 288 150"/>
+                <g id="n-h" class="node"><circle cx="40" cy="100" r="24"/><text class="ic" x="40" y="106" style="fill:var(--blue);font-weight:600">你</text><text x="40" y="140">你</text></g>
+                <g id="n-s" class="node"><circle cx="156" cy="100" r="28"/><text class="ic" x="156" y="107" style="fill:var(--gold);font-weight:600">A</text><text x="156" y="144">Ada · 领主 👑</text></g>
+                <g id="n-f" class="node"><circle cx="312" cy="50" r="24"/><text class="ic" x="312" y="57" style="fill:var(--brand);font-weight:600">F</text><text x="312" y="90">.fix</text></g>
+                <g id="n-t" class="node"><circle cx="312" cy="150" r="24"/><text class="ic" x="312" y="157" style="fill:var(--violet);font-weight:600">T</text><text x="312" y="190">.test</text></g>
+              </svg>
+            </div>
+            <div class="mock">
+              <div class="mh">账本 · 谁欠着什么<small>DUTY</small></div>
+              <div class="dlist" id="ledger"><div class="empty">还没有人欠着什么。</div></div>
+            </div>
+            <p class="sum" id="sum" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="ctl"><button id="pp" type="button">⏸ 暂停</button><button id="rp" type="button">↺ 重播</button></div>
+      </div>
+      <noscript><p class="empty">演示需要 JavaScript：人提需求 → 领主 Ada 派给 .fix 与 .test → .fix 要强推分支，先弹审批卡，人点确认 → 两人先后交代，账本清零。</p></noscript>
     </div>
   </section>
 
-  <section class="blk" id="start">
-    <h2>三步上手</h2>
-    <p class="lead">需要 macOS / Linux、Node ≥ 20、<code>tmux</code>，以及 Claude Code / CodeBuddy / Codex 等任一 agent CLI。</p>
-    <ol class="steps">
-      <li><b>建飞书应用</b>：开放平台新建企业自建应用，开启「机器人」，事件与回调选「长连接」，发布并把机器人拉进群。</li>
-      <li><b>安装并初始化</b>：按提示选「飞书」、填 App ID / Secret。
-<pre>npm install -g corps-cli
+  <!-- ───────── 02 能得到什么 ───────── -->
+  <section class="section wrap" id="value" aria-labelledby="value-title">
+    <div class="head rv">
+      <p class="eyebrow"><b>02</b> / WHAT YOU GET</p>
+      <h2 id="value-title">不是又一个聊天窗口，<br>是一支能协作的队伍。</h2>
+      <p class="lead">就算你就坐在电脑前，用 corps 组织工作，也比守着几个终端窗口顺手。</p>
+    </div>
+
+    <article class="val rv">
+      <div class="copy-col">
+        <p class="no">I.</p>
+        <h3>人的协作：群，就是工作台。</h3>
+        <p class="t">几个人在同一个群里提需求、追进度、拍板。每条回复都署名 🫡 名字，<code>.名字</code> 就能点它；谁在替谁干什么，一眼看清。</p>
+        <div class="chips"><span class="chip">署名回复</span><span class="chip">点名 .name</span><span class="chip">话题群</span></div>
+      </div>
+      <div class="vis"><div class="mock" aria-label="示意：两个人在群里分别找两个成员">
+        <div class="mh"><span class="dot"></span>订单导出 · 群聊<small>示意</small></div>
+        <div class="msgs">
+          <div class="m me"><div class="av me">你</div><div class="bubble"><span class="at">.fix</span> 看下这个报错，线上订单页白屏。</div></div>
+          <div class="m"><div class="av fix">F</div><div class="bubble"><div class="who">fix <span class="bot">机器人</span></div>🫡 收到，先看最近一次发布的改动。</div></div>
+          <div class="m me"><div class="av" style="background:#c8512b">小</div><div class="bubble"><span class="at">.test</span> 把回归跑一遍，结果贴群里。</div></div>
+          <div class="m"><div class="av test">T</div><div class="bubble"><div class="who">test <span class="bot">机器人</span></div>🫡 在跑，预计 5 分钟。</div></div>
+        </div>
+      </div></div>
+    </article>
+
+    <article class="val flip rv">
+      <div class="copy-col">
+        <p class="no">II.</p>
+        <h3>agent 的协作：派出去的活，不用守着。</h3>
+        <p class="t">每个成员有名字、职责和记忆。没点名的话由领主接，自己答，或派给对口的人。对方干完会回来交代；没交代的活，账本里一直记着。</p>
+        <div class="chips"><span class="chip">领主派活</span><span class="chip">交代才算完</span><span class="chip">克隆分工</span></div>
+      </div>
+      <div class="vis"><div class="mock" aria-label="示意：账本里的几条 duty">
+        <div class="mh">账本 · 订单导出<small>DUTY</small></div>
+        <div class="dlist">
+          <div class="duty done"><b>Ada → .fix</b><span class="t">查「导出」无响应并修掉 · commit a1b2c3d</span><span class="s">已交代 ✓</span></div>
+          <div class="duty done"><b>Ada → .test</b><span class="t">补用例 · 2 个，全绿</span><span class="s">已交代 ✓</span></div>
+          <div class="duty"><b>Ada → .docs</b><span class="t">更新导出功能的使用说明</span><span class="s">待交代</span></div>
+          <div class="duty wait"><b>Ada → .release</b><span class="t">发 patch 版本（等 .docs 交代后开工）</span><span class="s">等前置</span></div>
+        </div>
+      </div></div>
+    </article>
+
+    <article class="val rv">
+      <div class="copy-col">
+        <p class="no">III.</p>
+        <h3>看得清：每个成员，都有一页。</h3>
+        <p class="t">说了什么、每一轮怎么做的、和谁说过话、计划到哪一步，都在它自己的页面里，不用去翻终端。</p>
+        <div class="chips"><span class="chip">rolepage</span><span class="chip">过程可展开</span><span class="chip">关系图</span></div>
+      </div>
+      <div class="vis"><div class="mock rp" aria-label="示意：成员页面，左侧是会话列表，右侧是消息与可展开的过程">
+        <aside><div class="h">ROOMS</div><div class="i on">订单导出 <span class="u">2</span></div><div class="i">Ada ↔ .test</div><div class="i">周报 · 定时</div></aside>
+        <main>
+          <div class="mh">Ada ↔ .fix<small>示意</small></div>
+          <div class="msgs">
+            <div class="m me"><div class="bubble">派：查「导出」按钮无响应并修掉</div></div>
+            <div class="m"><div class="bubble"><div class="proc"><div class="ph">过程 · 4 次工具调用</div><div class="l"><span>Read src/export.ts</span><span>0.3s</span></div><div class="l"><span>Grep "await" …</span><span>0.2s</span></div><div class="l"><span>Edit src/export.ts</span><span>0.1s</span></div><div class="l"><span>Bash npm test</span><span>8.4s</span></div></div>找到了：漏了一个 <code>await</code>，已改，测试通过。</div></div>
+          </div>
+          <div class="usage"><span>模型 <b>Opus · high</b></span><span>轮次 <b>3</b></span><span>上下文 <b>38k</b></span></div>
+        </main>
+      </div></div>
+    </article>
+
+    <article class="val flip rv">
+      <div class="copy-col">
+        <p class="no">IV.</p>
+        <h3>把关：危险操作，先过你的眼。</h3>
+        <p class="t">强推、<code>DROP</code>、删数据卷、敏感路径，先推一张审批卡等你点。想每次调用都问，对它说一句话就收紧；想全放行，也是一句话。</p>
+        <div class="chips"><span class="chip">审批卡</span><span class="chip">三档可切</span><span class="chip">一句话收紧</span></div>
+      </div>
+      <div class="vis"><div class="mock guard" aria-label="示意：审批档位与危险名单">
+        <div class="acard"><h4>⚠️ 危险操作 · 需要确认</h4><div class="src">🫡 .fix 想要执行</div><pre>DROP TABLE orders_backup;</pre><div class="btns"><span>❌ 拒绝</span><span class="ok">✅ 确认执行</span></div></div>
+        <div class="seg" role="img" aria-label="审批档位：danger（默认）、all、skip_all"><span class="on">danger · 默认</span><span>all</span><span>skip_all</span></div>
+        <p>默认只拦危险名单；<code>all</code> 每次调用都问；<code>skip_all</code> 全放行。</p>
+        <div class="danger-list"><span>git push --force</span><span>DROP TABLE</span><span>删数据卷</span><span>敏感路径</span></div>
+      </div></div>
+    </article>
+
+    <div class="more rv">
+      <ul aria-label="更多能力"><li>定时任务</li><li>说人话改配置</li><li>个人克隆 .me</li><li>话题群</li><li>图片与文件</li><li>多 CLI 后端</li></ul>
+      <a href="https://github.com/guxi11/wezard/blob/corps/docs/usage.md">全部用法 ↗</a>
+    </div>
+  </section>
+
+  <!-- ───────── 03 开始使用 ───────── -->
+  <section class="section start" id="start" aria-labelledby="start-title">
+    <div class="wrap">
+      <div class="head rv">
+        <p class="eyebrow"><b>03</b> / GET STARTED</p>
+        <h2 id="start-title">三步，让队伍到岗。</h2>
+        <p class="lead">需要 macOS / Linux、Node ≥ 20、<code>tmux</code>，以及任一种 agent CLI（Claude Code / Codex / CodeBuddy 等）。</p>
+      </div>
+      <div class="install rv"><span class="p" aria-hidden="true">$</span><code id="cmd2">npm install -g corps-cli &amp;&amp; corps init</code><button class="copy" id="copy2" type="button" aria-label="复制安装并初始化命令">复制</button></div>
+      <ol class="rv">
+        <li><span class="n">STEP 01</span><h3>建飞书应用</h3><p>开放平台新建企业自建应用，开启「机器人」，事件与回调选「长连接」，发布并把机器人拉进群。</p></li>
+        <li><span class="n">STEP 02</span><h3>安装并初始化</h3><p>按提示选「飞书」、填 App ID / Secret、选要用的 agent CLI。其余自动完成。</p><pre>npm install -g corps-cli
 corps init</pre></li>
-      <li><b>认领并开聊</b>：在飞书里单聊机器人，发出 <code>init</code> 打印的暗号，然后随便说句话，成员就位。</li>
-    </ol>
+        <li><span class="n">STEP 03</span><h3>认领并开聊</h3><p>在飞书里单聊机器人，发出 <code>init</code> 打印的一次性暗号，成为第一位授权者。然后说句话，成员就位。</p><pre>你: hi
+🫡 Ada：在，要做什么？</pre></li>
+      </ol>
+      <div class="cta rv">
+        <a class="btn primary" href="https://github.com/guxi11/wezard/tree/corps#readme">阅读完整文档 <span aria-hidden="true">↗</span></a>
+        <a class="btn ghost" href="https://github.com/guxi11/wezard/blob/corps/docs/transports.md#2-飞书自建应用">飞书应用配置清单 <span aria-hidden="true">↗</span></a>
+        <a class="btn ghost" href="https://github.com/guxi11/wezard/blob/corps/docs/migrate-from-wezard.md">从 wezard 迁移 <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
   </section>
+</main>
 
-  <footer>
-    <span>corps · MIT</span><span class="sp"></span>
-    <a href="https://github.com/guxi11/wezard/tree/corps#readme">README</a>
-    <a href="https://github.com/guxi11/wezard/blob/corps/docs/members.md">成员与协作</a>
-    <a href="https://github.com/guxi11/wezard/blob/corps/docs/transports.md">接入飞书</a>
-    <a href="https://github.com/guxi11/wezard/blob/corps/CHANGELOG.md">更新日志</a>
-  </footer>
-</div>
-
-<script>
-(() => {
-  const $ = (s) => document.querySelector(s);
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const chat = $("#chat"), ledger = $("#ledger"), sum = $("#sum"), pp = $("#pp");
-  let run = 0, paused = false, started = false;
-
-  // 可暂停、可取消的睡眠：重播时 run 自增，旧的那条时间线在下一次 tick 抛出而退出。
-  const sleep = async (ms, id) => {
-    for (let t = reduce ? ms : 0; t < ms; ) {
-      if (id !== run) throw 0;
-      await new Promise((r) => setTimeout(r, 40));
-      if (!paused) t += 40;
-    }
-    if (id !== run) throw 0;
-  };
-
-  const scroll = () => { chat.scrollTop = chat.scrollHeight; };
-  const msg = ({ cls, av, name, html }) => {
-    const el = document.createElement("div");
-    el.className = "msg " + (cls === "me" ? "me" : "");
-    el.innerHTML = `<div class="av ${cls}">${av}</div><div class="bub">${name ? `<b class="h">${name}</b>` : ""}${html}</div>`;
-    chat.appendChild(el); scroll();
-    return el;
-  };
-  const typing = (cls, av, name) => msg({ cls, av, name, html: '<span class="typing"><i></i><i></i><i></i></span>' });
-
-  const edges = { hs: $("#e-h-s"), sf: $("#e-s-f"), st: $("#e-s-t") };
-  const nodes = { h: $("#n-h"), s: $("#n-s"), f: $("#n-f"), t: $("#n-t") };
-  const light = (es, ns) => {
-    Object.values(edges).forEach((e) => e.classList.remove("on"));
-    Object.values(nodes).forEach((n) => n.classList.remove("on"));
-    es.forEach((k) => edges[k].classList.add("on"));
-    ns.forEach((k) => nodes[k].classList.add("on"));
-  };
-
-  const duty = (id, to, text, state) => {
-    if (ledger.querySelector(".empty")) ledger.innerHTML = "";
-    const el = document.createElement("div");
-    el.id = "d-" + id; el.className = "duty " + state[0];
-    el.innerHTML = `<div><b>Ada → ${to}</b></div><div class="t">${text}</div><div class="s">${state[1]}</div>`;
-    ledger.appendChild(el);
-  };
-  const setDuty = (id, state) => {
-    const el = $("#d-" + id); el.className = "duty " + state[0]; el.querySelector(".s").textContent = state[1];
-  };
-  const OPEN = ["open", "待交代"], WAIT = ["wait", "等前置"], DONE = ["done", "已交代 ✓"];
-
-  const reset = () => {
-    chat.innerHTML = ""; ledger.innerHTML = '<div class="empty">还没有人欠着什么。</div>'; sum.textContent = ""; light([], []);
-  };
-
-  const play = async () => {
-    const id = ++run;
-    const z = (ms) => sleep(ms, id);
-    try {
-      reset(); await z(500);
-
-      msg({ cls: "me", av: "你", html: '<span class="tag">@corps</span> 订单页的「导出」按钮点了没反应，帮我修掉，再补个测试。' });
-      light(["hs"], ["h", "s"]); await z(1300);
-
-      let t = typing("st", "A", "🫡 Ada：");
-      light(["hs"], ["s"]); await z(1100);
-      t.remove();
-      msg({ cls: "st", av: "A", name: "🫡 Ada：", html: '收到。我派 <span class="tag">.fix</span> 去查原因，<span class="tag">.test</span> 等它修完再补用例，不用你盯着。' });
-      light(["sf", "st"], ["s", "f", "t"]);
-      duty("f", ".fix", "查「导出」无响应并修掉", OPEN);
-      await z(500);
-      duty("t", ".test", "补用例（等 .fix 交代后开工）", WAIT);
-      await z(1500);
-
-      t = typing("fix", "F", "🫡 fix：");
-      light(["sf"], ["f"]); await z(1500);
-      t.remove();
-      msg({ cls: "fix", av: "F", name: "🫡 fix：", html: '找到了：<code>export.ts</code> 里漏了一个 <code>await</code>，已改。分支要强推清理历史。' });
-      await z(1100);
-
-      const card = document.createElement("div");
-      card.className = "msg";
-      card.innerHTML = '<div class="av fix">F</div><div class="card"><h4>⚠️ 危险操作 · 需要确认</h4><pre>git push --force origin fix/export</pre><div class="row"><span>❌ 拒绝</span><span class="ok">✅ 确认执行</span></div></div>';
-      chat.appendChild(card); scroll();
-      light([], ["f", "h"]); await z(2000);
-      card.querySelector(".ok").classList.add("hit"); await z(500);
-      card.querySelector(".card").classList.add("done");
-      card.querySelector("h4").textContent = "✅ 已由你确认执行";
-      await z(900);
-
-      t = typing("fix", "F", "🫡 fix：");
-      light(["sf"], ["f"]); await z(1100);
-      t.remove();
-      msg({ cls: "fix", av: "F", name: "🫡 fix：", html: '已修复并推送，commit <code>a1b2c3d</code>。' });
-      setDuty("f", DONE);
-      light(["st"], ["s", "t"]); setDuty("t", OPEN);
-      await z(1500);
-
-      t = typing("test", "T", "🫡 test：");
-      light(["st"], ["t"]); await z(1400);
-      t.remove();
-      msg({ cls: "test", av: "T", name: "🫡 test：", html: '补了 2 个用例，全绿。' });
-      setDuty("t", DONE);
-      await z(1300);
-
-      t = typing("st", "A", "🫡 Ada：");
-      light(["hs"], ["s"]); await z(1000);
-      t.remove();
-      msg({ cls: "st", av: "A", name: "🫡 Ada：", html: '两件都交代了：修复 <code>a1b2c3d</code>，用例已补。每一步怎么做的，在各自的 rolepage 里。' });
-      light(["hs"], ["h", "s"]);
-      sum.textContent = "✓ 账本清零：派出去的活，都有交代。";
-      await z(600);
-      light([], []);
-    } catch (e) { if (e !== 0) throw e; }
-  };
-
-  pp.addEventListener("click", () => { paused = !paused; pp.textContent = paused ? "▶ 继续" : "⏸ 暂停"; });
-  $("#rp").addEventListener("click", () => { paused = false; pp.textContent = "⏸ 暂停"; play(); });
-
-  // 滚到视口再开演，省得用户看不到开头。
-  new IntersectionObserver((es, ob) => { if (!started && es.some((e) => e.isIntersecting)) { started = true; ob.disconnect(); play(); } }, { threshold: 0.35 }).observe($(".stage"));
-
-  $("#copy").addEventListener("click", async (ev) => {
-    const b = ev.currentTarget, text = "npm install -g corps-cli && corps init";
-    try { await navigator.clipboard.writeText(text); } catch { const r = document.createRange(); r.selectNodeContents(b.previousElementSibling); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
-    b.textContent = "已复制"; setTimeout(() => (b.textContent = "复制"), 1400);
-  });
-})();
-</script>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="./assets/logo.svg" width="24" height="24" alt="">corps</a>
+    <span>MIT · © guxi11</span>
+    <nav aria-label="页脚">
+      <a href="https://github.com/guxi11/wezard/tree/corps#readme">GitHub</a>
+      <a href="https://www.npmjs.com/package/corps-cli">npm</a>
+      <a href="https://github.com/guxi11/wezard/blob/corps/docs/members.md">成员与协作</a>
+      <a href="https://github.com/guxi11/wezard/blob/corps/CHANGELOG.md">更新日志</a>
+    </nav>
+  </div>
+</footer>
 </body>
 </html>

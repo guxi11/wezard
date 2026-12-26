@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="corps">
+  <title>corps — a person in a peaked cap</title>
+  <rect width="512" height="512" rx="112" fill="#07C160"/>
+  <!-- 人物 (肩 + 头) + 军帽 (帽身 / 帽檐 / 帽徽): 白色剪影, 帽与脸之间用底色描边隔开, 深浅主题下都是「绿底白图」 -->
+  <path d="M104 468 C104 388 168 346 256 346 C344 346 408 388 408 468 Z" fill="#fff"/>
+  <circle cx="256" cy="282" r="82" fill="#fff"/>
+  <g stroke="#07C160" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M142 228 L166 128 C206 100 306 100 346 128 L370 228 Z" fill="#fff"/>
+    <path d="M142 228 C142 262 194 276 256 276 C318 276 370 262 370 228 Z" fill="#fff"/>
+  </g>
+  <path d="M158 196 H354" stroke="#07C160" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="256" cy="156" r="17" fill="#07C160"/>
+</svg>
