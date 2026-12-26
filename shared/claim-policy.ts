@@ -3,7 +3,7 @@
 // 一条暗号只属于一个接入层实例 (instanceKey: `wecom` / `weixin` / `feishu` / `slack` / `feishu#sales`):
 // 谁发出它, 谁就进**这个实例**的名单, 别的实例一概不受影响 —— 飞书暗号开不了企微的门, 默认飞书的暗号也开不了 `feishu@sales`。
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { DEFAULT_ACCOUNT, instanceKey, isNamespaced, parseNs, type NsKind } from "./account-ns.js";
+import { DEFAULT_ACCOUNT, hasInstanceCfg, instanceKey, isNamespaced, parseNs, type NsKind } from "./account-ns.js";
 import type { Config } from "./config.js";
 import type { JsoncPatch } from "./config-writer.js";
 import { instanceCfgOf } from "./instance-policy.js";
@@ -30,13 +30,13 @@ export const instanceHasPeople = (cfg: Pick<Config, "wrc"> & { transports?: Conf
   const acct = !account ? DEFAULT_ACCOUNT : account;
   const mine = (p: string): boolean => {
     if (p === "all") return true;
-    if (kind === "feishu" || kind === "slack") {
+    if (hasInstanceCfg(kind, acct)) {
       const ns = parseNs(p);
       return !!ns && ns.kind === (kind as NsKind) && ns.account === acct;
     }
     return !isNamespaced(p);
   };
-  const own = (kind === "feishu" || kind === "slack") ? (instanceCfgOf(cfg, kind, acct)?.allowFrom ?? []) : [];
+  const own = hasInstanceCfg(kind, acct) ? (instanceCfgOf(cfg, kind, acct)?.allowFrom ?? []) : [];
   return [...cfg.wrc.allowFrom, ...own].some(mine);
 };
 
@@ -70,13 +70,13 @@ export interface ClaimPlan { patches: readonly JsoncPatch[]; apply: (cfg: ClaimC
 
 export const planClaim = (cfg: ClaimCfg, w: ClaimWho): ClaimPlan => {
   const named = w.account && w.account !== DEFAULT_ACCOUNT ? w.account : undefined;
-  const foreign = w.transport === "feishu" || w.transport === "slack";
+  const foreign = hasInstanceCfg(w.transport, named);
   const base: Array<string | number> = foreign ? (named ? ["transports", "accounts", named] : ["transports", w.transport]) : [];
   const instAllow = instanceCfgOf(cfg, w.transport, named)?.allowFrom ?? [];
   const allowPath = foreign ? [...base, "allowFrom"] : ["wrc", "allowFrom"];
   const curAllow = foreign ? instAllow : cfg.wrc.allowFrom;
   const nextAllow = curAllow.includes(w.sender) ? [...curAllow] : [...curAllow, w.sender];
-  const setGlobalChat = w.transport === "wecom" || !cfg.defaultChat;
+  const setGlobalChat = (w.transport === "wecom" && !named) || !cfg.defaultChat;
   const patches: JsoncPatch[] = [
     { path: allowPath, value: nextAllow },
     ...(foreign ? [{ path: [...base, "defaultChat"], value: w.chat }] : []),

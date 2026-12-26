@@ -428,7 +428,14 @@ const PerAccount = z.object({
 });
 const FeishuAcct = Feishu.merge(PerAccount).extend({ kind: z.literal("feishu") });
 const SlackAcct = Slack.merge(PerAccount).extend({ kind: z.literal("slack") });
-const Account = z.discriminatedUnion("kind", [FeishuAcct, SlackAcct]);
+// 命名企微 bot: 另一个智能机器人 (botId + secret, 各自一条长连接); 默认 bot 仍是顶层 `bot`。只支持私聊 + 普通群 (没有频道 / topic / 微信)。
+const WecomAcct = z.object({
+  kind: z.literal("wecom"),
+  botId: z.string().min(1).describe("企微智能机器人 botId (每个命名 bot 各自一个, 全局唯一: 同一个 bot 两处连会互相踢下线)"),
+  secret: z.string().min(1).describe("企微智能机器人 secret"),
+  websocketUrl: z.string().url().default("wss://openws.work.weixin.qq.com").describe("企微长连接地址"),
+}).merge(PerAccount);
+const Account = z.discriminatedUnion("kind", [FeishuAcct, SlackAcct, WecomAcct]);
 const Transports = z.object({
   feishu: Feishu.merge(PerAccount).optional().describe("飞书传输 (默认实例, 账号名 default; 老形状); 缺省 = 不启用"),
   slack: Slack.merge(PerAccount).optional().describe("Slack 传输 (默认实例, 账号名 default; 老形状); 缺省 = 不启用"),
@@ -439,7 +446,7 @@ const Transports = z.object({
 });
 
 // 首次授权的一次性暗号 (daemon/claim.ts, 契约见 docs/claim.md): 每个接入层实例各一条, 键 = instanceKey
-// (`wecom` / `weixin` / `feishu` / `slack` / `feishu#sales`)。整节 gate hidden: 暗号就是准入, 不许模型改。
+// (`wecom` / `weixin` / `feishu` / `slack` / `feishu#sales` / `wecom#b2`)。整节 gate hidden: 暗号就是准入, 不许模型改。
 const CLAIM_KINDS = ["wecom", "weixin", "feishu", "slack"];
 const Claim = z.object({
   phrases: z.record(z.string().min(8, "暗号至少 8 个字符 (它是首次授权的唯一凭据)")).default({})
@@ -448,8 +455,8 @@ const Claim = z.object({
       for (const k of Object.keys(v)) {
         const { kind, account } = parseInstanceKey(k);
         const named = k.includes("#");
-        const ok = CLAIM_KINDS.includes(kind) && (!named || ((kind === "feishu" || kind === "slack") && validAccountName(account)));
-        if (!ok) ctx.addIssue({ code: "custom", path: [k], message: "实例键形如 wecom / weixin / feishu / slack / feishu#<账号名>" });
+        const ok = CLAIM_KINDS.includes(kind) && (!named || ((kind === "feishu" || kind === "slack" || kind === "wecom") && validAccountName(account)));
+        if (!ok) ctx.addIssue({ code: "custom", path: [k], message: "实例键形如 wecom / weixin / feishu / slack / feishu#<账号名> / wecom#<账号名>" });
       }
     }),
   allowWhenNonEmpty: z.boolean().default(false)

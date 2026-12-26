@@ -3,6 +3,7 @@ import type { WSClient } from "@wecom/aibot-node-sdk";
 import type { Logger } from "pino";
 import type { Handler } from "./http.js";
 import { json, readBody } from "./http.js";
+import { isNamedWecom } from "../shared/account-ns.js";
 import { reachable } from "./reach.js";
 import { baseOfKey, withTagHeader } from "../shared/session-label.js";
 import { withMessageFooter, withoutMessageFooter, type MessageFooterPolicy } from "../shared/message-footer.js";
@@ -10,7 +11,7 @@ import { splitMarkdown } from "../shared/md-chunk.js";
 import { headed, rawTagHeader } from "../shared/session-label.js";
 import { parseTopicRoomId, topicRoomId } from "../shared/topic-room.js";
 import type { MsgRow } from "../shared/room.js";
-import type { OutboundMiddleware, TransportRegistry } from "./transports.js";
+import type { OutCtx, OutboundMiddleware, TransportRegistry } from "./transports.js";
 import { hasVisibleBody, recordLastResponse, untilUp } from "./last-response.js";
 import { basename } from "node:path";
 import { statSync } from "node:fs";
@@ -104,9 +105,9 @@ export const makeMessageHandler = (client: WSClient, log: Logger, registry?: Tra
 // 两套共用 last-response.ts 的 hasVisibleBody / untilUp / 记账表, 不各写一份。
 export interface ChatGateDeps {
   /** 群 / 单聊 chatid (裸 id, 含 ~bot) 的 footer 口径 = responseFormatPolicy 绑好 cfg 与 urlOf; undefined = 不挂 footer (微信)。 */
-  policy: (chatid: string) => MessageFooterPolicy | undefined;
-  /** 企微长连接是否在线 (等连接用)。 */
-  up: () => boolean;
+  policy: (chatid: string, ctx?: OutCtx) => MessageFooterPolicy | undefined;
+  /** 这条出站走的企微长连接是否在线 (等连接用); ctx.account 是命名企微实例时看那条连接, 缺 = 默认 bot。 */
+  up: (ctx?: OutCtx) => boolean;
   log?: Logger;
   waitMs?: number;
   /** 单条文本上限 (字节; = 传输的 caps.maxTextBytes, 热配置所以是函数)。超过就在这里分页, 每页各带头尾。缺省 = 不分页。 */
@@ -141,10 +142,10 @@ export const chatOutboundMiddleware = (d: ChatGateDeps): OutboundMiddleware => {
   return {
     name: "chat-gate",
     before: async (ctx, m) => {
-      if (ctx.transport === "wecom") await untilUp(d.up, d.waitMs);
+      if (ctx.transport === "wecom") await untilUp(() => d.up(ctx), d.waitMs);
       // 帖子出站 = send_reply / send_post 直连, 一直没经过 SDK footer: 署名收尾以 room 为 principal 补一遍 (无头的正文原样放过);
       // 群 / 单聊与 tracker 同口径。
-      const footer = (raw: string): string => (ctx.addr.kind === "thread" ? withBubbleFooter(raw, ctx.room) : withMessageFooter(raw, d.policy(ctx.addr.chat)));
+      const footer = (raw: string): string => (ctx.addr.kind === "thread" ? withBubbleFooter(raw, ctx.room) : withMessageFooter(raw, d.policy(ctx.addr.chat, ctx)));
       const md = footer(m.md);
       if (md.trim() && hasVisibleBody(md)) {
         // 文件只随第一页发出 (其余页是纯文本续页)。
@@ -159,7 +160,8 @@ export const chatOutboundMiddleware = (d: ChatGateDeps): OutboundMiddleware => {
     },
     after: (ctx, r) => {
       const md = finals.get(ctx);
-      if (r.ok && md && ctx.addr.kind !== "thread") recordLastResponse(ctx.addr.chat, md);
+      // 命名账号按 room 记 (去掉命名空间前缀 = 入站 getLastResponse 读的键): 两个 bot 各自的单聊 / 同名 userid 不串
+      if (r.ok && md && ctx.addr.kind !== "thread") recordLastResponse(ctx.account ? ctx.room.slice(ctx.room.indexOf(":") + 1) : ctx.addr.chat, md);
     },
   };
 };
@@ -240,7 +242,11 @@ export const routeRegistryMedia = (
   reg: Pick<TransportRegistry, "of" | "send">,
   inner: { send: SendMedia; plan: (target: string, spec: MediaSpec) => Planned },
 ): { send: SendMedia; plan: (target: string, spec: MediaSpec) => Planned } => {
-  const foreign = (target: string): boolean => { const id = reg.of(baseOfKey(target))?.id; return !!id && id !== "wecom" && id !== "weixin"; };
+  // 命名企微 (id 仍是 wecom, 但连接不是默认 client): 文件随 registry.send 交给它自己的适配器 (用它的长连接上传), 不能走绑死默认 client 的 inner
+  const foreign = (target: string): boolean => {
+    const t = reg.of(baseOfKey(target));
+    return !!t && ((t.id !== "wecom" && t.id !== "weixin") || isNamedWecom({ transport: t.id, ...(t.account ? { account: t.account } : {}) }));
+  };
   const plan = (spec: MediaSpec): Planned => {
     if (!spec.path.startsWith("/")) return { ok: false, reason: `path 要写绝对路径: ${spec.path}` };
     try {

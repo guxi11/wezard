@@ -1,6 +1,6 @@
 // Inbound text router. Hands the message off to the mirror bridge.
-import { DEFAULT_ACCOUNT, isNamespaced } from "../shared/account-ns.js";
-import { claimGroup, claimedOwner, nativeGroupOf, type GroupClaims } from "../shared/chat-owner.js";
+import { DEFAULT_ACCOUNT, isNamedWecom, isNamespaced } from "../shared/account-ns.js";
+import { claimGroup, claimedOwner, nativeKeyOf, type GroupClaims } from "../shared/chat-owner.js";
 import { allowFromOf } from "../shared/instance-policy.js";
 import { transportNameOf } from "../shared/room-class.js";
 import { parseForeignThreadId } from "../shared/topic-room.js";
@@ -41,7 +41,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { openSilentPlaceholder, type HumanLine, type ReplyHandle } from "../shared/transport.js";
 import type { TransportRegistry } from "./transports.js";
 import { framesOfLine, type MentionFacts } from "./transport/line-frame.js";
-import { wecomHandleOf } from "./transport/wecom/index.js";
+import { wecomHandleOf, wecomRoomOf } from "./transport/wecom/index.js";
 import { statSync } from "node:fs";
 
 /** 判定"引用内容是否已在目标会话上下文里"时回看的轮数 —— 引用的通常是最近几轮
@@ -659,6 +659,10 @@ export interface InboundPort {
   message(line: HumanLine): void;
 }
 
+/** 这条人话来自默认企微 bot (直连 client 的老路径: 流式回话 / 原帧 / 默认 allowFrom)? 命名企微与飞书 / Slack 一样走 registry (翻成同形帧, 回话经 registry.send)。
+ *  没有人话上下文 (老调用方直连 client.on) = 按默认企微。 */
+const isDefaultWecomLine = (l: HumanLine | undefined): boolean => !l || (l.transport === "wecom" && !isNamedWecom(l));
+
 /** 正在处理的这条人话 (异步链上取): sourceRoute 等落 room 的决定要用它 (适配器的遗留钩子吃的是整条 line, 不是 base 字符串)。 */
 const currentLine = new AsyncLocalStorage<HumanLine>();
 export const inboundLine = (): HumanLine | undefined => currentLine.getStore();
@@ -680,7 +684,7 @@ export const installInboundRouter = (
     // 非企微的人话: 附件 url 就是 MediaRef.ref, 交回那条传输下载 (它落进自己的 inboxDir, 即同一个目录)。
     foreign: (url) => {
       const line = currentLine.getStore();
-      if (!line || line.transport === "wecom") return undefined;
+      if (isDefaultWecomLine(line) || !line) return undefined;
       const ref = line.files.find((f) => f.ref === url);
       const t = opts.transports?.byId(line.transport, line.account);
       if (!ref || !t) return Promise.resolve(undefined);
@@ -777,7 +781,7 @@ export const installInboundRouter = (
   /** 就地回一句: 企微 = 在入站帧的流上 (finish 覆盖 / 非 finish 是进度帧); 别的传输 = 经 registry 往同一个 room 发 (非 finish 只亮占位, 没有就无声)。 */
   const say = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, text: string, finish: boolean): Promise<void> => {
     const line = currentLine.getStore();
-    if (!line || line.transport === "wecom") { await client.replyStream(frame, msg.msgid, text, finish); return; }
+    if (isDefaultWecomLine(line) || !line) { await client.replyStream(frame, msg.msgid, text, finish); return; }
     if (finish) { await opts.transports?.send(chatPrincipal(msg), { md: text }); return; }
     // 非 finish = 进度帧: 只有「open 不落消息」的传输 (caps.placeholder.silent) 才亮; 会落真消息的 (飞书卡 / Slack ⏳) 没人收口, 不开。
     await openSilentPlaceholder(opts.transports?.byId(line.transport, line.account), line.handle);
@@ -785,7 +789,7 @@ export const installInboundRouter = (
   /** 非企微人话的认领回执出口 (企微 = undefined: 照旧 client.sendMessage)。 */
   const foreignVia = (frame: WsFrame<BaseMessage>, msg: BaseMessage): ((md: string) => Promise<unknown>) | undefined => {
     const line = currentLine.getStore();
-    return line && line.transport !== "wecom" ? (md) => say(frame, msg, md, true) : undefined;
+    return line && !isDefaultWecomLine(line) ? (md) => say(frame, msg, md, true) : undefined;
   };
   const replyText = async (frame: WsFrame<BaseMessage>, msg: BaseMessage, who: string, text: string): Promise<void> => {
     try { await say(frame, msg, withTagPrefix(who, text), true); } catch { /* ignore */ }
@@ -801,7 +805,7 @@ export const installInboundRouter = (
   /** 准入名单: 全局 wrc.allowFrom ∪ 正在处理的这条人话所属实例的 allowFrom (企微 / 微信 / 没有人话上下文 = 只有全局)。 */
   const allowNow = (): string[] => {
     const line = currentLine.getStore();
-    return line && line.transport !== "wecom" ? allowFromOf(cfg, line.transport, line.account) : [...cfg.wrc.allowFrom];
+    return line && !isDefaultWecomLine(line) ? allowFromOf(cfg, line.transport, line.account) : [...cfg.wrc.allowFrom];
   };
   // Common gating: claim bootstrap + allowFrom check. Returns true if the
   // caller should stop (claim consumed or message rejected).
@@ -1547,10 +1551,11 @@ export const installInboundRouter = (
   /** 同一个原生群被两个 bot 加入: 主人 (账本里最早建立该群 room 的账号; 账本还没有时是空窗里先通过准入的那个账号) 之外的账号收到的人话丢弃
    *  (不落账、不唤醒); 通过了准入的非主人再在它那边的该群里提示一次 (进程内去重) —— 未授权的人既不占位也不触发提示, 走老路收「未授权」。
    *  没有 chatOwnerOf (老接线 / 单账号测试) = 不设闸。 */
+  const hasNamedWecom = (): boolean => Object.values(cfg.transports.accounts).some((a) => a.kind === "wecom");
   const toldNotOwner = new Set<string>();
   const groupClaims: GroupClaims = new Map();
   const ownsChat = (line: HumanLine, room: string, msg: BaseMessage): boolean => {
-    const native = nativeGroupOf(room);
+    const native = nativeKeyOf(room);
     if (!native || !opts.chatOwnerOf) return true;
     const mine = line.account ?? DEFAULT_ACCOUNT;
     const now = Date.now();
@@ -1576,7 +1581,14 @@ export const installInboundRouter = (
         void currentLine.run(line, () => h(frame as never)).catch((e: unknown) => log.error({ msgid: line.msgId, err: (e as Error).message }, "inbound handler failed"));
       };
       // 企微: 适配器给的 raw 就是原帧 (gate / 回执在 cut-bridge 之前仍要它)。别的传输: 翻成同形的帧, 同一套处理器照读 (见 transport/line-frame.ts)。
-      if (line.transport === "wecom") { run(line.raw as WsFrame<BaseMessage> | undefined); return; }
+      if (isDefaultWecomLine(line)) {
+        const raw = line.raw as WsFrame<BaseMessage> | undefined;
+        // 配了命名企微 bot 才有「同一个企业群被两个 bot 加入」的问题: 默认 bot 也要过先到先得的闸 (没配命名 bot = 不进这个分支, 与老版本逐字相同)。
+        // 频道帧 (compat_info.source=channel) 与单聊不参与。
+        if (hasNamedWecom() && raw?.body && line.addr.kind === "group" && sourceOf(raw.body) !== "channel" && !ownsChat(line, wecomRoomOf(line.addr), raw.body)) return;
+        run(raw);
+        return;
+      }
       log.info({ msgid: line.msgId, transport: line.transport, chat: line.addr.kind === "thread" ? line.addr.container : line.addr.chat, from: line.sender.id, files: line.files.length, mentionsBot: line.mentionsBot }, "rx line");
       const room = opts.transports?.byId(line.transport, line.account)?.roomOf(line.addr);
       if (!room) { log.warn({ msgid: line.msgId, transport: line.transport }, "inbound: 传输没注册, 人话丢弃"); return; }

@@ -15,6 +15,11 @@ export const nativeGroupOf = (roomId: string): string | undefined => {
   return th ? stripAccount(th.channel) : undefined;
 };
 
+/** 争主用的群键 = nativeGroupOf + 默认企微的群 room: 它没有前缀 (`chat:wr…`), 与命名企微 `wecom@b2:chat:wr…` 是同一个原生群 (企微 chatid 是企业级, 两个 bot 看到同一个)。
+ *  微信 (`chat:wx_…`) 一对一不争; nativeGroupOf 本身不变 (单账号世界里 `chat:wr…` 不参与争主)。 */
+export const nativeKeyOf = (roomId: string): string | undefined =>
+  nativeGroupOf(roomId) ?? (/^chat:(?!wx_)[^#/]+$/.test(roomId) ? roomId : undefined);
+
 /** 建立时间升序, 缺失的排最后 (不能直接减: Infinity - Infinity = NaN)。 */
 const cmpOpened = (a?: number, b?: number): number => (a === b ? 0 : a === undefined ? 1 : b === undefined ? -1 : a - b);
 
@@ -22,7 +27,7 @@ const cmpOpened = (a?: number, b?: number): number => (a === b ? 0 : a === undef
  *  openedAt 缺失的 room 排在最后 (读不到建立时间的不抢位); 同时间按 id 字典序定一个稳定的赢家。 */
 export const chatOwner = (rooms: readonly RoomStamp[], nativeKey: string): string | undefined =>
   rooms
-    .filter((r) => nativeGroupOf(r.id) === nativeKey)
+    .filter((r) => nativeKeyOf(r.id) === nativeKey)
     .sort((a, b) => cmpOpened(a.openedAt, b.openedAt) || (a.id < b.id ? -1 : 1))
     .map((r) => parseNs(r.id)?.account ?? DEFAULT_ACCOUNT)[0];
 
@@ -56,7 +61,7 @@ export interface RoomLedgerRead {
 }
 export const chatOwnerIn = (store: RoomLedgerRead, nativeKey: string): string | undefined => {
   const openedAt = (id: string): number | undefined => { try { return store.get(id)?.openedAt; } catch { return undefined; } };
-  const live = store.ids().filter((id) => nativeGroupOf(id) === nativeKey).map((id) => ({ id, openedAt: openedAt(id) }));
-  const cold = (store.archivedStates?.() ?? []).filter((r) => nativeGroupOf(r.id) === nativeKey);
+  const live = store.ids().filter((id) => nativeKeyOf(id) === nativeKey).map((id) => ({ id, openedAt: openedAt(id) }));
+  const cold = (store.archivedStates?.() ?? []).filter((r) => nativeKeyOf(r.id) === nativeKey);
   return chatOwner([...live, ...cold], nativeKey);
 };

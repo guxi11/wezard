@@ -37,7 +37,8 @@ assert.equal(reg.of("feishu@sales:chat:oc_1"), feishuSales.transport);
 assert.equal(reg.of("feishu@ops:thread:oc_1/r1"), feishuOps.transport);
 assert.equal(reg.of("feishu@sales:user:ou_x"), feishuSales.transport);
 assert.equal(reg.of("slack:chat:C1"), slack.transport);
-assert.equal(reg.of("feishu@nobody:chat:oc_1"), reg.byId("wecom" as never), "没有这个账号的命名前缀 → 落企微兜底, 绝不串到别的飞书账号");
+// wecom 多账号起 (0.3.0): 带 `@账号` 前缀却没有实例认领的 room 不再兜底到默认企微 (会静默发进另一个 bot), 专测见 tests/wecom-multi.test.ts
+assert.equal(reg.of("feishu@nobody:chat:oc_1"), undefined, "没有这个账号的命名前缀 → undefined, 绝不串到别的飞书账号, 也不落默认企微");
 assert.equal(reg.of("chat:wrABC"), reg.byId("wecom" as never));
 assert.equal(reg.of("dm:w000000000001|w000000000002"), undefined);
 
